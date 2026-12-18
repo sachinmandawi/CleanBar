@@ -10,7 +10,9 @@ import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import java.io.BufferedReader
 import java.io.InputStreamReader
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 object ShizukuManager {
 
@@ -18,7 +20,8 @@ object ShizukuManager {
     private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
     private val SHIZUKU_PACKAGES = listOf(
         SHIZUKU_PACKAGE,
-        "af.shizuku.plus.api"
+        "af.shizuku.plus.api",
+        "com.hamondev.shevery"
     )
 
     private val newProcessMethod by lazy {
@@ -122,6 +125,83 @@ object ShizukuManager {
     }
 
     /**
+     * Safely awaits a [Process] using no-arg [Process.waitFor] inside a daemon waiter thread.
+     * Avoids `waitFor(timeout, unit)` + `exitValue()` race bugs in `ShizukuRemoteProcess`
+     * where `exitValue()` throws `IllegalThreadStateException: process hasn't exited`.
+     */
+    internal fun awaitProcessResult(process: Process, timeoutSeconds: Long): Result<String> {
+        val output = StringBuilder()
+        val errorOutput = StringBuilder()
+        val finished = AtomicBoolean(false)
+        val exitCodeRef = AtomicInteger(-1)
+        val waitErrorRef = AtomicReference<Throwable?>(null)
+
+        val stdoutThread = Thread {
+            try {
+                BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
+                    var line: String?
+                    while (reader.readLine().also { line = it } != null) {
+                        synchronized(output) {
+                            output.append(line).append('\n')
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }.apply { isDaemon = true; start() }
+
+        val stderrThread = Thread {
+            try {
+                BufferedReader(InputStreamReader(process.errorStream)).use { reader ->
+                    var line: String?
+                    while (reader.readLine().also { line = it } != null) {
+                        synchronized(errorOutput) {
+                            errorOutput.append(line).append('\n')
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }.apply { isDaemon = true; start() }
+
+        val waiterThread = Thread {
+            try {
+                exitCodeRef.set(process.waitFor())
+                finished.set(true)
+            } catch (t: Throwable) {
+                waitErrorRef.set(t)
+            }
+        }.apply { isDaemon = true; start() }
+
+        waiterThread.join(timeoutSeconds * 1000L)
+
+        if (!finished.get()) {
+            val waitError = waitErrorRef.get()
+            if (waitError != null) {
+                return Result.failure(waitError)
+            }
+            try {
+                process.destroy()
+            } catch (_: Throwable) {
+            }
+            return Result.failure(RuntimeException("Command timed out after ${timeoutSeconds}s"))
+        }
+
+        stdoutThread.join(500)
+        stderrThread.join(500)
+
+        val exitCode = exitCodeRef.get()
+        val outputStr = synchronized(output) { output.toString().trim() }
+        val errStr = synchronized(errorOutput) { errorOutput.toString().trim() }
+
+        return if (exitCode == 0) {
+            Result.success(outputStr)
+        } else {
+            Result.failure(RuntimeException(errStr.ifEmpty { outputStr.ifEmpty { "Exit code: $exitCode" } }))
+        }
+    }
+
+    /**
      * Executes shell command using Shizuku privileged binder process safely
      * with concurrent stdout/stderr draining and timeout protection.
      */
@@ -136,52 +216,7 @@ object ShizukuManager {
         var process: Process? = null
         try {
             process = newProcessMethod.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
-
-            val output = StringBuilder()
-            val errorOutput = StringBuilder()
-
-            val stdoutThread = Thread {
-                try {
-                    BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
-                        var line: String?
-                        while (reader.readLine().also { line = it } != null) {
-                            output.append(line).append('\n')
-                        }
-                    }
-                } catch (_: Throwable) {
-                }
-            }.apply { isDaemon = true; start() }
-
-            val stderrThread = Thread {
-                try {
-                    BufferedReader(InputStreamReader(process.errorStream)).use { reader ->
-                        var line: String?
-                        while (reader.readLine().also { line = it } != null) {
-                            errorOutput.append(line).append('\n')
-                        }
-                    }
-                } catch (_: Throwable) {
-                }
-            }.apply { isDaemon = true; start() }
-
-            val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                return@withContext Result.failure(RuntimeException("Command timed out after ${timeoutSeconds}s"))
-            }
-
-            stdoutThread.join(500)
-            stderrThread.join(500)
-
-            val exitCode = process.exitValue()
-            val outputStr = output.toString().trim()
-            val errStr = errorOutput.toString().trim()
-
-            if (exitCode == 0) {
-                Result.success(outputStr)
-            } else {
-                Result.failure(RuntimeException(errStr.ifEmpty { outputStr.ifEmpty { "Exit code: $exitCode" } }))
-            }
+            awaitProcessResult(process, timeoutSeconds)
         } catch (e: Throwable) {
             Result.failure(e)
         } finally {

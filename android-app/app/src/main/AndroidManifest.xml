@@ -23,6 +23,7 @@
         </intent>
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="af.shizuku.plus.api" />
+        <package android:name="com.hamondev.shevery" />
     </queries>
 
     <application

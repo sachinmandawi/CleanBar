@@ -775,7 +775,8 @@ fun AboutScreen(
                                 else if (ShizukuManager.isShizukuInstalled(context)) "Service Stopped • Tap to start"
                                 else "Not Installed • Tap for Play Store",
                                 color = CleanBarTextSecondary,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp
                             )
                         }
                     }
@@ -1518,7 +1519,8 @@ private fun MinimalToggleCard(
                     Text(
                         text = subtitle,
                         color = CleanBarTextSecondary,
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp
                     )
                 }
             }
@@ -1979,7 +1981,8 @@ private fun MinimalCard(
                         Text(
                             text = subtitle,
                             color = CleanBarTextSecondary,
-                            fontSize = 11.sp
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp
                         )
                     }
                 }
