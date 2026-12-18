@@ -86,20 +86,8 @@ fun AboutScreen(
     var isPersistentMode by remember {
         mutableStateOf(PreferencesHelper.isPersistentModeEnabled(context))
     }
-    var keepIconsInShade by remember {
-        mutableStateOf(PreferencesHelper.isKeepIconsInShade(context))
-    }
-    var hideClock by remember {
-        mutableStateOf(PreferencesHelper.isHideClock(context))
-    }
     var revealInShade by remember {
         mutableStateOf(PreferencesHelper.isRevealInShadeEnabled(context))
-    }
-    var oemClockGuard by remember {
-        mutableStateOf(PreferencesHelper.isOemClockGuardEnabled(context))
-    }
-    var reapplyOnShadeClose by remember {
-        mutableStateOf(PreferencesHelper.isReapplyOnShadeCloseEnabled(context))
     }
     var scheduleEnabled by remember {
         mutableStateOf(PreferencesHelper.isScheduleEnabled(context))
@@ -917,55 +905,6 @@ fun AboutScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Keep Icons in Notification Shade (#10, #6)
-            MinimalToggleCard(
-                icon = Icons.Default.Wifi,
-                iconBg = if (keepIconsInShade) Color(0xFF17241F) else Color(0xFF161616),
-                iconTint = if (keepIconsInShade) CleanBarGreenText else CleanBarTextSecondary,
-                title = "Keep Icons in Shade",
-                subtitle = "Shows Wi-Fi, Bluetooth & battery when swiping down",
-                checked = keepIconsInShade,
-                onCheckedChange = { enabled ->
-                    doVibrate(context)
-                    keepIconsInShade = enabled
-                    PreferencesHelper.setKeepIconsInShade(context, enabled)
-                    if (PreferencesHelper.isTargetHidden(context) && ShizukuManager.hasPermission()) {
-                        coroutineScope.launch {
-                            ImmersiveController.hideStatusBar(context, resetFirst = false, exitDemo = false)
-                        }
-                    }
-                    triggerBottomToast(
-                        if (enabled) "Shade icons enabled (no icon_blacklist)"
-                        else "Strict icon_blacklist mode enabled"
-                    )
-                }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Hide Clock (#6)
-            MinimalToggleCard(
-                icon = Icons.Default.Schedule,
-                iconBg = if (hideClock) Color(0xFF17241F) else Color(0xFF161616),
-                iconTint = if (hideClock) CleanBarBlueText else CleanBarTextSecondary,
-                title = "Hide Clock",
-                subtitle = "Turn off to always keep clock visible",
-                checked = hideClock,
-                onCheckedChange = { enabled ->
-                    doVibrate(context)
-                    hideClock = enabled
-                    PreferencesHelper.setHideClock(context, enabled)
-                    if (PreferencesHelper.isTargetHidden(context) && ShizukuManager.hasPermission()) {
-                        coroutineScope.launch {
-                            ImmersiveController.hideStatusBar(context, resetFirst = true, exitDemo = false)
-                        }
-                    }
-                    triggerBottomToast(if (enabled) "Clock will be hidden" else "Clock will remain visible")
-                }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
             // Show Clock & Icons on Quick Pull (#6)
             MinimalToggleCard(
                 icon = Icons.Default.SwipeDown,
@@ -987,42 +926,6 @@ fun AboutScreen(
                         }
                     }
                     triggerBottomToast(if (enabled) "Shade reveal enabled" else "Shade reveal disabled")
-                }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Reapply After Shade Close (#9)
-            MinimalToggleCard(
-                icon = Icons.Default.Refresh,
-                iconBg = if (reapplyOnShadeClose) Color(0xFF17241F) else Color(0xFF161616),
-                iconTint = if (reapplyOnShadeClose) CleanBarGreenText else CleanBarTextSecondary,
-                title = "Reapply After Shade Close",
-                subtitle = "Fixes MagicOS / OneUI leaving bar visible after swipe",
-                checked = reapplyOnShadeClose,
-                onCheckedChange = { enabled ->
-                    doVibrate(context)
-                    reapplyOnShadeClose = enabled
-                    PreferencesHelper.setReapplyOnShadeCloseEnabled(context, enabled)
-                    triggerBottomToast(if (enabled) "Shade-close reapply enabled" else "Shade-close reapply disabled")
-                }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // OEM Clock Guard (#8, #7)
-            MinimalToggleCard(
-                icon = Icons.Default.Security,
-                iconBg = if (oemClockGuard) Color(0xFF282014) else Color(0xFF161616),
-                iconTint = if (oemClockGuard) Color(0xFFFFB84D) else CleanBarTextSecondary,
-                title = "OEM Clock Guard",
-                subtitle = "Fixes OriginOS clock reappear (off = zero blink on Pixel)",
-                checked = oemClockGuard,
-                onCheckedChange = { enabled ->
-                    doVibrate(context)
-                    oemClockGuard = enabled
-                    PreferencesHelper.setOemClockGuardEnabled(context, enabled)
-                    triggerBottomToast(if (enabled) "OEM Clock Guard enabled" else "Zero-flicker mode enabled")
                 }
             )
 

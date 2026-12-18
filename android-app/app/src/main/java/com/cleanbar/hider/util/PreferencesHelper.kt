@@ -11,11 +11,7 @@ object PreferencesHelper {
     private const val PREFS_NAME = "cleanbar_prefs"
     private const val KEY_PERSISTENT_MODE = "key_persistent_mode"
     private const val KEY_TARGET_HIDDEN = "key_target_hidden"
-    private const val KEY_KEEP_ICONS_IN_SHADE = "key_keep_icons_in_shade"
-    private const val KEY_HIDE_CLOCK = "key_hide_clock"
     private const val KEY_REVEAL_IN_SHADE = "key_reveal_in_shade"
-    private const val KEY_OEM_CLOCK_GUARD = "key_oem_clock_guard"
-    private const val KEY_REAPPLY_ON_SHADE_CLOSE = "key_reapply_on_shade_close"
 
     // Temporize / one-shot timer
     private const val KEY_TIMER_TRIGGER_AT = "key_timer_trigger_at"
@@ -74,27 +70,16 @@ object PreferencesHelper {
     }
 
     /**
-     * Default true: avoids writing wifi/bluetooth/battery/clock into icon_blacklist so
+     * Always true: avoids writing wifi/bluetooth/battery/clock into icon_blacklist so
      * icons remain visible when pulling down the notification shade / Quick Settings (#10, #6).
      */
-    fun isKeepIconsInShade(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_KEEP_ICONS_IN_SHADE, true)
-    }
-
-    fun setKeepIconsInShade(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_KEEP_ICONS_IN_SHADE, enabled).apply()
-    }
+    fun isKeepIconsInShade(context: Context): Boolean = true
 
     /**
-     * Controls whether the status bar clock is hidden when hiding the status bar (#6).
+     * Always true: hides the status bar clock when the bar is hidden.
+     * Users who want the clock in Quick Settings can enable "Show Clock on Quick Pull" (#6).
      */
-    fun isHideClock(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_HIDE_CLOCK, true)
-    }
-
-    fun setHideClock(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_HIDE_CLOCK, enabled).apply()
-    }
+    fun isHideClock(context: Context): Boolean = true
 
     /**
      * Temporarily clears disable flags while the Quick Settings / notification shade is open
@@ -109,34 +94,16 @@ object PreferencesHelper {
     }
 
     /**
-     * Sends an atomic (none -> disable-flags) refresh on unlock/wake and periodically to
-     * fight OriginOS/Vivo redrawing the clock even while mDisabled1 stays set (#8).
-     * Disabled by default on Pixel/AOSP/Samsung to prevent blinking (#7).
+     * Automatic per-OEM guard: ON only for Vivo/iQOO (OriginOS/FuntouchOS) where SystemUI
+     * redraws the clock even while mDisabled1 stays set (#8). OFF everywhere else (#7).
      */
-    fun isOemClockGuardEnabled(context: Context): Boolean {
-        val prefs = getPrefs(context)
-        return if (prefs.contains(KEY_OEM_CLOCK_GUARD)) {
-            prefs.getBoolean(KEY_OEM_CLOCK_GUARD, false)
-        } else {
-            isAggressiveOemDevice()
-        }
-    }
-
-    fun setOemClockGuardEnabled(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_OEM_CLOCK_GUARD, enabled).apply()
-    }
+    fun isOemClockGuardEnabled(context: Context): Boolean = isAggressiveOemDevice()
 
     /**
-     * Watches for NotificationShade collapse (since ACTION_CLOSE_SYSTEM_DIALOGS is blocked
-     * on Android 12–15) and re-applies immersive policy + disable flags (#9).
+     * Always true when Auto-Reapply is active: watches NotificationShade collapse (since
+     * ACTION_CLOSE_SYSTEM_DIALOGS is blocked on Android 12–15) and re-applies immersive policy (#9).
      */
-    fun isReapplyOnShadeCloseEnabled(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_REAPPLY_ON_SHADE_CLOSE, true)
-    }
-
-    fun setReapplyOnShadeCloseEnabled(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_REAPPLY_ON_SHADE_CLOSE, enabled).apply()
-    }
+    fun isReapplyOnShadeCloseEnabled(context: Context): Boolean = true
 
     /* ── Temporize / One-Shot Timer (#5) ── */
     fun getTimerTriggerAtMillis(context: Context): Long {

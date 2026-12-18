@@ -84,11 +84,8 @@ object AppLogger {
         sb.append("Notifications Enabled: ").append(areNotificationsEnabled).append("\n")
         sb.append("Target Status Bar Hidden: ").append(PreferencesHelper.isTargetHidden(context)).append("\n")
         sb.append("Auto-Reapply on Unlock: ").append(PreferencesHelper.isPersistentModeEnabled(context)).append("\n")
-        sb.append("Keep Icons in Shade: ").append(PreferencesHelper.isKeepIconsInShade(context)).append("\n")
-        sb.append("Hide Clock: ").append(PreferencesHelper.isHideClock(context)).append("\n")
         sb.append("Reveal Clock in Shade: ").append(PreferencesHelper.isRevealInShadeEnabled(context)).append("\n")
-        sb.append("OEM Clock Guard: ").append(PreferencesHelper.isOemClockGuardEnabled(context)).append("\n")
-        sb.append("Reapply on Shade Close: ").append(PreferencesHelper.isReapplyOnShadeCloseEnabled(context)).append("\n")
+        sb.append("OEM Clock Guard (auto): ").append(PreferencesHelper.isOemClockGuardEnabled(context)).append("\n")
         sb.append("Daily Schedule Enabled: ").append(PreferencesHelper.isScheduleEnabled(context)).append("\n")
         val timerAt = PreferencesHelper.getTimerTriggerAtMillis(context)
         sb.append("Active Timer: ").append(
