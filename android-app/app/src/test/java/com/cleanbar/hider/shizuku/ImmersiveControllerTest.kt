@@ -142,6 +142,14 @@ class ImmersiveControllerTest {
     }
 
     @Test
+    fun buildPolicyRefreshOnlyCommand_doesNotResetDisableFlags() {
+        val cmd = ImmersiveController.buildPolicyRefreshOnlyCommand()
+        assertFalse(cmd.contains("send-disable-flag"))
+        assertTrue(cmd.contains("policy_control \"\""))
+        assertTrue(cmd.contains("policy_control immersive.status=*"))
+    }
+
+    @Test
     fun parseIsShadeOpen_detectsShadeFocusAndExpandedFlags() {
         assertTrue(
             ImmersiveController.parseIsShadeOpen(
@@ -149,6 +157,12 @@ class ImmersiveControllerTest {
             )
         )
         assertTrue(
+            ImmersiveController.parseIsShadeOpen(
+                "mCurrentFocus=Window{abc123 u0 QuickSettings}"
+            )
+        )
+        // Transient StatusBar window alone must NOT trigger false shade-closed flickers
+        assertFalse(
             ImmersiveController.parseIsShadeOpen(
                 "mCurrentFocus=Window{abc123 u0 StatusBar}"
             )

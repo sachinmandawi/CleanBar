@@ -123,9 +123,8 @@ class KeepAliveService : Service() {
                     reapplyJob?.cancel()
                 }
                 Intent.ACTION_CLOSE_SYSTEM_DIALOGS -> {
-                    // Still delivered on Android 8–11 when closing notification panel
-                    AppLogger.i("KeepAliveService", "Broadcast: ACTION_CLOSE_SYSTEM_DIALOGS")
-                    triggerQuietReapply(refreshPolicy = true, reason = "close_system_dialogs")
+                    // Fires on every Home/Recents swipe on HyperOS/MIUI — only reapply quietly if flags actually dropped!
+                    triggerQuietCheck(reason = "close_system_dialogs")
                 }
                 Intent.ACTION_CONFIGURATION_CHANGED -> {
                     val now = System.currentTimeMillis()
@@ -152,7 +151,9 @@ class KeepAliveService : Service() {
         startInForeground()
         val skipInitial = intent?.getBooleanExtra(EXTRA_SKIP_INITIAL_REAPPLY, false) ?: false
         AppLogger.d("KeepAliveService", "onStartCommand (skipInitial=$skipInitial)")
-        startShadeWatcher()
+        if (shadeWatcherJob?.isActive != true) {
+            startShadeWatcher()
+        }
         if (!skipInitial && canActNow()) {
             triggerQuietCheck(reason = "service_start")
         }
@@ -286,9 +287,9 @@ class KeepAliveService : Service() {
     }
 
     /**
-     * Reapplies hide rules cleanly on unlock without 4-pass flickering (#3, #7, #8).
-     * - OEM Clock Guard ON (OriginOS/Vivo): atomic (none -> flags) refresh at 200ms + 900ms.
-     * - OEM Clock Guard OFF (Pixel/AOSP/Samsung): quiet check/apply first; only sends reset if dropped.
+     * Reapplies hide rules cleanly on unlock without double-pass flickering (#3, #7, #8).
+     * - OEM Clock Guard ON (OriginOS/Vivo): 1 atomic (none -> flags) pass at 250ms; only retries if dropped.
+     * - OEM Clock Guard OFF (Pixel/HyperOS/Samsung): checks state first; quiet reapply only if dropped.
      */
     private fun triggerUnlockReapply(reason: String) {
         if (!canActNow()) return
@@ -296,21 +297,11 @@ class KeepAliveService : Service() {
         reapplyJob = serviceScope.launch(Dispatchers.IO) {
             try {
                 val oemGuard = PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)
-                delay(200)
-                if (!canActNow()) return@launch
+                delay(250)
+                if (!canActNow() || wasShadeOpen) return@launch
 
                 if (oemGuard) {
-                    AppLogger.i("KeepAliveService", "OEM Clock Guard reapply ($reason)")
-                    ImmersiveController.hideStatusBar(
-                        context = this@KeepAliveService,
-                        resetFirst = true,
-                        refreshPolicy = true,
-                        exitDemo = false
-                    )
-                    lastOemClockRefreshAt = System.currentTimeMillis()
-
-                    delay(700)
-                    if (!canActNow() || wasShadeOpen) return@launch
+                    AppLogger.i("KeepAliveService", "OEM Clock Guard single unlock reapply ($reason)")
                     ImmersiveController.hideStatusBar(
                         context = this@KeepAliveService,
                         resetFirst = true,
@@ -318,24 +309,26 @@ class KeepAliveService : Service() {
                         exitDemo = false
                     )
                     lastOemClockRefreshAt = System.currentTimeMillis()
-                } else {
-                    AppLogger.i("KeepAliveService", "Quiet unlock reapply ($reason)")
+                } else if (ImmersiveController.isSystemStateDropped(this@KeepAliveService)) {
+                    AppLogger.i("KeepAliveService", "Flags dropped on unlock ($reason), applying quietly")
                     ImmersiveController.applyQuietHide(
                         context = this@KeepAliveService,
-                        refreshPolicy = true
+                        refreshPolicy = false
                     )
+                } else {
+                    return@launch
+                }
 
-                    delay(700)
-                    if (!canActNow() || wasShadeOpen) return@launch
-                    if (ImmersiveController.isSystemStateDropped(this@KeepAliveService)) {
-                        AppLogger.i("KeepAliveService", "State still dropped after unlock, sending atomic reset")
-                        ImmersiveController.hideStatusBar(
-                            context = this@KeepAliveService,
-                            resetFirst = true,
-                            refreshPolicy = true,
-                            exitDemo = false
-                        )
-                    }
+                delay(800)
+                if (!canActNow() || wasShadeOpen) return@launch
+                if (ImmersiveController.isSystemStateDropped(this@KeepAliveService)) {
+                    AppLogger.i("KeepAliveService", "State still dropped after unlock, sending atomic reset")
+                    ImmersiveController.hideStatusBar(
+                        context = this@KeepAliveService,
+                        resetFirst = true,
+                        refreshPolicy = true,
+                        exitDemo = false
+                    )
                 }
             } catch (_: CancellationException) {
             } catch (e: Throwable) {
@@ -425,17 +418,33 @@ class KeepAliveService : Service() {
                         }
                     } else if (!isOpen && wasShadeOpen) {
                         wasShadeOpen = false
-                        if (watchClose || revealInShade) {
-                            AppLogger.i("KeepAliveService", "Shade closed -> reapplying hide rules")
-                            val oemGuard = PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)
-                            ImmersiveController.hideStatusBar(
+                        if (revealInShade) {
+                            // revealForShade() already cleared flags on open; apply quietly without sending `none` again!
+                            AppLogger.i("KeepAliveService", "Shade closed -> re-hiding quietly (after reveal)")
+                            ImmersiveController.applyQuietHide(
                                 context = this@KeepAliveService,
-                                resetFirst = oemGuard || revealInShade,
-                                refreshPolicy = true,
-                                exitDemo = false
+                                refreshPolicy = false
                             )
+                        } else if (watchClose) {
+                            val oemGuard = PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)
                             if (oemGuard) {
+                                AppLogger.i("KeepAliveService", "Shade closed -> OEM Clock Guard reapply")
+                                ImmersiveController.hideStatusBar(
+                                    context = this@KeepAliveService,
+                                    resetFirst = true,
+                                    refreshPolicy = false,
+                                    exitDemo = false
+                                )
                                 lastOemClockRefreshAt = System.currentTimeMillis()
+                            } else if (ImmersiveController.isSystemStateDropped(this@KeepAliveService)) {
+                                AppLogger.i("KeepAliveService", "Shade closed -> dropped flags reapplied quietly")
+                                ImmersiveController.applyQuietHide(
+                                    context = this@KeepAliveService,
+                                    refreshPolicy = false
+                                )
+                            } else {
+                                // MagicOS 9 / OneUI 6 (#9): refresh policy_control only without resetting mDisabled1
+                                ImmersiveController.refreshPolicyOnly()
                             }
                         }
                     }

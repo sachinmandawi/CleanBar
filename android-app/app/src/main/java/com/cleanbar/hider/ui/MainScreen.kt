@@ -274,7 +274,10 @@ fun MainScreen(
                                         }
                                     } else {
                                         PreferencesHelper.setTargetHidden(context, true)
-                                        val res = ImmersiveController.hideStatusBar(context)
+                                        val res = ImmersiveController.hideStatusBar(
+                                            context = context,
+                                            resetFirst = PreferencesHelper.isOemClockGuardEnabled(context)
+                                        )
                                         if (res.isSuccess) {
                                             isHidden = true
                                             if (PreferencesHelper.isPersistentModeEnabled(context)) {

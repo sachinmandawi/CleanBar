@@ -130,13 +130,17 @@ object ImmersiveController {
             parseIsDisabledFlagActive(statusBarDump)
     }
 
+    internal fun buildPolicyRefreshOnlyCommand(): String {
+        return "settings put global policy_control \"\" >/dev/null 2>&1 || true; " +
+            "settings put global policy_control immersive.status=*"
+    }
+
     internal fun parseIsShadeOpen(probeOutput: String): Boolean {
         val focusMatch = CURRENT_FOCUS_REGEX.find(probeOutput)
         if (focusMatch != null) {
             val focus = focusMatch.groupValues[1]
             if (focus.contains("NotificationShade", ignoreCase = true) ||
-                focus.contains("QuickSettings", ignoreCase = true) ||
-                focus.contains("StatusBar", ignoreCase = true)
+                focus.contains("QuickSettings", ignoreCase = true)
             ) {
                 return true
             }
@@ -207,6 +211,18 @@ object ImmersiveController {
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
         return ShizukuManager.executeCommand("cmd statusbar send-disable-flag none")
+    }
+
+    /**
+     * Re-triggers WindowManager's immersive status bar layout without touching mDisabled1
+     * (fixes MagicOS 9 / OneUI 6 shade collapse #9 without flashing disable flags).
+     */
+    suspend fun refreshPolicyOnly(): Result<String> {
+        if (!ShizukuManager.hasPermission()) {
+            return Result.failure(IllegalStateException("Shizuku permission not granted"))
+        }
+        AppLogger.d("ImmersiveController", "Refreshing immersive policy only (no disable-flag reset)")
+        return ShizukuManager.executeCommand(buildPolicyRefreshOnlyCommand())
     }
 
     /**

@@ -47,22 +47,14 @@ object PreferencesHelper {
     }
 
     /**
-     * OEMs whose SystemUI aggressively redraws the clock or drops disable flags after wake/unlock.
+     * OEMs whose SystemUI redraws the clock even while mDisabled1 stays set (#8: OriginOS/Vivo).
+     * Kept OFF by default on Pixel, Samsung, Xiaomi/HyperOS, Honor, etc. to prevent flicker (#7).
      */
     fun isAggressiveOemDevice(): Boolean {
         val mfr = (Build.MANUFACTURER ?: "").lowercase(Locale.ROOT)
         val brand = (Build.BRAND ?: "").lowercase(Locale.ROOT)
         val combined = "$mfr $brand"
-        return combined.contains("vivo") ||
-            combined.contains("iqoo") ||
-            combined.contains("honor") ||
-            combined.contains("huawei") ||
-            combined.contains("oppo") ||
-            combined.contains("realme") ||
-            combined.contains("oneplus") ||
-            combined.contains("xiaomi") ||
-            combined.contains("redmi") ||
-            combined.contains("poco")
+        return combined.contains("vivo") || combined.contains("iqoo")
     }
 
     fun isPersistentModeEnabled(context: Context): Boolean {

@@ -64,7 +64,10 @@ class StatusBarTileService : TileService() {
                     }
                 } else {
                     PreferencesHelper.setTargetHidden(this@StatusBarTileService, true)
-                    val res = ImmersiveController.hideStatusBar(this@StatusBarTileService)
+                    val res = ImmersiveController.hideStatusBar(
+                        context = this@StatusBarTileService,
+                        resetFirst = PreferencesHelper.isOemClockGuardEnabled(this@StatusBarTileService)
+                    )
                     if (res.isSuccess) {
                         if (PreferencesHelper.isPersistentModeEnabled(this@StatusBarTileService)) {
                             KeepAliveService.start(this@StatusBarTileService, skipInitialReapply = true)
