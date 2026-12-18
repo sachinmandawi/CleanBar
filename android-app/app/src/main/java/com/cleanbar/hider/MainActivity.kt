@@ -31,11 +31,11 @@ class MainActivity : ComponentActivity() {
     private var hasShizukuPermission by mutableStateOf(false)
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        checkShizukuStatus()
+        runOnUiThread { checkShizukuStatus() }
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
-        checkShizukuStatus()
+        runOnUiThread { checkShizukuStatus() }
     }
 
     private val notificationPermissionLauncher =
@@ -57,8 +57,10 @@ class MainActivity : ComponentActivity() {
     private val requestPermissionResultListener =
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
             if (requestCode == ShizukuManager.SHIZUKU_REQ_CODE) {
-                hasShizukuPermission = (grantResult == PackageManager.PERMISSION_GRANTED)
-                isShizukuActive = ShizukuManager.isShizukuAvailable()
+                runOnUiThread {
+                    hasShizukuPermission = (grantResult == PackageManager.PERMISSION_GRANTED)
+                    isShizukuActive = ShizukuManager.isShizukuAvailable()
+                }
             }
         }
 

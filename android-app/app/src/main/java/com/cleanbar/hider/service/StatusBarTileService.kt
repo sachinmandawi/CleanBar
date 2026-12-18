@@ -8,6 +8,7 @@ import androidx.annotation.RequiresApi
 import com.cleanbar.hider.R
 import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
+import com.cleanbar.hider.util.PreferencesHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,37 +35,46 @@ class StatusBarTileService : TileService() {
         if (isProcessing.getAndSet(true)) return
 
         val hasPermission = ShizukuManager.hasPermission()
+        val tile = qsTile ?: run { isProcessing.set(false); return }
 
         if (!hasPermission) {
-            val tile = qsTile ?: run { isProcessing.set(false); return }
             tile.state = Tile.STATE_UNAVAILABLE
+            tile.label = "CleanBar"
             setTileSubtitle(tile, "Shizuku Required")
+            tile.icon = Icon.createWithResource(this, R.drawable.ic_cleanbar_logo_vector)
             tile.updateTile()
             isProcessing.set(false)
             return
         }
 
-        val tile = qsTile ?: run { isProcessing.set(false); return }
         val isCurrentlyActive = (tile.state == Tile.STATE_ACTIVE)
 
         scope.launch {
             try {
                 if (isCurrentlyActive) {
-                    ImmersiveController.resetToDefault(this@StatusBarTileService)
-                    com.cleanbar.hider.util.PreferencesHelper.setTargetHidden(this@StatusBarTileService, false)
-                    KeepAliveService.stop(this@StatusBarTileService)
-                    tile.state = Tile.STATE_INACTIVE
-                    tile.label = "CleanBar"
-                    setTileSubtitle(tile, "Visible")
-                } else {
-                    ImmersiveController.hideStatusBar(this@StatusBarTileService)
-                    com.cleanbar.hider.util.PreferencesHelper.setTargetHidden(this@StatusBarTileService, true)
-                    if (com.cleanbar.hider.util.PreferencesHelper.isPersistentModeEnabled(this@StatusBarTileService)) {
-                        KeepAliveService.start(this@StatusBarTileService)
+                    PreferencesHelper.setTargetHidden(this@StatusBarTileService, false)
+                    val res = ImmersiveController.resetToDefault(this@StatusBarTileService)
+                    if (res.isSuccess) {
+                        KeepAliveService.stop(this@StatusBarTileService, markVisible = true)
+                        tile.state = Tile.STATE_INACTIVE
+                        tile.label = "CleanBar"
+                        setTileSubtitle(tile, "Visible")
+                    } else {
+                        PreferencesHelper.setTargetHidden(this@StatusBarTileService, true)
                     }
-                    tile.state = Tile.STATE_ACTIVE
-                    tile.label = "CleanBar"
-                    setTileSubtitle(tile, "Hidden")
+                } else {
+                    PreferencesHelper.setTargetHidden(this@StatusBarTileService, true)
+                    val res = ImmersiveController.hideStatusBar(this@StatusBarTileService)
+                    if (res.isSuccess) {
+                        if (PreferencesHelper.isPersistentModeEnabled(this@StatusBarTileService)) {
+                            KeepAliveService.start(this@StatusBarTileService, skipInitialReapply = true)
+                        }
+                        tile.state = Tile.STATE_ACTIVE
+                        tile.label = "CleanBar"
+                        setTileSubtitle(tile, "Hidden")
+                    } else {
+                        PreferencesHelper.setTargetHidden(this@StatusBarTileService, false)
+                    }
                 }
                 tile.icon = Icon.createWithResource(this@StatusBarTileService, R.drawable.ic_cleanbar_logo_vector)
                 tile.updateTile()
@@ -107,7 +117,8 @@ class StatusBarTileService : TileService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
                 tile.subtitle = text
-            } catch (ignored: Throwable) {}
+            } catch (_: Throwable) {
+            }
         }
     }
 

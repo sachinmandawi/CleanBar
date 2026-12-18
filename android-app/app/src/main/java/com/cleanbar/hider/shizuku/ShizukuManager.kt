@@ -1,66 +1,92 @@
 package com.cleanbar.hider.shizuku
 
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.util.concurrent.TimeUnit
 
 object ShizukuManager {
 
     const val SHIZUKU_REQ_CODE = 1001
     private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+    private val SHIZUKU_PACKAGES = listOf(
+        SHIZUKU_PACKAGE,
+        "af.shizuku.plus.api"
+    )
 
-    fun isShizukuInstalled(context: android.content.Context): Boolean {
-        if (isShizukuAvailable()) return true
-        return try {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.getPackageInfo(
-                    SHIZUKU_PACKAGE,
-                    PackageManager.PackageInfoFlags.of(0)
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
-            }
-            true
-        } catch (e: Exception) {
-            false
-        }
+    private val newProcessMethod by lazy {
+        Shizuku::class.java.getDeclaredMethod(
+            "newProcess",
+            Array<String>::class.java,
+            Array<String>::class.java,
+            String::class.java
+        ).apply { isAccessible = true }
     }
 
-    fun openShizuku(context: android.content.Context): Boolean {
+    private fun findInstalledShizukuPackage(context: Context): String? {
+        for (pkg in SHIZUKU_PACKAGES) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.packageManager.getPackageInfo(
+                        pkg,
+                        PackageManager.PackageInfoFlags.of(0)
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getPackageInfo(pkg, 0)
+                }
+                return pkg
+            } catch (_: Exception) {
+            }
+        }
+        return null
+    }
+
+    fun isShizukuInstalled(context: Context): Boolean {
+        if (isShizukuAvailable()) return true
+        return findInstalledShizukuPackage(context) != null
+    }
+
+    fun openShizuku(context: Context): Boolean {
         return try {
-            val intent = context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)
+            val pkg = findInstalledShizukuPackage(context) ?: SHIZUKU_PACKAGE
+            val intent = context.packageManager.getLaunchIntentForPackage(pkg)
             if (intent != null) {
-                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
                 true
             } else {
                 false
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
     }
 
-    fun openShizukuPlayStore(context: android.content.Context) {
+    fun openShizukuPlayStore(context: Context) {
         try {
-            val intent = android.content.Intent(
-                android.content.Intent.ACTION_VIEW,
-                android.net.Uri.parse("https://play.google.com/store/apps/details?id=$SHIZUKU_PACKAGE")
+            val intent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://play.google.com/store/apps/details?id=$SHIZUKU_PACKAGE")
             ).apply {
-                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-        } catch (ignored: Throwable) {}
+        } catch (_: Throwable) {
+        }
     }
 
     fun isShizukuAvailable(): Boolean {
         return try {
             Shizuku.pingBinder()
-        } catch (e: Throwable) {
+        } catch (_: Throwable) {
             false
         }
     }
@@ -73,7 +99,7 @@ object ShizukuManager {
             } else {
                 Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
             }
-        } catch (e: Throwable) {
+        } catch (_: Throwable) {
             false
         }
     }
@@ -84,7 +110,8 @@ object ShizukuManager {
 
         try {
             Shizuku.removeRequestPermissionResultListener(listener)
-        } catch (ignored: Throwable) {}
+        } catch (_: Throwable) {
+        }
 
         try {
             Shizuku.addRequestPermissionResultListener(listener)
@@ -95,56 +122,73 @@ object ShizukuManager {
     }
 
     /**
-     * Executes shell command using Shizuku privileged binder process safely.
+     * Executes shell command using Shizuku privileged binder process safely
+     * with concurrent stdout/stderr draining and timeout protection.
      */
-    suspend fun executeCommand(command: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun executeCommand(
+        command: String,
+        timeoutSeconds: Long = 6L
+    ): Result<String> = withContext(Dispatchers.IO) {
         if (!hasPermission()) {
             return@withContext Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
 
         var process: Process? = null
         try {
-            val method = Shizuku::class.java.getDeclaredMethod(
-                "newProcess",
-                Array<String>::class.java,
-                Array<String>::class.java,
-                String::class.java
-            )
-            method.isAccessible = true
-            process = method.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
+            process = newProcessMethod.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
 
             val output = StringBuilder()
             val errorOutput = StringBuilder()
 
-            BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
-                var line: String?
-                while (reader.readLine().also { line = it } != null) {
-                    output.append(line).append("\n")
+            val stdoutThread = Thread {
+                try {
+                    BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
+                        var line: String?
+                        while (reader.readLine().also { line = it } != null) {
+                            output.append(line).append('\n')
+                        }
+                    }
+                } catch (_: Throwable) {
                 }
+            }.apply { isDaemon = true; start() }
+
+            val stderrThread = Thread {
+                try {
+                    BufferedReader(InputStreamReader(process.errorStream)).use { reader ->
+                        var line: String?
+                        while (reader.readLine().also { line = it } != null) {
+                            errorOutput.append(line).append('\n')
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }.apply { isDaemon = true; start() }
+
+            val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+                return@withContext Result.failure(RuntimeException("Command timed out after ${timeoutSeconds}s"))
             }
 
-            BufferedReader(InputStreamReader(process.errorStream)).use { errorReader ->
-                var line: String?
-                while (errorReader.readLine().also { line = it } != null) {
-                    errorOutput.append(line).append("\n")
-                }
-            }
+            stdoutThread.join(500)
+            stderrThread.join(500)
 
-            val exitCode = process.waitFor()
+            val exitCode = process.exitValue()
             val outputStr = output.toString().trim()
             val errStr = errorOutput.toString().trim()
 
-            if (exitCode == 0 || outputStr.isNotEmpty()) {
+            if (exitCode == 0) {
                 Result.success(outputStr)
             } else {
-                Result.failure(RuntimeException(if (errStr.isNotEmpty()) errStr else "Exit code: $exitCode"))
+                Result.failure(RuntimeException(errStr.ifEmpty { outputStr.ifEmpty { "Exit code: $exitCode" } }))
             }
         } catch (e: Throwable) {
             Result.failure(e)
         } finally {
             try {
                 process?.destroy()
-            } catch (ignored: Throwable) {}
+            } catch (_: Throwable) {
+            }
         }
     }
 }

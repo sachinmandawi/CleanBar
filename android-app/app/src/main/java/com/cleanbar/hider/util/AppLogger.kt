@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.NotificationManagerCompat
+import com.cleanbar.hider.BuildConfig
+import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
 import java.text.SimpleDateFormat
 import java.util.ArrayDeque
@@ -42,7 +44,6 @@ object AppLogger {
             }
             logQueue.addLast(LogEntry(System.currentTimeMillis(), level, tag, message))
         }
-        // Also forward to Android logcat
         when (level) {
             "DEBUG" -> android.util.Log.d(tag, message)
             "INFO" -> android.util.Log.i(tag, message)
@@ -71,7 +72,7 @@ object AppLogger {
         val sb = StringBuilder()
         sb.append("### CleanBar Diagnostic Report\n")
         sb.append("```yaml\n")
-        sb.append("App Version: ").append(UpdateChecker.CURRENT_VERSION).append(" (5)\n")
+        sb.append("App Version: ").append(BuildConfig.VERSION_NAME).append(" (").append(BuildConfig.VERSION_CODE).append(")\n")
         sb.append("Device Manufacturer: ").append(Build.MANUFACTURER).append("\n")
         sb.append("Device Model: ").append(Build.MODEL).append(" (").append(Build.DEVICE).append(")\n")
         sb.append("Android Version: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
@@ -83,21 +84,32 @@ object AppLogger {
         sb.append("Notifications Enabled: ").append(areNotificationsEnabled).append("\n")
         sb.append("Target Status Bar Hidden: ").append(PreferencesHelper.isTargetHidden(context)).append("\n")
         sb.append("Auto-Reapply on Unlock: ").append(PreferencesHelper.isPersistentModeEnabled(context)).append("\n")
+        sb.append("Keep Icons in Shade: ").append(PreferencesHelper.isKeepIconsInShade(context)).append("\n")
+        sb.append("Hide Clock: ").append(PreferencesHelper.isHideClock(context)).append("\n")
+        sb.append("Reveal Clock in Shade: ").append(PreferencesHelper.isRevealInShadeEnabled(context)).append("\n")
+        sb.append("OEM Clock Guard: ").append(PreferencesHelper.isOemClockGuardEnabled(context)).append("\n")
+        sb.append("Reapply on Shade Close: ").append(PreferencesHelper.isReapplyOnShadeCloseEnabled(context)).append("\n")
+        sb.append("Daily Schedule Enabled: ").append(PreferencesHelper.isScheduleEnabled(context)).append("\n")
+        val timerAt = PreferencesHelper.getTimerTriggerAtMillis(context)
+        sb.append("Active Timer: ").append(
+            if (timerAt > 0L) "${PreferencesHelper.getTimerAction(context)} in ${ScheduleLogic.formatRemainingDuration(timerAt - System.currentTimeMillis())}"
+            else "none"
+        ).append("\n")
 
         if (ShizukuManager.hasPermission()) {
-            val policyRes = ShizukuManager.executeCommand("settings get global policy_control")
-            val policy = policyRes.getOrDefault("").trim()
-            sb.append("policy_control: ").append(if (policy.isEmpty()) "null" else policy).append("\n")
-
-            val disableRes = ShizukuManager.executeCommand("dumpsys statusbar | grep mDisabled")
-            val disabled = disableRes.getOrDefault("").trim().replace("\n", "; ")
-            sb.append("StatusBar mDisabled: ").append(if (disabled.isEmpty()) "null" else disabled).append("\n")
+            val state = ImmersiveController.readSystemState()
+            val policy = state?.first.orEmpty()
+            val blacklist = state?.second.orEmpty()
+            val disabled = state?.third.orEmpty().replace("\n", "; ")
+            sb.append("policy_control: ").append(policy.ifEmpty { "null" }).append("\n")
+            sb.append("icon_blacklist (secure): ").append(blacklist.ifEmpty { "null" }).append("\n")
+            sb.append("StatusBar mDisabled1: ").append(disabled.ifEmpty { "null" }).append("\n")
         }
         sb.append("```\n\n")
 
-        sb.append("#### Recent Event Logs (Last ").append(logQueue.size).append("):\n")
-        sb.append("```text\n")
         val currentLogs = getLogs()
+        sb.append("#### Recent Event Logs (Last ").append(currentLogs.size).append("):\n")
+        sb.append("```text\n")
         if (currentLogs.isEmpty()) {
             sb.append("No events logged yet.\n")
         } else {

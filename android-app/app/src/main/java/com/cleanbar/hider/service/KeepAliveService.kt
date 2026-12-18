@@ -1,5 +1,6 @@
 package com.cleanbar.hider.service
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,6 +13,7 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.cleanbar.hider.MainActivity
@@ -20,22 +22,33 @@ import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import rikka.shizuku.Shizuku
 
 class KeepAliveService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "cleanbar_persistent"
         private const val NOTIFICATION_ID = 1001
+        const val EXTRA_SKIP_INITIAL_REAPPLY = "extra_skip_initial_reapply"
 
-        fun start(context: Context) {
-            val intent = Intent(context, KeepAliveService::class.java)
+        private const val SHADE_POLL_INTERVAL_MS = 1200L
+        private const val PERIODIC_CHECK_INTERVAL_MS = 45_000L
+        private const val OEM_CLOCK_GUARD_INTERVAL_MS = 180_000L
+        private const val CONFIG_DEBOUNCE_MS = 1500L
+
+        fun start(context: Context, skipInitialReapply: Boolean = false) {
+            val intent = Intent(context, KeepAliveService::class.java).apply {
+                putExtra(EXTRA_SKIP_INITIAL_REAPPLY, skipInitialReapply)
+            }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
@@ -43,36 +56,84 @@ class KeepAliveService : Service() {
                     context.startService(intent)
                 }
             } catch (e: Throwable) {
-                e.printStackTrace()
+                AppLogger.w("KeepAliveService", "Failed to start service", e)
             }
         }
 
-        fun stop(context: Context) {
-            PreferencesHelper.setTargetHidden(context, false)
+        /**
+         * Stops KeepAliveService. Only sets targetHidden=false when [markVisible] is true,
+         * so disabling "Auto-Reapply on Unlock" preserves the current hidden state (#3, #4).
+         */
+        fun stop(context: Context, markVisible: Boolean = false) {
+            if (markVisible) {
+                PreferencesHelper.setTargetHidden(context, false)
+            }
             val intent = Intent(context, KeepAliveService::class.java)
             try {
                 context.stopService(intent)
             } catch (e: Throwable) {
-                e.printStackTrace()
+                AppLogger.w("KeepAliveService", "Failed to stop service", e)
             }
         }
     }
 
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(Dispatchers.Main + serviceJob)
-    private var reapplyJob: kotlinx.coroutines.Job? = null
+    private var reapplyJob: Job? = null
+    private var shadeWatcherJob: Job? = null
+    private var periodicJob: Job? = null
     private var isReceiverRegistered = false
+    private var isBinderListenerRegistered = false
+
+    @Volatile private var wasShadeOpen = false
+    @Volatile private var lastConfigReapplyAt = 0L
+    @Volatile private var lastOemClockRefreshAt = 0L
+
+    private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        AppLogger.i("KeepAliveService", "Shizuku binder reconnected")
+        if (canActNow()) {
+            triggerUnlockReapply(reason = "shizuku_reconnect")
+        }
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
             val action = intent?.action ?: return
-            AppLogger.i("KeepAliveService", "Broadcast received: $action")
-            if (action == Intent.ACTION_USER_PRESENT ||
-                action == Intent.ACTION_SCREEN_ON ||
-                action == Intent.ACTION_CLOSE_SYSTEM_DIALOGS ||
-                action == Intent.ACTION_CONFIGURATION_CHANGED
-            ) {
-                reapplyIfHidden()
+            when (action) {
+                Intent.ACTION_USER_PRESENT -> {
+                    AppLogger.i("KeepAliveService", "Broadcast: ACTION_USER_PRESENT")
+                    startShadeWatcher()
+                    triggerUnlockReapply(reason = "user_present")
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    AppLogger.i("KeepAliveService", "Broadcast: ACTION_SCREEN_ON")
+                    val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                    if (km?.isKeyguardLocked == false) {
+                        startShadeWatcher()
+                        if (PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)) {
+                            triggerUnlockReapply(reason = "screen_on_unlocked")
+                        } else {
+                            triggerQuietCheck(reason = "screen_on_unlocked")
+                        }
+                    }
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    wasShadeOpen = false
+                    shadeWatcherJob?.cancel()
+                    reapplyJob?.cancel()
+                }
+                Intent.ACTION_CLOSE_SYSTEM_DIALOGS -> {
+                    // Still delivered on Android 8–11 when closing notification panel
+                    AppLogger.i("KeepAliveService", "Broadcast: ACTION_CLOSE_SYSTEM_DIALOGS")
+                    triggerQuietReapply(refreshPolicy = true, reason = "close_system_dialogs")
+                }
+                Intent.ACTION_CONFIGURATION_CHANGED -> {
+                    val now = System.currentTimeMillis()
+                    if (now - lastConfigReapplyAt >= CONFIG_DEBOUNCE_MS) {
+                        lastConfigReapplyAt = now
+                        triggerQuietCheck(reason = "config_changed")
+                    }
+                }
             }
         }
     }
@@ -82,12 +143,19 @@ class KeepAliveService : Service() {
         AppLogger.i("KeepAliveService", "Service created, starting in foreground...")
         startInForeground()
         registerScreenReceiver()
+        registerShizukuListener()
+        startShadeWatcher()
         startPeriodicWatcher()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        AppLogger.d("KeepAliveService", "onStartCommand triggered")
-        reapplyIfHidden()
+        startInForeground()
+        val skipInitial = intent?.getBooleanExtra(EXTRA_SKIP_INITIAL_REAPPLY, false) ?: false
+        AppLogger.d("KeepAliveService", "onStartCommand (skipInitial=$skipInitial)")
+        startShadeWatcher()
+        if (!skipInitial && canActNow()) {
+            triggerQuietCheck(reason = "service_start")
+        }
         return START_STICKY
     }
 
@@ -97,8 +165,17 @@ class KeepAliveService : Service() {
         super.onDestroy()
         AppLogger.i("KeepAliveService", "Service destroyed")
         reapplyJob?.cancel()
+        shadeWatcherJob?.cancel()
+        periodicJob?.cancel()
+        unregisterShizukuListener()
         unregisterScreenReceiver()
         serviceScope.cancel()
+    }
+
+    private fun canActNow(): Boolean {
+        return PreferencesHelper.isPersistentModeEnabled(this) &&
+            PreferencesHelper.isTargetHidden(this) &&
+            ShizukuManager.hasPermission()
     }
 
     private fun startInForeground() {
@@ -116,7 +193,7 @@ class KeepAliveService : Service() {
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("CleanBar Active")
-            .setContentText("Status bar hidden • Auto-reapply on unlock")
+            .setContentText("Status bar hidden • Auto-reapply active")
             .setSmallIcon(R.drawable.ic_cleanbar_logo_vector)
             .setColor(0xFF2563EB.toInt())
             .setContentIntent(pendingIntent)
@@ -146,11 +223,29 @@ class KeepAliveService : Service() {
                     "CleanBar Persistent Service",
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
-                    description = "Monitors screen lock state to keep status bar hidden"
+                    description = "Monitors screen lock and shade state to keep status bar hidden"
                     setShowBadge(false)
                 }
                 manager.createNotificationChannel(channel)
             }
+        }
+    }
+
+    private fun registerShizukuListener() {
+        if (isBinderListenerRegistered) return
+        try {
+            Shizuku.addBinderReceivedListener(binderReceivedListener)
+            isBinderListenerRegistered = true
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun unregisterShizukuListener() {
+        if (!isBinderListenerRegistered) return
+        try {
+            Shizuku.removeBinderReceivedListener(binderReceivedListener)
+            isBinderListenerRegistered = false
+        } catch (_: Throwable) {
         }
     }
 
@@ -159,6 +254,7 @@ class KeepAliveService : Service() {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
             addAction(Intent.ACTION_CONFIGURATION_CHANGED)
         }
@@ -175,9 +271,8 @@ class KeepAliveService : Service() {
                 registerReceiver(screenReceiver, filter)
             }
             isReceiverRegistered = true
-            android.util.Log.i("CleanBar", "KeepAliveService: Screen broadcast receiver registered with RECEIVER_EXPORTED")
         } catch (e: Throwable) {
-            android.util.Log.e("CleanBar", "KeepAliveService: Failed to register screen receiver", e)
+            AppLogger.e("KeepAliveService", "Failed to register screen receiver", e)
         }
     }
 
@@ -186,71 +281,209 @@ class KeepAliveService : Service() {
         try {
             unregisterReceiver(screenReceiver)
             isReceiverRegistered = false
-            android.util.Log.i("CleanBar", "KeepAliveService: Screen broadcast receiver unregistered")
-        } catch (e: Throwable) {
-            e.printStackTrace()
+        } catch (_: Throwable) {
         }
     }
 
-    private fun reapplyIfHidden() {
-        if (!PreferencesHelper.isPersistentModeEnabled(this)) {
-            android.util.Log.d("CleanBar", "KeepAliveService: Persistent mode is disabled, ignoring event")
-            return
-        }
-        if (!PreferencesHelper.isTargetHidden(this)) {
-            android.util.Log.d("CleanBar", "KeepAliveService: Target status is VISIBLE, ignoring event")
-            return
-        }
-        if (!ShizukuManager.hasPermission()) {
-            android.util.Log.w("CleanBar", "KeepAliveService: Shizuku permission missing, cannot reapply")
-            return
-        }
-
-        AppLogger.i("KeepAliveService", "Triggering multi-pass reapply sequence...")
+    /**
+     * Reapplies hide rules cleanly on unlock without 4-pass flickering (#3, #7, #8).
+     * - OEM Clock Guard ON (OriginOS/Vivo): atomic (none -> flags) refresh at 200ms + 900ms.
+     * - OEM Clock Guard OFF (Pixel/AOSP/Samsung): quiet check/apply first; only sends reset if dropped.
+     */
+    private fun triggerUnlockReapply(reason: String) {
+        if (!canActNow()) return
         reapplyJob?.cancel()
         reapplyJob = serviceScope.launch(Dispatchers.IO) {
             try {
-                if (!PreferencesHelper.isTargetHidden(this@KeepAliveService)) return@launch
-                // Pass 1: Immediate reapply (0ms) - resets to none then applies flags
-                ImmersiveController.hideStatusBar(this@KeepAliveService)
+                val oemGuard = PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)
+                delay(200)
+                if (!canActNow()) return@launch
 
-                // Pass 2: 350ms (Mid-keyguard unlock animation)
-                delay(350)
-                if (!PreferencesHelper.isTargetHidden(this@KeepAliveService)) return@launch
-                ImmersiveController.hideStatusBar(this@KeepAliveService)
+                if (oemGuard) {
+                    AppLogger.i("KeepAliveService", "OEM Clock Guard reapply ($reason)")
+                    ImmersiveController.hideStatusBar(
+                        context = this@KeepAliveService,
+                        resetFirst = true,
+                        refreshPolicy = true,
+                        exitDemo = false
+                    )
+                    lastOemClockRefreshAt = System.currentTimeMillis()
 
-                // Pass 3: 750ms (Post-keyguard dismiss on Vivo OriginOS / Funtouch / HyperOS)
-                delay(400)
-                if (!PreferencesHelper.isTargetHidden(this@KeepAliveService)) return@launch
-                ImmersiveController.hideStatusBar(this@KeepAliveService)
+                    delay(700)
+                    if (!canActNow() || wasShadeOpen) return@launch
+                    ImmersiveController.hideStatusBar(
+                        context = this@KeepAliveService,
+                        resetFirst = true,
+                        refreshPolicy = false,
+                        exitDemo = false
+                    )
+                    lastOemClockRefreshAt = System.currentTimeMillis()
+                } else {
+                    AppLogger.i("KeepAliveService", "Quiet unlock reapply ($reason)")
+                    ImmersiveController.applyQuietHide(
+                        context = this@KeepAliveService,
+                        refreshPolicy = true
+                    )
 
-                // Pass 4: 1400ms (Final OEM transition cleanup for high refresh rate displays)
-                delay(650)
-                if (!PreferencesHelper.isTargetHidden(this@KeepAliveService)) return@launch
-                ImmersiveController.hideStatusBar(this@KeepAliveService)
-                AppLogger.d("KeepAliveService", "✓ Re-apply sequence finished")
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                // Expected when a new event supersedes the previous reapply pass
+                    delay(700)
+                    if (!canActNow() || wasShadeOpen) return@launch
+                    if (ImmersiveController.isSystemStateDropped(this@KeepAliveService)) {
+                        AppLogger.i("KeepAliveService", "State still dropped after unlock, sending atomic reset")
+                        ImmersiveController.hideStatusBar(
+                            context = this@KeepAliveService,
+                            resetFirst = true,
+                            refreshPolicy = true,
+                            exitDemo = false
+                        )
+                    }
+                }
+            } catch (_: CancellationException) {
             } catch (e: Throwable) {
-                AppLogger.e("KeepAliveService", "Reapply error", e)
+                AppLogger.e("KeepAliveService", "Unlock reapply error", e)
             }
         }
     }
 
-    private fun startPeriodicWatcher() {
-        val powerManager = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-        serviceScope.launch(Dispatchers.IO) {
+    private fun triggerQuietReapply(refreshPolicy: Boolean, reason: String) {
+        if (!canActNow() || wasShadeOpen) return
+        reapplyJob?.cancel()
+        reapplyJob = serviceScope.launch(Dispatchers.IO) {
+            try {
+                if (!canActNow() || wasShadeOpen) return@launch
+                AppLogger.i("KeepAliveService", "Quiet reapply ($reason)")
+                val oemGuard = PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)
+                ImmersiveController.hideStatusBar(
+                    context = this@KeepAliveService,
+                    resetFirst = oemGuard,
+                    refreshPolicy = refreshPolicy,
+                    exitDemo = false
+                )
+                if (oemGuard) {
+                    lastOemClockRefreshAt = System.currentTimeMillis()
+                }
+            } catch (_: CancellationException) {
+            } catch (e: Throwable) {
+                AppLogger.e("KeepAliveService", "Quiet reapply error", e)
+            }
+        }
+    }
+
+    private fun triggerQuietCheck(reason: String) {
+        if (!canActNow() || wasShadeOpen) return
+        reapplyJob?.cancel()
+        reapplyJob = serviceScope.launch(Dispatchers.IO) {
+            try {
+                if (!canActNow() || wasShadeOpen) return@launch
+                if (ImmersiveController.isSystemStateDropped(this@KeepAliveService)) {
+                    AppLogger.i("KeepAliveService", "Detected dropped flags ($reason), reapplying")
+                    ImmersiveController.applyQuietHide(
+                        context = this@KeepAliveService,
+                        refreshPolicy = true
+                    )
+                }
+            } catch (_: CancellationException) {
+            } catch (e: Throwable) {
+                AppLogger.e("KeepAliveService", "Quiet check error", e)
+            }
+        }
+    }
+
+    /**
+     * Watches NotificationShade open/close transitions while screen is on and unlocked.
+     * Required on Android 12–15 where ACTION_CLOSE_SYSTEM_DIALOGS is blocked (#9, #6).
+     */
+    private fun startShadeWatcher() {
+        shadeWatcherJob?.cancel()
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        shadeWatcherJob = serviceScope.launch(Dispatchers.IO) {
             while (isActive) {
-                // Check periodically while screen is interactive to catch any silent OEM resets
-                delay(30 * 1000L)
-                if (PreferencesHelper.isPersistentModeEnabled(this@KeepAliveService) &&
-                    PreferencesHelper.isTargetHidden(this@KeepAliveService) &&
-                    ShizukuManager.hasPermission() &&
-                    powerManager?.isInteractive == true
-                ) {
-                    try {
-                        ImmersiveController.hideStatusBar(this@KeepAliveService)
-                    } catch (ignored: Throwable) {}
+                delay(SHADE_POLL_INTERVAL_MS)
+                if (pm?.isInteractive != true) {
+                    wasShadeOpen = false
+                    break
+                }
+                if (!canActNow()) continue
+                val watchClose = PreferencesHelper.isReapplyOnShadeCloseEnabled(this@KeepAliveService)
+                val revealInShade = PreferencesHelper.isRevealInShadeEnabled(this@KeepAliveService)
+                if (!watchClose && !revealInShade) {
+                    wasShadeOpen = false
+                    continue
+                }
+                if (km?.isKeyguardLocked == true) {
+                    wasShadeOpen = false
+                    continue
+                }
+
+                try {
+                    val isOpen = ImmersiveController.isShadeCurrentlyOpen()
+                    if (isOpen && !wasShadeOpen) {
+                        wasShadeOpen = true
+                        if (revealInShade) {
+                            AppLogger.i("KeepAliveService", "Shade opened -> revealing clock/icons")
+                            ImmersiveController.revealForShade()
+                        }
+                    } else if (!isOpen && wasShadeOpen) {
+                        wasShadeOpen = false
+                        if (watchClose || revealInShade) {
+                            AppLogger.i("KeepAliveService", "Shade closed -> reapplying hide rules")
+                            val oemGuard = PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)
+                            ImmersiveController.hideStatusBar(
+                                context = this@KeepAliveService,
+                                resetFirst = oemGuard || revealInShade,
+                                refreshPolicy = true,
+                                exitDemo = false
+                            )
+                            if (oemGuard) {
+                                lastOemClockRefreshAt = System.currentTimeMillis()
+                            }
+                        }
+                    }
+                } catch (_: CancellationException) {
+                    break
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    /**
+     * Periodic safety watcher:
+     * - Pixel/AOSP/Samsung (OEM Clock Guard OFF): ONLY reapplies if flags/policy dropped -> ZERO blinking (#7).
+     * - Vivo/OriginOS (OEM Clock Guard ON): atomic refresh every 3 minutes to keep clock hidden (#8).
+     */
+    private fun startPeriodicWatcher() {
+        periodicJob?.cancel()
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        periodicJob = serviceScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(PERIODIC_CHECK_INTERVAL_MS)
+                if (!canActNow()) continue
+                if (pm?.isInteractive != true || km?.isKeyguardLocked == true || wasShadeOpen) continue
+
+                try {
+                    val oemGuard = PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)
+                    val now = System.currentTimeMillis()
+                    if (oemGuard && now - lastOemClockRefreshAt >= OEM_CLOCK_GUARD_INTERVAL_MS) {
+                        AppLogger.d("KeepAliveService", "Periodic OEM Clock Guard atomic refresh")
+                        ImmersiveController.hideStatusBar(
+                            context = this@KeepAliveService,
+                            resetFirst = true,
+                            refreshPolicy = false,
+                            exitDemo = false
+                        )
+                        lastOemClockRefreshAt = now
+                    } else if (ImmersiveController.isSystemStateDropped(this@KeepAliveService)) {
+                        AppLogger.i("KeepAliveService", "Periodic check detected dropped state -> reapplying quietly")
+                        ImmersiveController.applyQuietHide(
+                            context = this@KeepAliveService,
+                            refreshPolicy = true
+                        )
+                    }
+                } catch (_: CancellationException) {
+                    break
+                } catch (_: Throwable) {
                 }
             }
         }

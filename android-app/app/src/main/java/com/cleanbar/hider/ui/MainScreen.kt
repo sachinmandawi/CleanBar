@@ -41,8 +41,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.shizuku.ImmersiveController
+import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.ui.theme.*
 import com.cleanbar.hider.util.PreferencesHelper
+import com.cleanbar.hider.util.ScheduleLogic
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -87,6 +89,20 @@ fun MainScreen(
     var isPersistentMode by remember {
         mutableStateOf(PreferencesHelper.isPersistentModeEnabled(context))
     }
+    var activeTimerText by remember { mutableStateOf<String?>(null) }
+    var scheduleEnabled by remember { mutableStateOf(PreferencesHelper.isScheduleEnabled(context)) }
+
+    fun refreshMetaStatus() {
+        isPersistentMode = PreferencesHelper.isPersistentModeEnabled(context)
+        scheduleEnabled = PreferencesHelper.isScheduleEnabled(context)
+        val triggerAt = PreferencesHelper.getTimerTriggerAtMillis(context)
+        activeTimerText = if (triggerAt > 0L) {
+            val actLabel = if (PreferencesHelper.getTimerAction(context) == PreferencesHelper.TIMER_ACTION_HIDE) "Auto-hide" else "Auto-show"
+            "$actLabel in ${ScheduleLogic.formatRemainingDuration(triggerAt - System.currentTimeMillis())}"
+        } else {
+            null
+        }
+    }
 
     var bottomToastMessage by remember { mutableStateOf<String?>(null) }
 
@@ -110,6 +126,13 @@ fun MainScreen(
     // Sync state with actual device status bar state on launch and when Shizuku status updates
     LaunchedEffect(hasShizukuPermission, isShizukuActive) {
         isHidden = ImmersiveController.isCurrentlyHidden(context)
+        refreshMetaStatus()
+        if (hasShizukuPermission &&
+            PreferencesHelper.isPersistentModeEnabled(context) &&
+            PreferencesHelper.isTargetHidden(context)
+        ) {
+            KeepAliveService.start(context, skipInitialReapply = true)
+        }
     }
 
     // Continuously keep state updated whenever activity resumes
@@ -117,9 +140,16 @@ fun MainScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                onRefreshStatus()
                 coroutineScope.launch {
                     isHidden = ImmersiveController.isCurrentlyHidden(context)
-                    isPersistentMode = PreferencesHelper.isPersistentModeEnabled(context)
+                    refreshMetaStatus()
+                    if (ShizukuManager.hasPermission() &&
+                        PreferencesHelper.isPersistentModeEnabled(context) &&
+                        PreferencesHelper.isTargetHidden(context)
+                    ) {
+                        KeepAliveService.start(context, skipInitialReapply = true)
+                    }
                 }
             }
         }
@@ -205,17 +235,21 @@ fun MainScreen(
                             enabled = !isProcessing
                         ) {
                             vibrate()
-                            if (!isShizukuActive) {
-                                if (com.cleanbar.hider.shizuku.ShizukuManager.isShizukuInstalled(context)) {
+                            // Re-verify Shizuku state live to prevent stale "authorize" prompt (#4)
+                            onRefreshStatus()
+                            val liveActive = ShizukuManager.isShizukuAvailable()
+                            val livePerm = ShizukuManager.hasPermission()
+                            if (!liveActive) {
+                                if (ShizukuManager.isShizukuInstalled(context)) {
                                     triggerBottomToast("Please start Shizuku service. Opening Shizuku...")
-                                    com.cleanbar.hider.shizuku.ShizukuManager.openShizuku(context)
+                                    ShizukuManager.openShizuku(context)
                                 } else {
                                     triggerBottomToast("Shizuku app not found. Opening Play Store...")
-                                    com.cleanbar.hider.shizuku.ShizukuManager.openShizukuPlayStore(context)
+                                    ShizukuManager.openShizukuPlayStore(context)
                                 }
                                 return@clickable
                             }
-                            if (!hasShizukuPermission) {
+                            if (!livePerm) {
                                 onRequestPermission()
                                 triggerBottomToast("Please allow Shizuku permission")
                                 return@clickable
@@ -225,13 +259,13 @@ fun MainScreen(
                             coroutineScope.launch {
                                 try {
                                     if (isHidden) {
-                                        // 1. Immediately mark not hidden and stop background service
+                                        // 1. Mark target visible so KeepAliveService watcher won't race
                                         PreferencesHelper.setTargetHidden(context, false)
-                                        KeepAliveService.stop(context)
 
-                                        // 2. Perform clean factory restore
+                                        // 2. Perform clean factory restore before stopping service
                                         val res = ImmersiveController.resetToDefault(context)
                                         if (res.isSuccess) {
+                                            KeepAliveService.stop(context, markVisible = true)
                                             isHidden = false
                                             triggerBottomToast("✓ Status bar visible")
                                         } else {
@@ -245,7 +279,7 @@ fun MainScreen(
                                             isHidden = true
                                             if (PreferencesHelper.isPersistentModeEnabled(context)) {
                                                 onRequestNotificationPermission()
-                                                KeepAliveService.start(context)
+                                                KeepAliveService.start(context, skipInitialReapply = true)
                                             }
                                             triggerBottomToast("✓ Status bar hidden")
                                         } else {
@@ -302,6 +336,31 @@ fun MainScreen(
                     textAlign = TextAlign.Center,
                     lineHeight = 18.sp
                 )
+
+                val statusPill = when {
+                    !isShizukuActive -> "Shizuku not running • Tap button to start"
+                    !hasShizukuPermission -> "Tap button to authorize Shizuku"
+                    activeTimerText != null -> "Timer: $activeTimerText"
+                    scheduleEnabled -> "Daily schedule active"
+                    else -> null
+                }
+                if (statusPill != null) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(CleanBarDarkSurface)
+                            .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(20.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = statusPill,
+                            color = if (!hasShizukuPermission) Color(0xFFFFB84D) else CleanBarBlueText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
             }
 
             // Bottom Spacer (Balances top bar for center alignment)

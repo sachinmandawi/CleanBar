@@ -52,9 +52,12 @@ import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.ui.theme.*
 import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
+import com.cleanbar.hider.util.ScheduleHelper
+import com.cleanbar.hider.util.ScheduleLogic
 import com.cleanbar.hider.util.UpdateChecker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 private const val DEVELOPER_EMAIL = "sachinmandawi@gmail.com"
 private const val GITHUB_REPO_URL = "https://github.com/sachinmandawi/CleanBar"
@@ -83,6 +86,31 @@ fun AboutScreen(
     var isPersistentMode by remember {
         mutableStateOf(PreferencesHelper.isPersistentModeEnabled(context))
     }
+    var keepIconsInShade by remember {
+        mutableStateOf(PreferencesHelper.isKeepIconsInShade(context))
+    }
+    var hideClock by remember {
+        mutableStateOf(PreferencesHelper.isHideClock(context))
+    }
+    var revealInShade by remember {
+        mutableStateOf(PreferencesHelper.isRevealInShadeEnabled(context))
+    }
+    var oemClockGuard by remember {
+        mutableStateOf(PreferencesHelper.isOemClockGuardEnabled(context))
+    }
+    var reapplyOnShadeClose by remember {
+        mutableStateOf(PreferencesHelper.isReapplyOnShadeCloseEnabled(context))
+    }
+    var scheduleEnabled by remember {
+        mutableStateOf(PreferencesHelper.isScheduleEnabled(context))
+    }
+    var timerTriggerAt by remember {
+        mutableStateOf(PreferencesHelper.getTimerTriggerAtMillis(context))
+    }
+    var timerAction by remember {
+        mutableStateOf(PreferencesHelper.getTimerAction(context))
+    }
+    var showScheduleDialog by remember { mutableStateOf(false) }
 
     var isBatteryOptimized by remember {
         mutableStateOf(
@@ -142,6 +170,8 @@ fun AboutScreen(
             showRestoreConfirmDialog = false
         } else if (showLogsDialog) {
             showLogsDialog = false
+        } else if (showScheduleDialog) {
+            showScheduleDialog = false
         } else {
             doVibrate(context)
             onBack()
@@ -306,12 +336,20 @@ fun AboutScreen(
                                 doVibrate(context)
                                 coroutineScope.launch {
                                     try {
-                                        ImmersiveController.resetToDefault(context)
                                         PreferencesHelper.setTargetHidden(context, false)
                                         PreferencesHelper.setPersistentModeEnabled(context, false)
+                                        ScheduleHelper.cancelTimer(context)
+                                        ScheduleHelper.cancelDaily(context)
                                         isPersistentMode = false
-                                        KeepAliveService.stop(context)
-                                        triggerBottomToast("✓ Status bar fully restored to default")
+                                        scheduleEnabled = false
+                                        timerTriggerAt = 0L
+                                        val res = ImmersiveController.resetToDefault(context)
+                                        KeepAliveService.stop(context, markVisible = true)
+                                        if (res.isSuccess) {
+                                            triggerBottomToast("✓ Status bar fully restored to default")
+                                        } else {
+                                            triggerBottomToast(res.exceptionOrNull()?.message ?: "Check Shizuku permission")
+                                        }
                                     } catch (e: Throwable) {
                                         e.printStackTrace()
                                         triggerBottomToast("Failed to restore default")
@@ -532,6 +570,20 @@ fun AboutScreen(
                 }
             }
         }
+    }
+
+    // Schedule & Timer Dialog (#5)
+    if (showScheduleDialog) {
+        ScheduleAndTimerDialog(
+            context = context,
+            onDismiss = { showScheduleDialog = false },
+            onStateUpdated = {
+                scheduleEnabled = PreferencesHelper.isScheduleEnabled(context)
+                timerTriggerAt = PreferencesHelper.getTimerTriggerAtMillis(context)
+                timerAction = PreferencesHelper.getTimerAction(context)
+            },
+            onToast = { msg -> triggerBottomToast(msg) }
+        )
     }
 
     Box(
@@ -781,11 +833,11 @@ fun AboutScreen(
                         if (newState) {
                             onRequestNotificationPermission()
                             if (PreferencesHelper.isTargetHidden(context)) {
-                                KeepAliveService.start(context)
+                                KeepAliveService.start(context, skipInitialReapply = true)
                             }
                             triggerBottomToast("Auto-Reapply Enabled")
                         } else {
-                            KeepAliveService.stop(context)
+                            KeepAliveService.stop(context, markVisible = false)
                             triggerBottomToast("Auto-Reapply Disabled")
                         }
                     }
@@ -843,11 +895,11 @@ fun AboutScreen(
                             if (newState) {
                                 onRequestNotificationPermission()
                                 if (PreferencesHelper.isTargetHidden(context)) {
-                                    KeepAliveService.start(context)
+                                    KeepAliveService.start(context, skipInitialReapply = true)
                                 }
                                 triggerBottomToast("Auto-Reapply Enabled")
                             } else {
-                                KeepAliveService.stop(context)
+                                KeepAliveService.stop(context, markVisible = false)
                                 triggerBottomToast("Auto-Reapply Disabled")
                             }
                         },
@@ -861,6 +913,158 @@ fun AboutScreen(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Keep Icons in Notification Shade (#10, #6)
+            MinimalToggleCard(
+                icon = Icons.Default.Wifi,
+                iconBg = if (keepIconsInShade) Color(0xFF17241F) else Color(0xFF161616),
+                iconTint = if (keepIconsInShade) CleanBarGreenText else CleanBarTextSecondary,
+                title = "Keep Icons in Shade",
+                subtitle = "Shows Wi-Fi, Bluetooth & battery when swiping down",
+                checked = keepIconsInShade,
+                onCheckedChange = { enabled ->
+                    doVibrate(context)
+                    keepIconsInShade = enabled
+                    PreferencesHelper.setKeepIconsInShade(context, enabled)
+                    if (PreferencesHelper.isTargetHidden(context) && ShizukuManager.hasPermission()) {
+                        coroutineScope.launch {
+                            ImmersiveController.hideStatusBar(context, resetFirst = false, exitDemo = false)
+                        }
+                    }
+                    triggerBottomToast(
+                        if (enabled) "Shade icons enabled (no icon_blacklist)"
+                        else "Strict icon_blacklist mode enabled"
+                    )
+                }
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Hide Clock (#6)
+            MinimalToggleCard(
+                icon = Icons.Default.Schedule,
+                iconBg = if (hideClock) Color(0xFF17241F) else Color(0xFF161616),
+                iconTint = if (hideClock) CleanBarBlueText else CleanBarTextSecondary,
+                title = "Hide Clock",
+                subtitle = "Turn off to always keep clock visible",
+                checked = hideClock,
+                onCheckedChange = { enabled ->
+                    doVibrate(context)
+                    hideClock = enabled
+                    PreferencesHelper.setHideClock(context, enabled)
+                    if (PreferencesHelper.isTargetHidden(context) && ShizukuManager.hasPermission()) {
+                        coroutineScope.launch {
+                            ImmersiveController.hideStatusBar(context, resetFirst = true, exitDemo = false)
+                        }
+                    }
+                    triggerBottomToast(if (enabled) "Clock will be hidden" else "Clock will remain visible")
+                }
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Show Clock & Icons on Quick Pull (#6)
+            MinimalToggleCard(
+                icon = Icons.Default.SwipeDown,
+                iconBg = if (revealInShade) Color(0xFF18222E) else Color(0xFF161616),
+                iconTint = if (revealInShade) CleanBarBlueText else CleanBarTextSecondary,
+                title = "Show Clock on Quick Pull",
+                subtitle = "Temporarily unhides bar while Quick Settings is open",
+                checked = revealInShade,
+                onCheckedChange = { enabled ->
+                    doVibrate(context)
+                    revealInShade = enabled
+                    PreferencesHelper.setRevealInShadeEnabled(context, enabled)
+                    if (enabled && !isPersistentMode) {
+                        isPersistentMode = true
+                        PreferencesHelper.setPersistentModeEnabled(context, true)
+                        onRequestNotificationPermission()
+                        if (PreferencesHelper.isTargetHidden(context)) {
+                            KeepAliveService.start(context, skipInitialReapply = true)
+                        }
+                    }
+                    triggerBottomToast(if (enabled) "Shade reveal enabled" else "Shade reveal disabled")
+                }
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Reapply After Shade Close (#9)
+            MinimalToggleCard(
+                icon = Icons.Default.Refresh,
+                iconBg = if (reapplyOnShadeClose) Color(0xFF17241F) else Color(0xFF161616),
+                iconTint = if (reapplyOnShadeClose) CleanBarGreenText else CleanBarTextSecondary,
+                title = "Reapply After Shade Close",
+                subtitle = "Fixes MagicOS / OneUI leaving bar visible after swipe",
+                checked = reapplyOnShadeClose,
+                onCheckedChange = { enabled ->
+                    doVibrate(context)
+                    reapplyOnShadeClose = enabled
+                    PreferencesHelper.setReapplyOnShadeCloseEnabled(context, enabled)
+                    triggerBottomToast(if (enabled) "Shade-close reapply enabled" else "Shade-close reapply disabled")
+                }
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // OEM Clock Guard (#8, #7)
+            MinimalToggleCard(
+                icon = Icons.Default.Security,
+                iconBg = if (oemClockGuard) Color(0xFF282014) else Color(0xFF161616),
+                iconTint = if (oemClockGuard) Color(0xFFFFB84D) else CleanBarTextSecondary,
+                title = "OEM Clock Guard",
+                subtitle = "Fixes OriginOS clock reappear (off = zero blink on Pixel)",
+                checked = oemClockGuard,
+                onCheckedChange = { enabled ->
+                    doVibrate(context)
+                    oemClockGuard = enabled
+                    PreferencesHelper.setOemClockGuardEnabled(context, enabled)
+                    triggerBottomToast(if (enabled) "OEM Clock Guard enabled" else "Zero-flicker mode enabled")
+                }
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Schedule & Timer Card (#5)
+            val scheduleSubtitle = when {
+                timerTriggerAt > System.currentTimeMillis() -> {
+                    val act = if (timerAction == PreferencesHelper.TIMER_ACTION_HIDE) "Auto-hide" else "Auto-show"
+                    "$act in ${ScheduleLogic.formatRemainingDuration(timerTriggerAt - System.currentTimeMillis())}"
+                }
+                scheduleEnabled -> {
+                    val hideT = ScheduleLogic.formatTime12Hour(
+                        PreferencesHelper.getScheduleHideHour(context),
+                        PreferencesHelper.getScheduleHideMinute(context)
+                    )
+                    val showT = ScheduleLogic.formatTime12Hour(
+                        PreferencesHelper.getScheduleShowHour(context),
+                        PreferencesHelper.getScheduleShowMinute(context)
+                    )
+                    "Daily: $hideT → $showT"
+                }
+                else -> "Auto timer & daily hide/show schedule"
+            }
+            MinimalCard(
+                icon = Icons.Default.Timer,
+                iconBg = if (scheduleEnabled || timerTriggerAt > System.currentTimeMillis()) Color(0xFF18222E) else Color(0xFF1E2330),
+                iconTint = if (scheduleEnabled || timerTriggerAt > System.currentTimeMillis()) CleanBarBlueText else CleanBarTextSecondary,
+                title = "Schedule & Timer",
+                subtitle = scheduleSubtitle,
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = CleanBarTextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                onClick = {
+                    doVibrate(context)
+                    showScheduleDialog = true
+                }
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -1071,8 +1275,8 @@ fun AboutScreen(
                             } else {
                                 triggerBottomToast("CleanBar is up to date 🎉")
                             }
-                        }.onFailure {
-                            triggerBottomToast("CleanBar is up to date 🎉")
+                        }.onFailure { err ->
+                            triggerBottomToast("Update check failed: ${err.message ?: "Check internet"}")
                         }
                     }
                 }
@@ -1248,6 +1452,443 @@ fun AboutScreen(
                         lineHeight = 16.sp,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MinimalToggleCard(
+    icon: ImageVector,
+    iconBg: Color,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(CleanBarDarkSurface)
+            .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(16.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
+                onCheckedChange(!checked)
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(iconBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column {
+                    Text(
+                        text = title,
+                        color = CleanBarTextPrimary,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = subtitle,
+                        color = CleanBarTextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = Color(0xFF2B4C7E),
+                    uncheckedThumbColor = Color(0xFF8E99AF),
+                    uncheckedTrackColor = Color(0xFF1E2330),
+                    uncheckedBorderColor = CleanBarDarkBorder
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScheduleAndTimerDialog(
+    context: Context,
+    onDismiss: () -> Unit,
+    onStateUpdated: () -> Unit,
+    onToast: (String) -> Unit
+) {
+    var schedEnabled by remember { mutableStateOf(PreferencesHelper.isScheduleEnabled(context)) }
+    var hideHour by remember { mutableStateOf(PreferencesHelper.getScheduleHideHour(context)) }
+    var hideMinute by remember { mutableStateOf(PreferencesHelper.getScheduleHideMinute(context)) }
+    var showHour by remember { mutableStateOf(PreferencesHelper.getScheduleShowHour(context)) }
+    var showMinute by remember { mutableStateOf(PreferencesHelper.getScheduleShowMinute(context)) }
+    var selectedDays by remember { mutableStateOf(PreferencesHelper.getScheduleDays(context)) }
+    var activeTimerAt by remember { mutableStateOf(PreferencesHelper.getTimerTriggerAtMillis(context)) }
+    var activeTimerAction by remember { mutableStateOf(PreferencesHelper.getTimerAction(context)) }
+
+    val dayItems = listOf(
+        Calendar.SUNDAY to "S",
+        Calendar.MONDAY to "M",
+        Calendar.TUESDAY to "T",
+        Calendar.WEDNESDAY to "W",
+        Calendar.THURSDAY to "T",
+        Calendar.FRIDAY to "F",
+        Calendar.SATURDAY to "S"
+    )
+    val timerOptions = listOf(
+        0 to "Off",
+        15 to "15m",
+        30 to "30m",
+        60 to "1h",
+        120 to "2h",
+        240 to "4h"
+    )
+
+    val nextTimerAction = if (PreferencesHelper.isTargetHidden(context)) {
+        PreferencesHelper.TIMER_ACTION_SHOW
+    } else {
+        PreferencesHelper.TIMER_ACTION_HIDE
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(CleanBarDarkSurface)
+                .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(24.dp))
+                .padding(20.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Schedule & Timer",
+                        color = CleanBarTextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = CleanBarTextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Quick Timer / Temporize
+                Text(
+                    text = if (nextTimerAction == PreferencesHelper.TIMER_ACTION_SHOW) "TEMPORIZE (AUTO-SHOW AFTER)"
+                    else "TEMPORIZE (AUTO-HIDE AFTER)",
+                    color = CleanBarTextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    timerOptions.forEach { (mins, label) ->
+                        val isActiveOff = (mins == 0 && activeTimerAt == 0L)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isActiveOff) Color(0xFF1E2F3A) else CleanBarDarkBg)
+                                .border(
+                                    1.dp,
+                                    if (isActiveOff) CleanBarBlueText else CleanBarDarkBorder,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable {
+                                    doVibrate(context)
+                                    if (mins == 0) {
+                                        ScheduleHelper.cancelTimer(context)
+                                        activeTimerAt = 0L
+                                        onToast("Timer cancelled")
+                                    } else {
+                                        ScheduleHelper.startTimer(context, mins, nextTimerAction)
+                                        activeTimerAt = PreferencesHelper.getTimerTriggerAtMillis(context)
+                                        activeTimerAction = nextTimerAction
+                                        val actWord = if (nextTimerAction == PreferencesHelper.TIMER_ACTION_HIDE) "hide" else "show"
+                                        onToast("Auto-$actWord set for $label")
+                                    }
+                                    onStateUpdated()
+                                }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (isActiveOff) CleanBarBlueText else CleanBarTextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                if (activeTimerAt > System.currentTimeMillis()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val actWord = if (activeTimerAction == PreferencesHelper.TIMER_ACTION_HIDE) "Auto-hide" else "Auto-show"
+                    Text(
+                        text = "$actWord in ${ScheduleLogic.formatRemainingDuration(activeTimerAt - System.currentTimeMillis())}",
+                        color = CleanBarBlueText,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+                HorizontalDivider(color = CleanBarDarkBorder)
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Daily Schedule
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Daily Schedule",
+                            color = CleanBarTextPrimary,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Automatically hide & show each day",
+                            color = CleanBarTextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = schedEnabled,
+                        onCheckedChange = { schedEnabled = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Color(0xFF2B4C7E),
+                            uncheckedThumbColor = Color(0xFF8E99AF),
+                            uncheckedTrackColor = Color(0xFF1E2330),
+                            uncheckedBorderColor = CleanBarDarkBorder
+                        )
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Hide Time Picker
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(CleanBarDarkBg)
+                            .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(12.dp))
+                            .clickable {
+                                android.app.TimePickerDialog(
+                                    context,
+                                    { _, h, m ->
+                                        hideHour = h
+                                        hideMinute = m
+                                    },
+                                    hideHour,
+                                    hideMinute,
+                                    false
+                                ).show()
+                            }
+                            .padding(12.dp)
+                    ) {
+                        Column {
+                            Text("HIDE AT", color = CleanBarTextSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = ScheduleLogic.formatTime12Hour(hideHour, hideMinute),
+                                color = Color(0xFFFF8585),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    // Show Time Picker
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(CleanBarDarkBg)
+                            .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(12.dp))
+                            .clickable {
+                                android.app.TimePickerDialog(
+                                    context,
+                                    { _, h, m ->
+                                        showHour = h
+                                        showMinute = m
+                                    },
+                                    showHour,
+                                    showMinute,
+                                    false
+                                ).show()
+                            }
+                            .padding(12.dp)
+                    ) {
+                        Column {
+                            Text("SHOW AT", color = CleanBarTextSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = ScheduleLogic.formatTime12Hour(showHour, showMinute),
+                                color = CleanBarGreenText,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "REPEAT DAYS",
+                    color = CleanBarTextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    dayItems.forEach { (dayConst, label) ->
+                        val active = selectedDays.contains(dayConst)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(1f)
+                                .clip(CircleShape)
+                                .background(if (active) Color(0xFF1E2F3A) else CleanBarDarkBg)
+                                .border(
+                                    1.dp,
+                                    if (active) CleanBarBlueText else CleanBarDarkBorder,
+                                    CircleShape
+                                )
+                                .clickable {
+                                    selectedDays = if (active && selectedDays.size > 1) {
+                                        selectedDays - dayConst
+                                    } else {
+                                        selectedDays + dayConst
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (active) CleanBarBlueText else CleanBarTextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CleanBarDarkBg,
+                            contentColor = CleanBarTextSecondary
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, CleanBarDarkBorder),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Close", fontSize = 13.sp)
+                    }
+
+                    Button(
+                        onClick = {
+                            doVibrate(context)
+                            PreferencesHelper.saveSchedule(
+                                context = context,
+                                enabled = schedEnabled,
+                                hideHour = hideHour,
+                                hideMinute = hideMinute,
+                                showHour = showHour,
+                                showMinute = showMinute,
+                                daysOfWeek = selectedDays
+                            )
+                            if (schedEnabled) {
+                                ScheduleHelper.scheduleDaily(context)
+                                onToast("✓ Daily schedule saved")
+                            } else {
+                                ScheduleHelper.cancelDaily(context)
+                                onToast("Daily schedule disabled")
+                            }
+                            onStateUpdated()
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CleanBarBlueText,
+                            contentColor = Color(0xFF191919)
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1.2f)
+                    ) {
+                        Text("Save", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

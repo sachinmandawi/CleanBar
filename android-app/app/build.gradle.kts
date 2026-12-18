@@ -12,8 +12,8 @@ android {
         applicationId = "com.cleanbar.hider"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 6
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -51,6 +51,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -68,4 +69,7 @@ dependencies {
     // Shizuku Integration
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+
+    // Unit Testing
+    testImplementation(libs.junit)
 }

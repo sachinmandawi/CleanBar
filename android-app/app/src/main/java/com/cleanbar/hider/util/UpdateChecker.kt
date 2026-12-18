@@ -1,5 +1,6 @@
 package com.cleanbar.hider.util
 
+import com.cleanbar.hider.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -8,7 +9,7 @@ import java.net.URL
 
 object UpdateChecker {
 
-    const val CURRENT_VERSION = "1.4.0"
+    val CURRENT_VERSION: String get() = BuildConfig.VERSION_NAME
     private const val GITHUB_API_URL = "https://api.github.com/repos/sachinmandawi/CleanBar/releases/latest"
 
     data class UpdateResult(
