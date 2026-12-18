@@ -1543,7 +1543,7 @@ private fun ScheduleAndTimerDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isActiveOff) Color(0xFF1E2F3A) else CleanBarDarkBg)
+                                .background(if (isActiveOff) CleanBarBlueText else CleanBarDarkBg)
                                 .border(
                                     1.dp,
                                     if (isActiveOff) CleanBarBlueText else CleanBarDarkBorder,
@@ -1569,9 +1569,9 @@ private fun ScheduleAndTimerDialog(
                         ) {
                             Text(
                                 text = label,
-                                color = if (isActiveOff) CleanBarBlueText else CleanBarTextPrimary,
+                                color = if (isActiveOff) CleanBarDarkBg else CleanBarTextPrimary,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
@@ -1699,14 +1699,26 @@ private fun ScheduleAndTimerDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Text(
-                    text = "REPEAT DAYS",
-                    color = CleanBarTextSecondary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.8.sp
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "REPEAT DAYS",
+                        color = CleanBarTextSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp
+                    )
+                    Text(
+                        text = if (selectedDays.size == 7) "Every day" else "${selectedDays.size} of 7 days",
+                        color = CleanBarBlueText,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1719,13 +1731,14 @@ private fun ScheduleAndTimerDialog(
                                 .weight(1f)
                                 .aspectRatio(1f)
                                 .clip(CircleShape)
-                                .background(if (active) Color(0xFF1E2F3A) else CleanBarDarkBg)
+                                .background(if (active) CleanBarBlueText else CleanBarDarkBg)
                                 .border(
                                     1.dp,
                                     if (active) CleanBarBlueText else CleanBarDarkBorder,
                                     CircleShape
                                 )
                                 .clickable {
+                                    doVibrate(context)
                                     selectedDays = if (active && selectedDays.size > 1) {
                                         selectedDays - dayConst
                                     } else {
@@ -1736,8 +1749,8 @@ private fun ScheduleAndTimerDialog(
                         ) {
                             Text(
                                 text = label,
-                                color = if (active) CleanBarBlueText else CleanBarTextSecondary,
-                                fontSize = 11.sp,
+                                color = if (active) CleanBarDarkBg else CleanBarTextSecondary.copy(alpha = 0.45f),
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
