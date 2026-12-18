@@ -19,7 +19,7 @@ object ImmersiveController {
     private const val CLEANBAR_DISABLE_MASK =
         DISABLE_NOTIFICATION_ICONS or DISABLE_SYSTEM_INFO or DISABLE_CLOCK
 
-    private val DISABLED1_REGEX = Regex("""mDisabled1\s*=\s*0x([0-9a-fA-F]+)""")
+    private val DISABLED1_REGEX = Regex("""mDisabled1\s*=\s*0[xX]([0-9a-fA-F]+)""")
     private val CURRENT_FOCUS_REGEX = Regex("""mCurrentFocus\s*=\s*([^\r\n]+)""")
 
     internal fun buildDisableFlagArg(hideClock: Boolean): String {
