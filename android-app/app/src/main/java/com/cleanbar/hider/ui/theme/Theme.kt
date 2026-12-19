@@ -7,7 +7,7 @@ import com.sachinmandawi.themes.ThemeMode
 
 @Composable
 fun CleanBarTheme(
-    themeMode: ThemeMode = ThemeMode.DARK,
+    themeMode: ThemeMode = ThemeMode.LIGHT,
     lightThemeId: String = ThemeCatalog.LIGHT_DEFAULT,
     darkThemeId: String = ThemeCatalog.DARK_DEFAULT,
     content: @Composable () -> Unit

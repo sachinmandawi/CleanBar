@@ -165,7 +165,7 @@ data class ThemeSpec(
 private val NearBlack = Color(0xFF111111)
 
 object ThemeCatalog {
-    const val LIGHT_DEFAULT = "antigem_light"
+    const val LIGHT_DEFAULT = "sakura"
     const val DARK_DEFAULT = "discord"
 
     fun contrast(a: Color, b: Color): Float {
@@ -250,7 +250,7 @@ object ThemeCatalog {
     val lightThemes: List<ThemeSpec> = listOf(
         seeded(
             id = "antigem_light", name = "Porcelain", about = "AntiGem's original clean light look with the amber accent",
-            dark = false, isDefault = true,
+            dark = false,
             bg = 0xFFF9F9FB, surface = 0xFFF9F9FB, card = 0xFFFFFFFF, variant = 0xFFE8EAED,
             text = 0xFF1C1917, muted = 0xFF78716C,
             primary = 0xFFD97706, secondary = 0xFFB45309, tertiary = 0xFF8B5CF6,
@@ -341,7 +341,7 @@ object ThemeCatalog {
         ),
         seeded(
             id = "sakura", name = "Sakura", about = "Soft cherry-blossom pink with a magenta accent",
-            dark = false,
+            dark = false, isDefault = true,
             bg = 0xFFFFF7F9, surface = 0xFFFFF7F9, card = 0xFFFFFFFF, variant = 0xFFFBE4EA,
             text = 0xFF3B1F2B, muted = 0xFF7F5A68,
             primary = 0xFFDB2777, secondary = 0xFFC026D3, tertiary = 0xFF7C3AED,

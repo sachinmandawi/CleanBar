@@ -59,7 +59,7 @@ data class ResolvedTheme(
 )
 
 data class ThemeSelection(
-    val mode: ThemeMode = ThemeMode.DARK,
+    val mode: ThemeMode = ThemeMode.LIGHT,
     val lightThemeId: String = ThemeCatalog.LIGHT_DEFAULT,
     val darkThemeId: String = ThemeCatalog.DARK_DEFAULT
 )
@@ -73,8 +73,8 @@ class ThemePreferences(context: Context, prefsName: String = "app_theme_prefs") 
     val selection: StateFlow<ThemeSelection> = _selection.asStateFlow()
 
     private fun read(): ThemeSelection {
-        val rawMode = prefs.getString(KEY_MODE, ThemeMode.DARK.name) ?: ThemeMode.DARK.name
-        val mode = runCatching { ThemeMode.valueOf(rawMode) }.getOrDefault(ThemeMode.DARK)
+        val rawMode = prefs.getString(KEY_MODE, ThemeMode.LIGHT.name) ?: ThemeMode.LIGHT.name
+        val mode = runCatching { ThemeMode.valueOf(rawMode) }.getOrDefault(ThemeMode.LIGHT)
         val lightId = prefs.getString(KEY_LIGHT_ID, null)
             ?.takeIf { ThemeCatalog.find(it)?.dark == false }
             ?: ThemeCatalog.LIGHT_DEFAULT
@@ -107,17 +107,17 @@ class ThemePreferences(context: Context, prefsName: String = "app_theme_prefs") 
     }
 }
 
-private val DefaultDarkSpec = ThemeCatalog.defaultFor(dark = true)
+private val DefaultLightSpec = ThemeCatalog.defaultFor(dark = false)
 
-val LocalThemePalette = staticCompositionLocalOf { DefaultDarkSpec.toThemePalette() }
+val LocalThemePalette = staticCompositionLocalOf { DefaultLightSpec.toThemePalette() }
 val LocalThemeMeta = staticCompositionLocalOf {
     ResolvedTheme(
-        palette = DefaultDarkSpec.toThemePalette(),
-        scheme = DefaultDarkSpec.toColorScheme(),
-        themeId = DefaultDarkSpec.id,
-        isDark = true,
+        palette = DefaultLightSpec.toThemePalette(),
+        scheme = DefaultLightSpec.toColorScheme(),
+        themeId = DefaultLightSpec.id,
+        isDark = false,
         hasArt = false,
-        displayName = DefaultDarkSpec.name
+        displayName = DefaultLightSpec.name
     )
 }
 

@@ -82,19 +82,25 @@ class MainActivity : ComponentActivity() {
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Enable edge-to-edge with transparent dark system bars to prevent white flash
+        // Enable edge-to-edge matching default Sakura light theme (updated dynamically in Compose)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
         )
         super.onCreate(savedInstanceState)
 
-        // Disable contrast scrims on Android 10+ and set window decor to dark
+        // Disable contrast scrims on Android 10+ and match Sakura default background
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
         }
-        window.decorView.setBackgroundColor(android.graphics.Color.parseColor("#121212"))
+        window.decorView.setBackgroundColor(android.graphics.Color.parseColor("#FFF7F9"))
 
         try {
             Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)

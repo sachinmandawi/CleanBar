@@ -28,13 +28,22 @@ class ThemeCatalogTest {
     }
 
     @Test
+    fun sakuraIsDefaultLightTheme() {
+        assertEquals("sakura", ThemeCatalog.LIGHT_DEFAULT)
+        assertTrue(ThemeCatalog.find("sakura")?.isDefault == true)
+        assertTrue(ThemeCatalog.find("antigem_light")?.isDefault == false)
+        assertEquals(ThemeMode.LIGHT, ThemeSelection().mode)
+        assertEquals("sakura", ThemeSelection().lightThemeId)
+    }
+
+    @Test
     fun resolveForFallsBackToDefaultForWrongBrightness() {
-        val resolvedDark = ThemeCatalog.resolveFor("antigem_light", dark = true)
+        val resolvedDark = ThemeCatalog.resolveFor("sakura", dark = true)
         assertTrue(resolvedDark.dark)
         assertEquals(ThemeCatalog.DARK_DEFAULT, resolvedDark.id)
 
         val resolvedLight = ThemeCatalog.resolveFor("discord", dark = false)
         assertTrue(!resolvedLight.dark)
-        assertEquals(ThemeCatalog.LIGHT_DEFAULT, resolvedLight.id)
+        assertEquals("sakura", resolvedLight.id)
     }
 }

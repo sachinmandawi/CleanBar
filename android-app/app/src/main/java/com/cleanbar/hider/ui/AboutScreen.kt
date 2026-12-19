@@ -71,8 +71,8 @@ private const val BINANCE_UID = "1138545342"
 fun AboutScreen(
     onBack: () -> Unit,
     onOpenThemes: () -> Unit = {},
-    themeModeLabel: String = "Dark",
-    activeThemeName: String = "Discord",
+    themeModeLabel: String = "Light",
+    activeThemeName: String = "Sakura",
     onRequestNotificationPermission: () -> Unit = {},
     isShizukuActive: Boolean = false,
     hasShizukuPermission: Boolean = false,
