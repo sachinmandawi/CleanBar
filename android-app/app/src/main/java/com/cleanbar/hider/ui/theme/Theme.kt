@@ -1,27 +1,21 @@
 package com.cleanbar.hider.ui.theme
 
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-
-private val CleanBarDarkColorScheme = darkColorScheme(
-    primary = CleanBarBlueText,
-    onPrimary = CleanBarDarkBg,
-    secondary = CleanBarTextSecondary,
-    background = CleanBarDarkBg,
-    surface = CleanBarDarkSurface,
-    onBackground = CleanBarTextPrimary,
-    onSurface = CleanBarTextPrimary,
-    outline = CleanBarDarkBorder
-)
+import com.sachinmandawi.themes.AppThemeHost
+import com.sachinmandawi.themes.ThemeCatalog
+import com.sachinmandawi.themes.ThemeMode
 
 @Composable
 fun CleanBarTheme(
-    darkTheme: Boolean = true,
+    themeMode: ThemeMode = ThemeMode.DARK,
+    lightThemeId: String = ThemeCatalog.LIGHT_DEFAULT,
+    darkThemeId: String = ThemeCatalog.DARK_DEFAULT,
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = CleanBarDarkColorScheme,
+    AppThemeHost(
+        themeMode = themeMode,
+        lightThemeId = lightThemeId,
+        darkThemeId = darkThemeId,
         content = content
     )
 }

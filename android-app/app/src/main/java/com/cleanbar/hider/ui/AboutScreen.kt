@@ -49,12 +49,14 @@ import com.cleanbar.hider.R
 import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
-import com.cleanbar.hider.ui.theme.*
 import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleHelper
 import com.cleanbar.hider.util.ScheduleLogic
 import com.cleanbar.hider.util.UpdateChecker
+import com.sachinmandawi.themes.AppThemeMeta
+import com.sachinmandawi.themes.AppThemePalette
+import com.sachinmandawi.themes.themeScreenWallpaper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -68,6 +70,9 @@ private const val BINANCE_UID = "1138545342"
 @Composable
 fun AboutScreen(
     onBack: () -> Unit,
+    onOpenThemes: () -> Unit = {},
+    themeModeLabel: String = "Dark",
+    activeThemeName: String = "Discord",
     onRequestNotificationPermission: () -> Unit = {},
     isShizukuActive: Boolean = false,
     hasShizukuPermission: Boolean = false,
@@ -78,6 +83,22 @@ fun AboutScreen(
     val clipboardManager = LocalClipboardManager.current
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
+    val c = AppThemePalette
+    val meta = AppThemeMeta
+    val cardBg = if (meta.hasArt) c.surface.copy(alpha = 0.88f) else c.surface
+    val wallpaperMod = if (meta.hasArt) {
+        Modifier.themeScreenWallpaper(meta.themeId, c.bg)
+    } else {
+        Modifier
+    }
+    val switchColors = SwitchDefaults.colors(
+        checkedThumbColor = c.onAccent,
+        checkedTrackColor = c.accent,
+        uncheckedThumbColor = c.muted,
+        uncheckedTrackColor = c.surface2,
+        uncheckedBorderColor = c.line
+    )
+    fun iconTintBg(color: Color): Color = color.copy(alpha = if (c.isDark) 0.16f else 0.13f)
 
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<UpdateChecker.UpdateResult?>(null) }
@@ -173,8 +194,8 @@ fun AboutScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
-                    .background(CleanBarDarkSurface)
-                    .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(24.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.line, RoundedCornerShape(24.dp))
                     .padding(24.dp)
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -182,14 +203,14 @@ fun AboutScreen(
                         modifier = Modifier
                             .size(52.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF1E2F3A))
-                            .border(1.dp, Color(0xFF2B527E), CircleShape),
+                            .background(iconTintBg(c.accent))
+                            .border(1.dp, c.accent.copy(alpha = 0.45f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.SystemUpdate,
                             contentDescription = null,
-                            tint = CleanBarBlueText,
+                            tint = c.accent,
                             modifier = Modifier.size(26.dp)
                         )
                     }
@@ -198,7 +219,7 @@ fun AboutScreen(
 
                     Text(
                         text = "Update Available 🚀",
-                        color = CleanBarTextPrimary,
+                        color = c.text,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -207,7 +228,7 @@ fun AboutScreen(
 
                     Text(
                         text = "CleanBar ${updateResult?.latestVersion} is ready to download.",
-                        color = CleanBarTextSecondary,
+                        color = c.muted,
                         fontSize = 12.sp,
                         textAlign = TextAlign.Center
                     )
@@ -221,10 +242,10 @@ fun AboutScreen(
                         Button(
                             onClick = { showUpdateDialog = false },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = CleanBarDarkBg,
-                                contentColor = CleanBarTextSecondary
+                                containerColor = c.surface2,
+                                contentColor = c.muted
                             ),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, CleanBarDarkBorder),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, c.line),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -238,8 +259,8 @@ fun AboutScreen(
                                 openBrowser(context, updateResult?.downloadUrl ?: GITHUB_REPO_URL)
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = CleanBarBlueText,
-                                contentColor = Color(0xFF191919)
+                                containerColor = c.accent,
+                                contentColor = c.onAccent
                             ),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1.2f)
@@ -259,8 +280,8 @@ fun AboutScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
-                    .background(CleanBarDarkSurface)
-                    .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(24.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.line, RoundedCornerShape(24.dp))
                     .padding(24.dp)
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -268,14 +289,14 @@ fun AboutScreen(
                         modifier = Modifier
                             .size(52.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF2E1919))
-                            .border(1.dp, Color(0xFF6B2D2D), CircleShape),
+                            .background(iconTintBg(c.coral))
+                            .border(1.dp, c.coral.copy(alpha = 0.45f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Restore,
                             contentDescription = null,
-                            tint = Color(0xFFFF7B7B),
+                            tint = c.coral,
                             modifier = Modifier.size(26.dp)
                         )
                     }
@@ -284,7 +305,7 @@ fun AboutScreen(
 
                     Text(
                         text = "Restore All to Default?",
-                        color = CleanBarTextPrimary,
+                        color = c.text,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -293,7 +314,7 @@ fun AboutScreen(
 
                     Text(
                         text = "This will restore all status bar icons, disable flags, and clear custom configurations. Recommended before uninstalling CleanBar.",
-                        color = CleanBarTextSecondary,
+                        color = c.muted,
                         fontSize = 12.sp,
                         textAlign = TextAlign.Center,
                         lineHeight = 16.sp
@@ -308,10 +329,10 @@ fun AboutScreen(
                         Button(
                             onClick = { showRestoreConfirmDialog = false },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = CleanBarDarkBg,
-                                contentColor = CleanBarTextSecondary
+                                containerColor = c.surface2,
+                                contentColor = c.muted
                             ),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, CleanBarDarkBorder),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, c.line),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -345,8 +366,8 @@ fun AboutScreen(
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF8B2525),
-                                contentColor = Color.White
+                                containerColor = c.coral,
+                                contentColor = if (c.isDark) Color(0xFF191919) else Color.White
                             ),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1.2f)
@@ -367,8 +388,8 @@ fun AboutScreen(
                     .fillMaxWidth()
                     .fillMaxHeight(0.85f)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(CleanBarDarkSurface)
-                    .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(24.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.line, RoundedCornerShape(24.dp))
                     .padding(20.dp)
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -382,20 +403,20 @@ fun AboutScreen(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF1E2330)),
+                                    .background(iconTintBg(c.accent)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.BugReport,
                                     contentDescription = null,
-                                    tint = CleanBarBlueText,
+                                    tint = c.accent,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = "Diagnostic Logs",
-                                color = CleanBarTextPrimary,
+                                color = c.text,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -408,7 +429,7 @@ fun AboutScreen(
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Close",
-                                tint = CleanBarTextSecondary,
+                                tint = c.muted,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -424,7 +445,7 @@ fun AboutScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             CircularProgressIndicator(
-                                color = CleanBarBlueText,
+                                color = c.accent,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(30.dp)
                             )
@@ -435,14 +456,14 @@ fun AboutScreen(
                                 .fillMaxWidth()
                                 .weight(1f)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF141414))
-                                .border(1.dp, Color(0xFF2A2A2A), RoundedCornerShape(12.dp))
+                                .background(c.bg)
+                                .border(1.dp, c.lineSoft, RoundedCornerShape(12.dp))
                                 .padding(12.dp)
                                 .verticalScroll(rememberScrollState())
                         ) {
                             Text(
                                 text = logsReportText.ifEmpty { "No diagnostic logs available yet." },
-                                color = Color(0xFFD4D4D4),
+                                color = c.text,
                                 fontSize = 11.sp,
                                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                                 lineHeight = 16.sp
@@ -467,9 +488,9 @@ fun AboutScreen(
                                 triggerBottomToast("✓ Event logs cleared")
                             },
                             colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = Color(0xFFEF4444)
+                                contentColor = c.coral
                             ),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x33EF4444)),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, c.coral.copy(alpha = 0.35f)),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)
@@ -477,14 +498,14 @@ fun AboutScreen(
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = null,
-                                tint = Color(0xFFEF4444),
+                                tint = c.coral,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "Clear",
                                 fontSize = 12.sp,
-                                color = Color(0xFFEF4444),
+                                color = c.coral,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
                             )
@@ -498,8 +519,8 @@ fun AboutScreen(
                                 triggerBottomToast("✓ Diagnostic logs copied to clipboard!")
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = CleanBarBlueText,
-                                contentColor = Color(0xFF121820)
+                                containerColor = c.accent,
+                                contentColor = c.onAccent
                             ),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f),
@@ -535,9 +556,9 @@ fun AboutScreen(
                                 }
                             },
                             colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = CleanBarTextPrimary
+                                contentColor = c.text
                             ),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, CleanBarDarkBorder),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, c.line),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)
@@ -577,7 +598,8 @@ fun AboutScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(CleanBarDarkBg)
+            .background(c.bg)
+            .then(wallpaperMod)
             .safeDrawingPadding()
     ) {
         Column(
@@ -609,8 +631,8 @@ fun AboutScreen(
                         .size(38.dp)
                         .scale(backScale)
                         .clip(CircleShape)
-                        .background(CleanBarDarkSurface)
-                        .border(1.dp, CleanBarDarkBorder, CircleShape)
+                        .background(cardBg)
+                        .border(1.dp, c.line, CircleShape)
                         .clickable(
                             interactionSource = backInteraction,
                             indication = null
@@ -623,7 +645,7 @@ fun AboutScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = CleanBarTextPrimary,
+                        tint = c.text,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -632,7 +654,7 @@ fun AboutScreen(
 
                 Text(
                     text = "About",
-                    color = CleanBarTextPrimary,
+                    color = c.text,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -645,8 +667,8 @@ fun AboutScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(CleanBarDarkSurface)
-                    .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(20.dp))
+                    .background(cardBg)
+                    .border(1.dp, c.line, RoundedCornerShape(20.dp))
                     .padding(16.dp)
             ) {
                 Row(
@@ -665,14 +687,14 @@ fun AboutScreen(
                     Column {
                         Text(
                             text = "CleanBar",
-                            color = CleanBarTextPrimary,
+                            color = c.text,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "Version ${UpdateChecker.CURRENT_VERSION} • Full Status Bar Hider",
-                            color = CleanBarTextSecondary,
+                            color = c.muted,
                             fontSize = 12.sp
                         )
                     }
@@ -688,13 +710,36 @@ fun AboutScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
+            // Themes Gallery Card (44 AntiGem Themes + 18 Wallpapers)
+            MinimalCard(
+                icon = Icons.Default.Palette,
+                iconBg = iconTintBg(c.accent),
+                iconTint = c.accent,
+                title = "Appearance & Themes",
+                subtitle = "$themeModeLabel • $activeThemeName • 44 themes & wallpapers",
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = c.muted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                onClick = {
+                    doVibrate(context)
+                    onOpenThemes()
+                }
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
             // Shizuku Service & Permission Card
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(CleanBarDarkSurface)
-                    .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(16.dp))
+                    .background(cardBg)
+                    .border(1.dp, c.line, RoundedCornerShape(16.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -732,18 +777,20 @@ fun AboutScreen(
                                 .size(34.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
-                                    if (hasShizukuPermission) Color(0xFF15261E)
-                                    else if (isShizukuActive) Color(0xFF1E2F3A)
-                                    else Color(0xFF282014)
+                                    iconTintBg(
+                                        if (hasShizukuPermission) c.mint
+                                        else if (isShizukuActive) c.accent
+                                        else c.amber
+                                    )
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Terminal,
                                 contentDescription = null,
-                                tint = if (hasShizukuPermission) CleanBarGreenText
-                                else if (isShizukuActive) CleanBarBlueText
-                                else Color(0xFFFFB84D),
+                                tint = if (hasShizukuPermission) c.mint
+                                else if (isShizukuActive) c.accent
+                                else c.amber,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -753,7 +800,7 @@ fun AboutScreen(
                         Column {
                             Text(
                                 text = "Shizuku Permission",
-                                color = CleanBarTextPrimary,
+                                color = c.text,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -762,7 +809,7 @@ fun AboutScreen(
                                 else if (isShizukuActive) "Service Running • Tap to allow popup"
                                 else if (ShizukuManager.isShizukuInstalled(context)) "Service Stopped • Tap to start"
                                 else "Not Installed • Tap for Play Store",
-                                color = CleanBarTextSecondary,
+                                color = c.muted,
                                 fontSize = 11.sp,
                                 lineHeight = 14.sp
                             )
@@ -791,13 +838,7 @@ fun AboutScreen(
                                 triggerBottomToast("To revoke, toggle CleanBar off in Shizuku")
                             }
                         },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = Color(0xFF2B4C7E),
-                            uncheckedThumbColor = Color(0xFF8E99AF),
-                            uncheckedTrackColor = Color(0xFF1E2330),
-                            uncheckedBorderColor = CleanBarDarkBorder
-                        )
+                        colors = switchColors
                     )
                 }
             }
@@ -809,8 +850,8 @@ fun AboutScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(CleanBarDarkSurface)
-                    .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(16.dp))
+                    .background(cardBg)
+                    .border(1.dp, c.line, RoundedCornerShape(16.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -845,13 +886,13 @@ fun AboutScreen(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (isPersistentMode) Color(0xFF17241F) else Color(0xFF161616)),
+                                .background(if (isPersistentMode) iconTintBg(c.mint) else c.surface2),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Shield,
                                 contentDescription = null,
-                                tint = if (isPersistentMode) CleanBarGreenText else CleanBarTextSecondary,
+                                tint = if (isPersistentMode) c.mint else c.muted,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -861,13 +902,13 @@ fun AboutScreen(
                         Column {
                             Text(
                                 text = "Auto-Reapply on Unlock",
-                                color = CleanBarTextPrimary,
+                                color = c.text,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 text = "Keeps hidden across screen locks",
-                                color = CleanBarTextSecondary,
+                                color = c.muted,
                                 fontSize = 11.sp
                             )
                         }
@@ -892,13 +933,7 @@ fun AboutScreen(
                                 triggerBottomToast("Auto-Reapply Disabled")
                             }
                         },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = Color(0xFF2B4C7E),
-                            uncheckedThumbColor = Color(0xFF8E99AF),
-                            uncheckedTrackColor = Color(0xFF1E2330),
-                            uncheckedBorderColor = CleanBarDarkBorder
-                        )
+                        colors = switchColors
                     )
                 }
             }
@@ -908,8 +943,8 @@ fun AboutScreen(
             // Show Clock & Icons on Quick Pull (#6)
             MinimalToggleCard(
                 icon = Icons.Default.SwipeDown,
-                iconBg = if (revealInShade) Color(0xFF18222E) else Color(0xFF161616),
-                iconTint = if (revealInShade) CleanBarBlueText else CleanBarTextSecondary,
+                iconBg = if (revealInShade) iconTintBg(c.accent) else c.surface2,
+                iconTint = if (revealInShade) c.accent else c.muted,
                 title = "Show Clock on Quick Pull",
                 subtitle = "Temporarily unhides bar while Quick Settings is open",
                 checked = revealInShade,
@@ -932,6 +967,7 @@ fun AboutScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             // Schedule & Timer Card (#5)
+            val isScheduleActive = scheduleEnabled || timerTriggerAt > System.currentTimeMillis()
             val scheduleSubtitle = when {
                 timerTriggerAt > System.currentTimeMillis() -> {
                     val act = if (timerAction == PreferencesHelper.TIMER_ACTION_HIDE) "Auto-hide" else "Auto-show"
@@ -952,15 +988,15 @@ fun AboutScreen(
             }
             MinimalCard(
                 icon = Icons.Default.Timer,
-                iconBg = if (scheduleEnabled || timerTriggerAt > System.currentTimeMillis()) Color(0xFF18222E) else Color(0xFF1E2330),
-                iconTint = if (scheduleEnabled || timerTriggerAt > System.currentTimeMillis()) CleanBarBlueText else CleanBarTextSecondary,
+                iconBg = if (isScheduleActive) iconTintBg(c.accent) else c.surface2,
+                iconTint = if (isScheduleActive) c.accent else c.muted,
                 title = "Schedule & Timer",
                 subtitle = scheduleSubtitle,
                 trailingContent = {
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
                         contentDescription = null,
-                        tint = CleanBarTextSecondary,
+                        tint = c.muted,
                         modifier = Modifier.size(18.dp)
                     )
                 },
@@ -973,43 +1009,27 @@ fun AboutScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             // Ignore Battery Optimization Card
+            val batteryColor = if (isBatteryOptimized) c.mint else c.amber
             MinimalCard(
                 icon = Icons.Default.Bolt,
-                iconBg = if (isBatteryOptimized) Color(0xFF15261E) else Color(0xFF282014),
-                iconTint = if (isBatteryOptimized) CleanBarGreenText else Color(0xFFFFB84D),
+                iconBg = iconTintBg(batteryColor),
+                iconTint = batteryColor,
                 title = "Ignore Battery Optimization",
                 subtitle = "Prevents iQOO, Vivo & Xiaomi from killing app",
                 trailingContent = {
-                    if (isBatteryOptimized) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF15261E))
-                                .border(1.dp, Color(0xFF224E3A), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = "Allowed",
-                                color = CleanBarGreenText,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF282014))
-                                .border(1.dp, Color(0xFF5E451A), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = "Allow",
-                                color = Color(0xFFFFB84D),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(iconTintBg(batteryColor))
+                            .border(1.dp, batteryColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = if (isBatteryOptimized) "Allowed" else "Allow",
+                            color = batteryColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 },
                 onClick = {
@@ -1043,15 +1063,15 @@ fun AboutScreen(
             // Restore All to System Default Card
             MinimalCard(
                 icon = Icons.Default.Restore,
-                iconBg = Color(0xFF261818),
-                iconTint = Color(0xFFFF7B7B),
+                iconBg = iconTintBg(c.coral),
+                iconTint = c.coral,
                 title = "Restore All to System Default",
                 subtitle = "Reset everything before uninstalling",
                 trailingContent = {
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
                         contentDescription = null,
-                        tint = CleanBarTextSecondary,
+                        tint = c.muted,
                         modifier = Modifier.size(18.dp)
                     )
                 },
@@ -1066,15 +1086,15 @@ fun AboutScreen(
             // Diagnostic & Error Logs Card
             MinimalCard(
                 icon = Icons.Default.BugReport,
-                iconBg = Color(0xFF1E2330),
-                iconTint = CleanBarBlueText,
+                iconBg = iconTintBg(c.accent),
+                iconTint = c.accent,
                 title = "Diagnostic & Error Logs",
                 subtitle = "View, copy or clear diagnostic event logs",
                 trailingContent = {
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
                         contentDescription = null,
-                        tint = CleanBarTextSecondary,
+                        tint = c.muted,
                         modifier = Modifier.size(18.dp)
                     )
                 },
@@ -1096,13 +1116,13 @@ fun AboutScreen(
             // UPI
             MinimalCard(
                 drawableId = R.drawable.ic_upi_logo,
-                iconBg = Color(0xFF19251E),
+                iconBg = iconTintBg(c.mint),
                 title = "UPI • $UPI_ID",
                 trailingContent = {
                     Icon(
                         imageVector = Icons.Default.ContentCopy,
                         contentDescription = "Copy UPI ID",
-                        tint = CleanBarTextSecondary,
+                        tint = c.muted,
                         modifier = Modifier.size(16.dp)
                     )
                 },
@@ -1118,13 +1138,13 @@ fun AboutScreen(
             // Binance
             MinimalCard(
                 drawableId = R.drawable.ic_binance_logo,
-                iconBg = Color(0xFF292416),
+                iconBg = iconTintBg(c.amber),
                 title = "Binance • $BINANCE_UID",
                 trailingContent = {
                     Icon(
                         imageVector = Icons.Default.ContentCopy,
                         contentDescription = "Copy Binance UID",
-                        tint = CleanBarTextSecondary,
+                        tint = c.muted,
                         modifier = Modifier.size(16.dp)
                     )
                 },
@@ -1147,20 +1167,20 @@ fun AboutScreen(
             // Check Updates
             MinimalCard(
                 icon = Icons.Default.SystemUpdate,
-                iconTint = CleanBarBlueText,
-                iconBg = Color(0xFF18222E),
+                iconTint = c.accent,
+                iconBg = iconTintBg(c.accent),
                 title = "Check for Updates",
                 trailingContent = {
                     if (isCheckingUpdate) {
                         CircularProgressIndicator(
-                            color = CleanBarBlueText,
+                            color = c.accent,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(15.dp)
                         )
                     } else {
                         Text(
                             text = "v${UpdateChecker.CURRENT_VERSION}",
-                            color = CleanBarTextSecondary,
+                            color = c.muted,
                             fontSize = 11.sp
                         )
                     }
@@ -1191,8 +1211,8 @@ fun AboutScreen(
             // Gmail (With Copy icon on the left of Launch icon)
             MinimalCard(
                 icon = Icons.Default.Email,
-                iconTint = CleanBarRedText,
-                iconBg = Color(0xFF261919),
+                iconTint = c.coral,
+                iconBg = iconTintBg(c.coral),
                 title = "Gmail",
                 trailingContent = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1214,7 +1234,7 @@ fun AboutScreen(
                             Icon(
                                 imageVector = Icons.Default.ContentCopy,
                                 contentDescription = "Copy Email",
-                                tint = CleanBarTextSecondary,
+                                tint = c.muted,
                                 modifier = Modifier.size(15.dp)
                             )
                         }
@@ -1238,7 +1258,7 @@ fun AboutScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                                 contentDescription = "Open Gmail",
-                                tint = CleanBarTextSecondary,
+                                tint = c.muted,
                                 modifier = Modifier.size(15.dp)
                             )
                         }
@@ -1255,14 +1275,14 @@ fun AboutScreen(
             // GitHub
             MinimalCard(
                 icon = Icons.Default.Code,
-                iconTint = CleanBarGreenText,
-                iconBg = Color(0xFF17241F),
+                iconTint = c.mint,
+                iconBg = iconTintBg(c.mint),
                 title = "GitHub",
                 trailingContent = {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = null,
-                        tint = CleanBarTextSecondary,
+                        tint = c.muted,
                         modifier = Modifier.size(15.dp)
                     )
                 },
@@ -1277,14 +1297,14 @@ fun AboutScreen(
             // Report Bug
             MinimalCard(
                 icon = Icons.Default.BugReport,
-                iconTint = Color(0xFFFFB86C),
-                iconBg = Color(0xFF261F17),
+                iconTint = c.amber,
+                iconBg = iconTintBg(c.amber),
                 title = "Report Bug",
                 trailingContent = {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = null,
-                        tint = CleanBarTextSecondary,
+                        tint = c.muted,
                         modifier = Modifier.size(15.dp)
                     )
                 },
@@ -1299,14 +1319,14 @@ fun AboutScreen(
             // Share App
             MinimalCard(
                 icon = Icons.Default.Share,
-                iconTint = Color(0xFFC678DD),
-                iconBg = Color(0xFF231926),
+                iconTint = c.violet,
+                iconBg = iconTintBg(c.violet),
                 title = "Share App",
                 trailingContent = {
                     Icon(
                         imageVector = Icons.Default.Share,
                         contentDescription = null,
-                        tint = CleanBarTextSecondary,
+                        tint = c.muted,
                         modifier = Modifier.size(15.dp)
                     )
                 },
@@ -1333,8 +1353,8 @@ fun AboutScreen(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFF252525))
-                    .border(1.dp, Color(0xFF3E3E3E), RoundedCornerShape(24.dp))
+                    .background(c.surface2)
+                    .border(1.dp, c.line, RoundedCornerShape(24.dp))
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 Row(
@@ -1345,12 +1365,12 @@ fun AboutScreen(
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = null,
-                        tint = CleanBarGreenText,
+                        tint = c.mint,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = bottomToastMessage ?: "",
-                        color = CleanBarTextPrimary,
+                        color = c.text,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         lineHeight = 16.sp,
@@ -1372,12 +1392,14 @@ private fun MinimalToggleCard(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val c = AppThemePalette
+    val cardBg = if (AppThemeMeta.hasArt) c.surface.copy(alpha = 0.88f) else c.surface
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(CleanBarDarkSurface)
-            .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(16.dp))
+            .background(cardBg)
+            .border(1.dp, c.line, RoundedCornerShape(16.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -1415,13 +1437,13 @@ private fun MinimalToggleCard(
                 Column {
                     Text(
                         text = title,
-                        color = CleanBarTextPrimary,
+                        color = c.text,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = subtitle,
-                        color = CleanBarTextSecondary,
+                        color = c.muted,
                         fontSize = 11.sp,
                         lineHeight = 14.sp
                     )
@@ -1434,11 +1456,11 @@ private fun MinimalToggleCard(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = Color(0xFF2B4C7E),
-                    uncheckedThumbColor = Color(0xFF8E99AF),
-                    uncheckedTrackColor = Color(0xFF1E2330),
-                    uncheckedBorderColor = CleanBarDarkBorder
+                    checkedThumbColor = c.onAccent,
+                    checkedTrackColor = c.accent,
+                    uncheckedThumbColor = c.muted,
+                    uncheckedTrackColor = c.surface2,
+                    uncheckedBorderColor = c.line
                 )
             )
         }
@@ -1452,6 +1474,7 @@ private fun ScheduleAndTimerDialog(
     onStateUpdated: () -> Unit,
     onToast: (String) -> Unit
 ) {
+    val c = AppThemePalette
     var schedEnabled by remember { mutableStateOf(PreferencesHelper.isScheduleEnabled(context)) }
     var hideHour by remember { mutableStateOf(PreferencesHelper.getScheduleHideHour(context)) }
     var hideMinute by remember { mutableStateOf(PreferencesHelper.getScheduleHideMinute(context)) }
@@ -1490,8 +1513,8 @@ private fun ScheduleAndTimerDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
-                .background(CleanBarDarkSurface)
-                .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(24.dp))
+                .background(c.surface)
+                .border(1.dp, c.line, RoundedCornerShape(24.dp))
                 .padding(20.dp)
         ) {
             Column(
@@ -1506,7 +1529,7 @@ private fun ScheduleAndTimerDialog(
                 ) {
                     Text(
                         text = "Schedule & Timer",
-                        color = CleanBarTextPrimary,
+                        color = c.text,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -1514,7 +1537,7 @@ private fun ScheduleAndTimerDialog(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            tint = CleanBarTextSecondary,
+                            tint = c.muted,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1526,7 +1549,7 @@ private fun ScheduleAndTimerDialog(
                 Text(
                     text = if (nextTimerAction == PreferencesHelper.TIMER_ACTION_SHOW) "TEMPORIZE (AUTO-SHOW AFTER)"
                     else "TEMPORIZE (AUTO-HIDE AFTER)",
-                    color = CleanBarTextSecondary,
+                    color = c.muted,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.8.sp
@@ -1543,10 +1566,10 @@ private fun ScheduleAndTimerDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isActiveOff) CleanBarBlueText else CleanBarDarkBg)
+                                .background(if (isActiveOff) c.accent else c.bg)
                                 .border(
                                     1.dp,
-                                    if (isActiveOff) CleanBarBlueText else CleanBarDarkBorder,
+                                    if (isActiveOff) c.accent else c.line,
                                     RoundedCornerShape(10.dp)
                                 )
                                 .clickable {
@@ -1569,7 +1592,7 @@ private fun ScheduleAndTimerDialog(
                         ) {
                             Text(
                                 text = label,
-                                color = if (isActiveOff) CleanBarDarkBg else CleanBarTextPrimary,
+                                color = if (isActiveOff) c.onAccent else c.text,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1582,14 +1605,14 @@ private fun ScheduleAndTimerDialog(
                     val actWord = if (activeTimerAction == PreferencesHelper.TIMER_ACTION_HIDE) "Auto-hide" else "Auto-show"
                     Text(
                         text = "$actWord in ${ScheduleLogic.formatRemainingDuration(activeTimerAt - System.currentTimeMillis())}",
-                        color = CleanBarBlueText,
+                        color = c.accent,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
-                HorizontalDivider(color = CleanBarDarkBorder)
+                HorizontalDivider(color = c.lineSoft)
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Daily Schedule
@@ -1601,13 +1624,13 @@ private fun ScheduleAndTimerDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Daily Schedule",
-                            color = CleanBarTextPrimary,
+                            color = c.text,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = "Automatically hide & show each day",
-                            color = CleanBarTextSecondary,
+                            color = c.muted,
                             fontSize = 11.sp
                         )
                     }
@@ -1615,11 +1638,11 @@ private fun ScheduleAndTimerDialog(
                         checked = schedEnabled,
                         onCheckedChange = { schedEnabled = it },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = Color(0xFF2B4C7E),
-                            uncheckedThumbColor = Color(0xFF8E99AF),
-                            uncheckedTrackColor = Color(0xFF1E2330),
-                            uncheckedBorderColor = CleanBarDarkBorder
+                            checkedThumbColor = c.onAccent,
+                            checkedTrackColor = c.accent,
+                            uncheckedThumbColor = c.muted,
+                            uncheckedTrackColor = c.surface2,
+                            uncheckedBorderColor = c.line
                         )
                     )
                 }
@@ -1635,8 +1658,8 @@ private fun ScheduleAndTimerDialog(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(CleanBarDarkBg)
-                            .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(12.dp))
+                            .background(c.bg)
+                            .border(1.dp, c.line, RoundedCornerShape(12.dp))
                             .clickable {
                                 android.app.TimePickerDialog(
                                     context,
@@ -1652,11 +1675,11 @@ private fun ScheduleAndTimerDialog(
                             .padding(12.dp)
                     ) {
                         Column {
-                            Text("HIDE AT", color = CleanBarTextSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            Text("HIDE AT", color = c.muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = ScheduleLogic.formatTime12Hour(hideHour, hideMinute),
-                                color = Color(0xFFFF8585),
+                                color = c.coral,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1668,8 +1691,8 @@ private fun ScheduleAndTimerDialog(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(CleanBarDarkBg)
-                            .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(12.dp))
+                            .background(c.bg)
+                            .border(1.dp, c.line, RoundedCornerShape(12.dp))
                             .clickable {
                                 android.app.TimePickerDialog(
                                     context,
@@ -1685,11 +1708,11 @@ private fun ScheduleAndTimerDialog(
                             .padding(12.dp)
                     ) {
                         Column {
-                            Text("SHOW AT", color = CleanBarTextSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            Text("SHOW AT", color = c.muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = ScheduleLogic.formatTime12Hour(showHour, showMinute),
-                                color = CleanBarGreenText,
+                                color = c.mint,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1706,14 +1729,14 @@ private fun ScheduleAndTimerDialog(
                 ) {
                     Text(
                         text = "REPEAT DAYS",
-                        color = CleanBarTextSecondary,
+                        color = c.muted,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.8.sp
                     )
                     Text(
                         text = if (selectedDays.size == 7) "Every day" else "${selectedDays.size} of 7 days",
-                        color = CleanBarBlueText,
+                        color = c.accent,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1731,10 +1754,10 @@ private fun ScheduleAndTimerDialog(
                                 .weight(1f)
                                 .aspectRatio(1f)
                                 .clip(CircleShape)
-                                .background(if (active) CleanBarBlueText else CleanBarDarkBg)
+                                .background(if (active) c.accent else c.bg)
                                 .border(
                                     1.dp,
-                                    if (active) CleanBarBlueText else CleanBarDarkBorder,
+                                    if (active) c.accent else c.line,
                                     CircleShape
                                 )
                                 .clickable {
@@ -1749,7 +1772,7 @@ private fun ScheduleAndTimerDialog(
                         ) {
                             Text(
                                 text = label,
-                                color = if (active) CleanBarDarkBg else CleanBarTextSecondary.copy(alpha = 0.45f),
+                                color = if (active) c.onAccent else c.muted.copy(alpha = 0.55f),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1766,10 +1789,10 @@ private fun ScheduleAndTimerDialog(
                     Button(
                         onClick = onDismiss,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = CleanBarDarkBg,
-                            contentColor = CleanBarTextSecondary
+                            containerColor = c.surface2,
+                            contentColor = c.muted
                         ),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, CleanBarDarkBorder),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, c.line),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     ) {
@@ -1799,8 +1822,8 @@ private fun ScheduleAndTimerDialog(
                             onDismiss()
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = CleanBarBlueText,
-                            contentColor = Color(0xFF191919)
+                            containerColor = c.accent,
+                            contentColor = c.onAccent
                         ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1.2f)
@@ -1817,7 +1840,7 @@ private fun ScheduleAndTimerDialog(
 private fun MinimalSectionTitle(title: String) {
     Text(
         text = title,
-        color = CleanBarTextSecondary,
+        color = AppThemePalette.muted,
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 1.sp,
@@ -1838,12 +1861,14 @@ private fun MinimalCard(
     trailingContent: @Composable () -> Unit,
     onClick: () -> Unit
 ) {
+    val c = AppThemePalette
+    val cardBg = if (AppThemeMeta.hasArt) c.surface.copy(alpha = 0.88f) else c.surface
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(CleanBarDarkSurface)
-            .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(16.dp))
+            .background(cardBg)
+            .border(1.dp, c.line, RoundedCornerShape(16.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1889,14 +1914,14 @@ private fun MinimalCard(
                 Column {
                     Text(
                         text = title,
-                        color = CleanBarTextPrimary,
+                        color = c.text,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium
                     )
                     if (subtitle != null) {
                         Text(
                             text = subtitle,
-                            color = CleanBarTextSecondary,
+                            color = c.muted,
                             fontSize = 11.sp,
                             lineHeight = 14.sp
                         )

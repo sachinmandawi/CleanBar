@@ -5,17 +5,30 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.widget.Toast
-import androidx.compose.animation.*
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
-import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -23,12 +36,21 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -42,9 +64,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
-import com.cleanbar.hider.ui.theme.*
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleLogic
+import com.sachinmandawi.themes.AppThemeMeta
+import com.sachinmandawi.themes.AppThemePalette
+import com.sachinmandawi.themes.themeScreenWallpaper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -84,6 +108,15 @@ fun MainScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
+    val c = AppThemePalette
+    val meta = AppThemeMeta
+    val cardBg = if (meta.hasArt) c.surface.copy(alpha = 0.88f) else c.surface
+    val wallpaperMod = if (meta.hasArt) {
+        Modifier.themeScreenWallpaper(meta.themeId, c.bg)
+    } else {
+        Modifier
+    }
+
     var isHidden by remember { mutableStateOf(PreferencesHelper.isTargetHidden(context)) }
     var isProcessing by remember { mutableStateOf(false) }
     var isPersistentMode by remember {
@@ -159,10 +192,16 @@ fun MainScreen(
         }
     }
 
+    val buttonAccent = if (isHidden) c.coral else c.accent
+    val buttonBgBase = lerp(c.surface, buttonAccent, if (c.isDark) 0.16f else 0.11f)
+    val buttonBg = if (meta.hasArt) buttonBgBase.copy(alpha = 0.90f) else buttonBgBase
+    val buttonBorder = buttonAccent.copy(alpha = if (c.isDark) 0.62f else 0.55f)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(CleanBarDarkBg)
+            .background(c.bg)
+            .then(wallpaperMod)
             .safeDrawingPadding()
             .padding(24.dp)
     ) {
@@ -192,8 +231,8 @@ fun MainScreen(
                         .size(38.dp)
                         .scale(dotsScale)
                         .clip(CircleShape)
-                        .background(CleanBarDarkSurface)
-                        .border(1.dp, CleanBarDarkBorder, CircleShape)
+                        .background(cardBg)
+                        .border(1.dp, c.line, CircleShape)
                         .clickable(
                             interactionSource = dotsInteraction,
                             indication = null
@@ -206,7 +245,7 @@ fun MainScreen(
                     Icon(
                         imageVector = Icons.Default.MoreVert,
                         contentDescription = "Settings & Modes",
-                        tint = CleanBarTextPrimary,
+                        tint = c.text,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -223,12 +262,8 @@ fun MainScreen(
                     modifier = Modifier
                         .size(210.dp)
                         .clip(CircleShape)
-                        .background(if (isHidden) Color(0xFF261A1A) else Color(0xFF1A2330))
-                        .border(
-                            1.dp,
-                            if (isHidden) Color(0xFF7F2D2D) else Color(0xFF2B4C7E),
-                            CircleShape
-                        )
+                        .background(buttonBg)
+                        .border(1.2.dp, buttonBorder, CircleShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -307,13 +342,13 @@ fun MainScreen(
                         Icon(
                             imageVector = if (isHidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                             contentDescription = null,
-                            tint = if (isHidden) Color(0xFFFF8585) else Color(0xFF6CA8E8),
+                            tint = buttonAccent,
                             modifier = Modifier.size(54.dp)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = if (isHidden) "HIDDEN" else "VISIBLE",
-                            color = if (isHidden) Color(0xFFFF8585) else Color(0xFF6CA8E8),
+                            color = buttonAccent,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp
@@ -321,7 +356,7 @@ fun MainScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = if (isHidden) "TAP TO SHOW" else "TAP TO HIDE",
-                            color = if (isHidden) Color(0xFF4DAB9A) else CleanBarTextSecondary,
+                            color = if (isHidden) c.mint else c.muted,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.5.sp
@@ -333,7 +368,7 @@ fun MainScreen(
 
                 Text(
                     text = if (isHidden) "Status Bar is HIDDEN\nTap button to make it VISIBLE" else "Status Bar is VISIBLE\nTap button to make it HIDDEN",
-                    color = if (isHidden) Color(0xFFFF8585) else CleanBarTextSecondary,
+                    color = if (isHidden) c.coral else c.muted,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Normal,
                     textAlign = TextAlign.Center,
@@ -352,13 +387,13 @@ fun MainScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
-                            .background(CleanBarDarkSurface)
-                            .border(1.dp, CleanBarDarkBorder, RoundedCornerShape(20.dp))
+                            .background(cardBg)
+                            .border(1.dp, c.line, RoundedCornerShape(20.dp))
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = statusPill,
-                            color = if (!hasShizukuPermission) Color(0xFFFFB84D) else CleanBarBlueText,
+                            color = if (!hasShizukuPermission) c.amber else c.accent,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -368,7 +403,6 @@ fun MainScreen(
 
             // Bottom Spacer (Balances top bar for center alignment)
             Spacer(modifier = Modifier.size(38.dp))
-
         }
 
         // ==========================================
@@ -385,8 +419,8 @@ fun MainScreen(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFF252525))
-                    .border(1.dp, Color(0xFF3E3E3E), RoundedCornerShape(24.dp))
+                    .background(c.surface2)
+                    .border(1.dp, c.line, RoundedCornerShape(24.dp))
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 Row(
@@ -397,12 +431,12 @@ fun MainScreen(
                     Icon(
                         imageVector = Icons.Default.Info,
                         contentDescription = null,
-                        tint = CleanBarBlueText,
+                        tint = c.accent,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = bottomToastMessage ?: "",
-                        color = CleanBarTextPrimary,
+                        color = c.text,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         lineHeight = 16.sp,

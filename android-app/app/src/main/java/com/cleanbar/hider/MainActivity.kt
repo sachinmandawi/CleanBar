@@ -6,23 +6,40 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.*
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.*
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.ui.AboutScreen
 import com.cleanbar.hider.ui.MainScreen
-import com.cleanbar.hider.ui.theme.CleanBarDarkBg
+import com.cleanbar.hider.ui.ThemesScreen
 import com.cleanbar.hider.ui.theme.CleanBarTheme
+import com.sachinmandawi.themes.AppThemeMeta
+import com.sachinmandawi.themes.AppThemePalette
+import com.sachinmandawi.themes.ThemePreferences
 import rikka.shizuku.Shizuku
 
 enum class AppScreen {
     MAIN,
-    ABOUT
+    ABOUT,
+    THEMES
 }
 
 class MainActivity : ComponentActivity() {
@@ -89,10 +106,30 @@ class MainActivity : ComponentActivity() {
         checkShizukuStatus()
 
         setContent {
-            CleanBarTheme {
+            val themePrefs = remember { ThemePreferences(applicationContext) }
+            val selection by themePrefs.selection.collectAsState()
+
+            CleanBarTheme(
+                themeMode = selection.mode,
+                lightThemeId = selection.lightThemeId,
+                darkThemeId = selection.darkThemeId
+            ) {
+                val c = AppThemePalette
+                val meta = AppThemeMeta
+                val view = LocalView.current
+                if (!view.isInEditMode) {
+                    SideEffect {
+                        window.decorView.setBackgroundColor(c.bg.toArgb())
+                        WindowCompat.getInsetsController(window, view).apply {
+                            isAppearanceLightStatusBars = !meta.isDark
+                            isAppearanceLightNavigationBars = !meta.isDark
+                        }
+                    }
+                }
+
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = CleanBarDarkBg
+                    color = c.bg
                 ) {
                     var currentScreen by remember { mutableStateOf(AppScreen.MAIN) }
 
@@ -123,49 +160,66 @@ class MainActivity : ComponentActivity() {
                         },
                         label = "ScreenTransition"
                     ) { screen ->
-                    when (screen) {
-                        AppScreen.MAIN -> {
-                            MainScreen(
-                                isShizukuActive = isShizukuActive,
-                                hasShizukuPermission = hasShizukuPermission,
-                                onRequestPermission = {
-                                    ShizukuManager.requestPermission(requestPermissionResultListener)
-                                },
-                                onRefreshStatus = {
-                                    checkShizukuStatus()
-                                },
-                                onNavigateToAbout = {
-                                    currentScreen = AppScreen.ABOUT
-                                },
-                                onRequestNotificationPermission = {
-                                    requestNotificationPermission()
-                                }
-                            )
-                        }
-                        AppScreen.ABOUT -> {
-                            AboutScreen(
-                                onBack = {
-                                    currentScreen = AppScreen.MAIN
-                                },
-                                onRequestNotificationPermission = {
-                                    requestNotificationPermission()
-                                },
-                                isShizukuActive = isShizukuActive,
-                                hasShizukuPermission = hasShizukuPermission,
-                                onRequestShizukuPermission = {
-                                    ShizukuManager.requestPermission(requestPermissionResultListener)
-                                },
-                                onRefreshShizukuStatus = {
-                                    checkShizukuStatus()
-                                }
-                            )
+                        when (screen) {
+                            AppScreen.MAIN -> {
+                                MainScreen(
+                                    isShizukuActive = isShizukuActive,
+                                    hasShizukuPermission = hasShizukuPermission,
+                                    onRequestPermission = {
+                                        ShizukuManager.requestPermission(requestPermissionResultListener)
+                                    },
+                                    onRefreshStatus = {
+                                        checkShizukuStatus()
+                                    },
+                                    onNavigateToAbout = {
+                                        currentScreen = AppScreen.ABOUT
+                                    },
+                                    onRequestNotificationPermission = {
+                                        requestNotificationPermission()
+                                    }
+                                )
+                            }
+                            AppScreen.ABOUT -> {
+                                AboutScreen(
+                                    onBack = {
+                                        currentScreen = AppScreen.MAIN
+                                    },
+                                    onOpenThemes = {
+                                        currentScreen = AppScreen.THEMES
+                                    },
+                                    themeModeLabel = selection.mode.label,
+                                    activeThemeName = meta.displayName,
+                                    onRequestNotificationPermission = {
+                                        requestNotificationPermission()
+                                    },
+                                    isShizukuActive = isShizukuActive,
+                                    hasShizukuPermission = hasShizukuPermission,
+                                    onRequestShizukuPermission = {
+                                        ShizukuManager.requestPermission(requestPermissionResultListener)
+                                    },
+                                    onRefreshShizukuStatus = {
+                                        checkShizukuStatus()
+                                    }
+                                )
+                            }
+                            AppScreen.THEMES -> {
+                                ThemesScreen(
+                                    themeMode = selection.mode,
+                                    lightThemeId = selection.lightThemeId,
+                                    darkThemeId = selection.darkThemeId,
+                                    onSetThemeMode = themePrefs::setMode,
+                                    onSelectTheme = themePrefs::selectTheme,
+                                    onBack = {
+                                        currentScreen = AppScreen.ABOUT
+                                    }
+                                )
+                            }
                         }
                     }
                 }
             }
         }
     }
-}
 
     private fun checkShizukuStatus() {
         isShizukuActive = ShizukuManager.isShizukuAvailable()
