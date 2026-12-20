@@ -377,10 +377,10 @@ object PreferencesHelper {
             if (root.has("hideSystemIcons")) e.putBoolean(KEY_HIDE_SYSTEM_ICONS, root.optBoolean("hideSystemIcons"))
             if (root.has("hideNotificationIcons")) e.putBoolean(KEY_HIDE_NOTIFICATION_ICONS, root.optBoolean("hideNotificationIcons"))
             if (root.has("scheduleEnabled")) e.putBoolean(KEY_SCHEDULE_ENABLED, root.optBoolean("scheduleEnabled"))
-            if (root.has("scheduleHideHour")) e.putInt(KEY_SCHEDULE_HIDE_HOUR, root.optInt("scheduleHideHour"))
-            if (root.has("scheduleHideMinute")) e.putInt(KEY_SCHEDULE_HIDE_MINUTE, root.optInt("scheduleHideMinute"))
-            if (root.has("scheduleShowHour")) e.putInt(KEY_SCHEDULE_SHOW_HOUR, root.optInt("scheduleShowHour"))
-            if (root.has("scheduleShowMinute")) e.putInt(KEY_SCHEDULE_SHOW_MINUTE, root.optInt("scheduleShowMinute"))
+            if (root.has("scheduleHideHour")) e.putInt(KEY_SCHEDULE_HIDE_HOUR, root.optInt("scheduleHideHour").coerceIn(0, 23))
+            if (root.has("scheduleHideMinute")) e.putInt(KEY_SCHEDULE_HIDE_MINUTE, root.optInt("scheduleHideMinute").coerceIn(0, 59))
+            if (root.has("scheduleShowHour")) e.putInt(KEY_SCHEDULE_SHOW_HOUR, root.optInt("scheduleShowHour").coerceIn(0, 23))
+            if (root.has("scheduleShowMinute")) e.putInt(KEY_SCHEDULE_SHOW_MINUTE, root.optInt("scheduleShowMinute").coerceIn(0, 59))
             root.optJSONArray("scheduleDays")?.let { arr ->
                 val days = mutableSetOf<String>()
                 for (i in 0 until arr.length()) {
@@ -390,7 +390,7 @@ object PreferencesHelper {
                 if (days.isNotEmpty()) e.putStringSet(KEY_SCHEDULE_DAYS, days)
             }
             if (root.has("batterySpoofEnabled")) e.putBoolean(KEY_BATTERY_SPOOF_ENABLED, root.optBoolean("batterySpoofEnabled"))
-            if (root.has("batterySpoofLevel")) e.putInt(KEY_BATTERY_SPOOF_LEVEL, root.optInt("batterySpoofLevel"))
+            if (root.has("batterySpoofLevel")) e.putInt(KEY_BATTERY_SPOOF_LEVEL, root.optInt("batterySpoofLevel").coerceIn(0, 100))
             if (root.has("batterySpoofCharging")) e.putBoolean(KEY_BATTERY_SPOOF_CHARGING, root.optBoolean("batterySpoofCharging"))
             if (root.has("batteryResetMinutes")) {
                 val mins = root.optInt("batteryResetMinutes", 15)
