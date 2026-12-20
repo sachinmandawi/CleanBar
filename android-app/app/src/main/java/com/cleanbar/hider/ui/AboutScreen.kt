@@ -311,15 +311,24 @@ fun AboutScreen(
                                 doVibrate(context)
                                 coroutineScope.launch {
                                     try {
+                                        val prevTargetHidden = PreferencesHelper.isTargetHidden(context)
                                         PreferencesHelper.setTargetHidden(context, false)
-                                        PreferencesHelper.setPersistentModeEnabled(context, false)
-                                        ScheduleHelper.cancelDaily(context)
-                                        ScheduleHelper.cancelBatteryResetTimer(context)
 
                                         val barRes = ImmersiveController.resetToDefault(context)
+                                        if (barRes.isSuccess) {
+                                            PreferencesHelper.setPersistentModeEnabled(context, false)
+                                            ScheduleHelper.cancelDaily(context)
+                                            KeepAliveService.stop(context, markVisible = true)
+                                        } else {
+                                            PreferencesHelper.setTargetHidden(context, prevTargetHidden)
+                                        }
+
                                         val batRes = SystemTweaksController.resetBattery(context)
+                                        if (batRes.isSuccess) {
+                                            ScheduleHelper.cancelBatteryResetTimer(context)
+                                        }
+
                                         val animRes = SystemTweaksController.resetAnimationScales(context)
-                                        KeepAliveService.stop(context, markVisible = true)
 
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                                             try {

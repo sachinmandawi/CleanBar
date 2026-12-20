@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,6 +39,8 @@ import com.cleanbar.hider.util.PreferencesHelper
 import com.sachinmandawi.themes.AppThemePalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Composable
 fun AnimationScreen(
@@ -65,7 +68,9 @@ fun AnimationScreen(
             PreferencesHelper.getCachedAnimationScale(context, SystemTweaksController.KEY_ANIMATOR_SCALE)
         )
     }
-    var isProcessing by remember { mutableStateOf(false) }
+    val scaleMutex = remember { Mutex() }
+    var writeGeneration by remember { mutableIntStateOf(0) }
+    val keyGenerations = remember { mutableMapOf<String, Int>() }
 
     var toastMessage by remember { mutableStateOf<String?>(null) }
 
@@ -78,30 +83,35 @@ fun AnimationScreen(
     }
 
     suspend fun syncScales() {
+        val genBefore = writeGeneration
         val state = SystemTweaksController.readAnimationScales(context) ?: return
+        if (writeGeneration != genBefore) return
         if (windowScale != state.window) windowScale = state.window
         if (transitionScale != state.transition) transitionScale = state.transition
         if (animatorScale != state.animator) animatorScale = state.animator
     }
 
-    fun applyScale(label: String, key: String, value: Float, onSuccessLocal: () -> Unit) {
+    fun applyScale(label: String, key: String, value: Float, onUpdateLocal: (Float) -> Unit, getCurrent: () -> Float?) {
         doVibrate(context)
         if (!ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
             return
         }
-        if (isProcessing) return
-        isProcessing = true
+        val previous = getCurrent()
+        writeGeneration++
+        val myKeyGen = (keyGenerations[key] ?: 0) + 1
+        keyGenerations[key] = myKeyGen
+        onUpdateLocal(value)
         coroutineScope.launch {
-            try {
+            scaleMutex.withLock {
                 val res = SystemTweaksController.setAnimationScale(key, value, context)
                 if (res.isSuccess) {
-                    onSuccessLocal()
                     showToast("$label: ${SystemTweaksController.formatScaleLabel(value)}")
                 } else {
+                    if (keyGenerations[key] == myKeyGen && previous != null) {
+                        onUpdateLocal(previous)
+                    }
                     showToast(res.exceptionOrNull()?.message ?: "Failed to update scale")
                 }
-            } finally {
-                isProcessing = false
             }
         }
     }
@@ -133,9 +143,13 @@ fun AnimationScreen(
                 title = "Window",
                 currentScale = windowScale,
                 onSelect = { value ->
-                    applyScale("Window", SystemTweaksController.KEY_WINDOW_SCALE, value) {
-                        windowScale = value
-                    }
+                    applyScale(
+                        label = "Window",
+                        key = SystemTweaksController.KEY_WINDOW_SCALE,
+                        value = value,
+                        onUpdateLocal = { windowScale = it },
+                        getCurrent = { windowScale }
+                    )
                 }
             )
 
@@ -145,9 +159,13 @@ fun AnimationScreen(
                 title = "Transition",
                 currentScale = transitionScale,
                 onSelect = { value ->
-                    applyScale("Transition", SystemTweaksController.KEY_TRANSITION_SCALE, value) {
-                        transitionScale = value
-                    }
+                    applyScale(
+                        label = "Transition",
+                        key = SystemTweaksController.KEY_TRANSITION_SCALE,
+                        value = value,
+                        onUpdateLocal = { transitionScale = it },
+                        getCurrent = { transitionScale }
+                    )
                 }
             )
 
@@ -157,9 +175,13 @@ fun AnimationScreen(
                 title = "Animator",
                 currentScale = animatorScale,
                 onSelect = { value ->
-                    applyScale("Animator", SystemTweaksController.KEY_ANIMATOR_SCALE, value) {
-                        animatorScale = value
-                    }
+                    applyScale(
+                        label = "Animator",
+                        key = SystemTweaksController.KEY_ANIMATOR_SCALE,
+                        value = value,
+                        onUpdateLocal = { animatorScale = it },
+                        getCurrent = { animatorScale }
+                    )
                 }
             )
         }
@@ -173,8 +195,7 @@ private fun ScaleSelectorRow(
     onSelect: (Float) -> Unit
 ) {
     val c = AppThemePalette
-    val row1 = remember { listOf(0f, 0.5f, 1f, 1.5f) }
-    val row2 = remember { listOf(2f, 5f, 10f) }
+    val values = remember { SystemTweaksController.STANDARD_SCALES }
 
     Column(
         modifier = Modifier
@@ -190,17 +211,15 @@ private fun ScaleSelectorRow(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(c.bg)
                 .border(1.dp, c.line, RoundedCornerShape(14.dp))
-                .padding(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(4.dp)
         ) {
-            ScaleOptionRow(values = row1, currentScale = currentScale, onSelect = onSelect)
-            ScaleOptionRow(values = row2, currentScale = currentScale, onSelect = onSelect)
+            ScaleOptionRow(values = values, currentScale = currentScale, onSelect = onSelect)
         }
     }
 }

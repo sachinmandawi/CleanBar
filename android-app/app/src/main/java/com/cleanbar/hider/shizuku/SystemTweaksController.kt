@@ -35,7 +35,7 @@ object SystemTweaksController {
         }
     }
 
-    val STANDARD_SCALES: List<Float> = listOf(0f, 0.5f, 1f, 1.5f, 2f, 5f, 10f)
+    val STANDARD_SCALES: List<Float> = listOf(0f, 0.5f, 1f)
 
     internal fun isScaleNear(a: Float, b: Float): Boolean = abs(a - b) < 0.02f
 
@@ -151,15 +151,14 @@ object SystemTweaksController {
         }
         AppLogger.i("SystemTweaksController", "Resetting battery service to real hardware state")
         val res = ShizukuManager.executeCommand(buildBatteryResetCommand())
-        if (context != null) {
-            PreferencesHelper.clearBatterySpoofState(context)
+        if (res.isSuccess) {
+            if (context != null) {
+                PreferencesHelper.clearBatterySpoofState(context)
+            }
+            return Result.success("Battery reset to real")
         }
-        return if (res.isSuccess) {
-            Result.success("Battery reset to real")
-        } else {
-            AppLogger.w("SystemTweaksController", "Battery reset warning: ${res.exceptionOrNull()?.message}")
-            res
-        }
+        AppLogger.w("SystemTweaksController", "Battery reset warning: ${res.exceptionOrNull()?.message}")
+        return res
     }
 
     suspend fun readBatteryState(context: Context? = null): BatterySpoofState? {

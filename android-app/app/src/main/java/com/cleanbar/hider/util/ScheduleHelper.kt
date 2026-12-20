@@ -97,6 +97,11 @@ object ScheduleHelper {
         val showM = PreferencesHelper.getScheduleShowMinute(context)
         val days = PreferencesHelper.getScheduleDays(context)
 
+        if (hideH == showH && hideM == showM) {
+            AppLogger.w("ScheduleHelper", "Skipped daily schedule: hide and show times are identical")
+            return
+        }
+
         val nextHideAt = ScheduleLogic.computeNextTriggerTime(hideH, hideM, days, now)
         val showDays = if (ScheduleLogic.isOvernightSchedule(hideH, hideM, showH, showM)) {
             ScheduleLogic.shiftDaysForward(days)

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Shield
@@ -42,10 +43,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -134,8 +138,10 @@ fun StatusBarScreen(
     }
 
     LaunchedEffect(hasShizukuPermission, isShizukuActive) {
-        val liveHidden = ImmersiveController.isCurrentlyHidden(context)
-        if (isHidden != liveHidden) isHidden = liveHidden
+        if (!isProcessing) {
+            val liveHidden = ImmersiveController.isCurrentlyHidden(context)
+            if (!isProcessing && isHidden != liveHidden) isHidden = liveHidden
+        }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -144,8 +150,10 @@ fun StatusBarScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 onRefreshStatus()
                 coroutineScope.launch {
-                    val liveHidden = ImmersiveController.isCurrentlyHidden(context)
-                    if (isHidden != liveHidden) isHidden = liveHidden
+                    if (!isProcessing) {
+                        val liveHidden = ImmersiveController.isCurrentlyHidden(context)
+                        if (!isProcessing && isHidden != liveHidden) isHidden = liveHidden
+                    }
                 }
             }
         }
@@ -438,16 +446,40 @@ private fun ModernTimeInputDialog(
 ) {
     val c = AppThemePalette
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val minuteFocusRequester = remember { FocusRequester() }
     val initial = remember(initialHour24, initialMinute) {
         ScheduleLogic.to12HourParts(initialHour24, initialMinute)
     }
 
-    var hourText by remember { mutableStateOf(String.format(Locale.US, "%02d", initial.hour12)) }
-    var minuteText by remember { mutableStateOf(String.format(Locale.US, "%02d", initial.minute)) }
-    var isPm by remember { mutableStateOf(initial.isPm) }
+    var hourText by remember(initialHour24, initialMinute) {
+        mutableStateOf(String.format(Locale.US, "%02d", initial.hour12))
+    }
+    var minuteText by remember(initialHour24, initialMinute) {
+        mutableStateOf(String.format(Locale.US, "%02d", initial.minute))
+    }
+    var isPm by remember(initialHour24, initialMinute) { mutableStateOf(initial.isPm) }
     var hourFocused by remember { mutableStateOf(false) }
     var minFocused by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+
+    fun submitTime() {
+        val h12 = hourText.toIntOrNull()
+        val m = minuteText.toIntOrNull()
+        when {
+            h12 == null || h12 !in 1..12 -> {
+                errorText = "Enter hour between 1 and 12"
+            }
+            m == null || m !in 0..59 -> {
+                errorText = "Enter minute between 00 and 59"
+            }
+            else -> {
+                keyboardController?.hide()
+                doVibrate(context)
+                onConfirm(ScheduleLogic.to24Hour(h12, isPm), m)
+            }
+        }
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Box(
@@ -483,6 +515,9 @@ private fun ModernTimeInputDialog(
                         label = "HR",
                         focused = hourFocused,
                         imeAction = ImeAction.Next,
+                        keyboardActions = KeyboardActions(
+                            onNext = { minuteFocusRequester.requestFocus() }
+                        ),
                         onFocusChange = { hourFocused = it },
                         onValueChange = { raw ->
                             hourText = raw.filter { it.isDigit() }.take(2)
@@ -507,12 +542,17 @@ private fun ModernTimeInputDialog(
                         label = "MIN",
                         focused = minFocused,
                         imeAction = ImeAction.Done,
+                        keyboardActions = KeyboardActions(
+                            onDone = { submitTime() }
+                        ),
                         onFocusChange = { minFocused = it },
                         onValueChange = { raw ->
                             minuteText = raw.filter { it.isDigit() }.take(2)
                             errorText = null
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f),
+                        fieldModifier = Modifier.focusRequester(minuteFocusRequester)
                     )
 
                     Spacer(modifier = Modifier.width(12.dp))
@@ -580,22 +620,7 @@ private fun ModernTimeInputDialog(
                     }
 
                     Button(
-                        onClick = {
-                            val h12 = hourText.toIntOrNull()
-                            val m = minuteText.toIntOrNull()
-                            when {
-                                h12 == null || h12 !in 1..12 -> {
-                                    errorText = "Enter hour between 1 and 12"
-                                }
-                                m == null || m !in 0..59 -> {
-                                    errorText = "Enter minute between 00 and 59"
-                                }
-                                else -> {
-                                    doVibrate(context)
-                                    onConfirm(ScheduleLogic.to24Hour(h12, isPm), m)
-                                }
-                            }
-                        },
+                        onClick = { submitTime() },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = c.accent,
                             contentColor = c.onAccent
@@ -617,9 +642,11 @@ private fun TimeDigitBox(
     label: String,
     focused: Boolean,
     imeAction: ImeAction,
+    keyboardActions: KeyboardActions,
     onFocusChange: (Boolean) -> Unit,
     onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fieldModifier: Modifier = Modifier
 ) {
     val c = AppThemePalette
     Column(
@@ -654,7 +681,8 @@ private fun TimeDigitBox(
                     keyboardType = KeyboardType.Number,
                     imeAction = imeAction
                 ),
-                modifier = Modifier
+                keyboardActions = keyboardActions,
+                modifier = fieldModifier
                     .fillMaxWidth()
                     .onFocusChanged { onFocusChange(it.isFocused) }
             )

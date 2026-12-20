@@ -48,6 +48,8 @@ import com.cleanbar.hider.util.ScheduleHelper
 import com.sachinmandawi.themes.AppThemePalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.roundToInt
 
 @Composable
@@ -66,7 +68,8 @@ fun BatteryScreen(
     var sliderLevel by remember { mutableFloatStateOf(PreferencesHelper.getBatterySpoofLevel(context).toFloat()) }
     var chargingOn by remember { mutableStateOf(PreferencesHelper.isBatterySpoofCharging(context)) }
     var resetMinutes by remember { mutableIntStateOf(PreferencesHelper.getBatteryResetMinutes(context)) }
-    var isProcessing by remember { mutableStateOf(false) }
+    val batteryMutex = remember { Mutex() }
+    var writeGeneration by remember { mutableIntStateOf(0) }
 
     var toastMessage by remember { mutableStateOf<String?>(null) }
 
@@ -79,7 +82,9 @@ fun BatteryScreen(
     }
 
     suspend fun syncBattery() {
+        val genBefore = writeGeneration
         val state = SystemTweaksController.readBatteryState(context)
+        if (writeGeneration != genBefore) return
         if (state != null) {
             if (spoofEnabled != state.isSpoofed) spoofEnabled = state.isSpoofed
             if (state.isSpoofed) {
@@ -101,21 +106,22 @@ fun BatteryScreen(
         if (!ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
             return
         }
-        if (isProcessing) return
-        val lvl = sliderLevel.roundToInt().coerceIn(1, 100)
-        isProcessing = true
+        val myGen = ++writeGeneration
         coroutineScope.launch {
-            try {
-                val res = SystemTweaksController.applyBatterySpoof(context, lvl, chargingOn)
+            batteryMutex.withLock {
+                // Coalesce rapid slider drags / charging toggles to the latest desired state
+                if (myGen != writeGeneration) return@withLock
+                val lvl = sliderLevel.roundToInt().coerceIn(1, 100)
+                val charge = chargingOn
+                val res = SystemTweaksController.applyBatterySpoof(context, lvl, charge)
                 if (res.isSuccess) {
                     spoofEnabled = true
                     ScheduleHelper.startBatteryResetTimer(context, resetMinutes)
                     if (showFeedback) showToast("Battery $lvl%")
                 } else {
+                    syncBattery()
                     showToast(res.exceptionOrNull()?.message ?: "Failed to update battery")
                 }
-            } finally {
-                isProcessing = false
             }
         }
     }
@@ -124,21 +130,19 @@ fun BatteryScreen(
         if (!ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
             return
         }
-        if (isProcessing) return
-        isProcessing = true
+        val myGen = ++writeGeneration
         coroutineScope.launch {
-            try {
-                ScheduleHelper.cancelBatteryResetTimer(context)
+            batteryMutex.withLock {
+                if (myGen != writeGeneration) return@withLock
                 val res = SystemTweaksController.resetBattery(context)
-                spoofEnabled = false
-                chargingOn = false
                 if (res.isSuccess) {
+                    ScheduleHelper.cancelBatteryResetTimer(context)
+                    spoofEnabled = false
+                    chargingOn = false
                     showToast("Battery reset")
                 } else {
                     showToast(res.exceptionOrNull()?.message ?: "Reset failed")
                 }
-            } finally {
-                isProcessing = false
             }
         }
     }
