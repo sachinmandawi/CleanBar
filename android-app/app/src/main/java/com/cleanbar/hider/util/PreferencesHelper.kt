@@ -28,6 +28,11 @@ object PreferencesHelper {
     private const val KEY_BATTERY_RESET_MINUTES = "key_battery_reset_minutes"
     private const val KEY_BATTERY_RESET_AT = "key_battery_reset_at"
 
+    // Cached animation scales (prevents 1x -> actual flash when opening Animation page)
+    private const val KEY_ANIM_WINDOW = "key_anim_window"
+    private const val KEY_ANIM_TRANSITION = "key_anim_transition"
+    private const val KEY_ANIM_ANIMATOR = "key_anim_animator"
+
     private val ALLOWED_RESET_MINUTES = setOf(5, 15, 30)
 
     private val ALL_DAYS = setOf(
@@ -208,5 +213,32 @@ object PreferencesHelper {
             .putBoolean(KEY_BATTERY_SPOOF_CHARGING, false)
             .remove(KEY_BATTERY_RESET_AT)
             .apply()
+    }
+
+    /* ── Cached Animation Scales ── */
+    fun getCachedAnimationScale(context: Context, key: String): Float? {
+        val prefKey = animPrefKey(key) ?: return null
+        val prefs = getPrefs(context)
+        return if (prefs.contains(prefKey)) prefs.getFloat(prefKey, 1f) else null
+    }
+
+    fun setCachedAnimationScale(context: Context, key: String, scale: Float) {
+        val prefKey = animPrefKey(key) ?: return
+        getPrefs(context).edit().putFloat(prefKey, scale).apply()
+    }
+
+    fun setCachedAnimationScales(context: Context, window: Float, transition: Float, animator: Float) {
+        getPrefs(context).edit()
+            .putFloat(KEY_ANIM_WINDOW, window)
+            .putFloat(KEY_ANIM_TRANSITION, transition)
+            .putFloat(KEY_ANIM_ANIMATOR, animator)
+            .apply()
+    }
+
+    private fun animPrefKey(settingKey: String): String? = when (settingKey) {
+        "window_animation_scale" -> KEY_ANIM_WINDOW
+        "transition_animation_scale" -> KEY_ANIM_TRANSITION
+        "animator_duration_scale" -> KEY_ANIM_ANIMATOR
+        else -> null
     }
 }

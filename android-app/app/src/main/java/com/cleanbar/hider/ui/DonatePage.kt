@@ -121,7 +121,7 @@ fun DonatePage(
                 CleanBarCircleBackButton(onBack = onBack)
                 Spacer(modifier = Modifier.width(14.dp))
                 Text(
-                    text = "Support",
+                    text = "Donate",
                     color = c.text,
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold

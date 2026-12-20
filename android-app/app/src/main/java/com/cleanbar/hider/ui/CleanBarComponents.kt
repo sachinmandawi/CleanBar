@@ -489,6 +489,8 @@ fun CleanBarActionRow(
             }
         }
 
+        Spacer(modifier = Modifier.width(10.dp))
+
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)

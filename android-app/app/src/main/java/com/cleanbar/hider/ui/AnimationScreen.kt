@@ -3,6 +3,7 @@ package com.cleanbar.hider.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.cleanbar.hider.shizuku.SystemTweaksController
+import com.cleanbar.hider.util.PreferencesHelper
 import com.sachinmandawi.themes.AppThemePalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -48,11 +49,22 @@ fun AnimationScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val c = AppThemePalette
 
-    var windowScale by remember { mutableFloatStateOf(1f) }
-    var transitionScale by remember { mutableFloatStateOf(1f) }
-    var animatorScale by remember { mutableFloatStateOf(1f) }
+    var windowScale by remember {
+        mutableStateOf(
+            PreferencesHelper.getCachedAnimationScale(context, SystemTweaksController.KEY_WINDOW_SCALE)
+        )
+    }
+    var transitionScale by remember {
+        mutableStateOf(
+            PreferencesHelper.getCachedAnimationScale(context, SystemTweaksController.KEY_TRANSITION_SCALE)
+        )
+    }
+    var animatorScale by remember {
+        mutableStateOf(
+            PreferencesHelper.getCachedAnimationScale(context, SystemTweaksController.KEY_ANIMATOR_SCALE)
+        )
+    }
     var isProcessing by remember { mutableStateOf(false) }
 
     var toastMessage by remember { mutableStateOf<String?>(null) }
@@ -66,7 +78,7 @@ fun AnimationScreen(
     }
 
     suspend fun syncScales() {
-        val state = SystemTweaksController.readAnimationScales() ?: return
+        val state = SystemTweaksController.readAnimationScales(context) ?: return
         windowScale = state.window
         transitionScale = state.transition
         animatorScale = state.animator
@@ -81,7 +93,7 @@ fun AnimationScreen(
         isProcessing = true
         coroutineScope.launch {
             try {
-                val res = SystemTweaksController.setAnimationScale(key, value)
+                val res = SystemTweaksController.setAnimationScale(key, value, context)
                 if (res.isSuccess) {
                     onSuccessLocal()
                     showToast("$label: ${SystemTweaksController.formatScaleLabel(value)}")
@@ -157,7 +169,7 @@ fun AnimationScreen(
 @Composable
 private fun ScaleSelectorRow(
     title: String,
-    currentScale: Float,
+    currentScale: Float?,
     onSelect: (Float) -> Unit
 ) {
     val c = AppThemePalette
@@ -185,10 +197,12 @@ private fun ScaleSelectorRow(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )
-            CleanBarBadge(
-                text = SystemTweaksController.formatScaleLabel(currentScale),
-                tint = c.accent
-            )
+            if (currentScale != null) {
+                CleanBarBadge(
+                    text = SystemTweaksController.formatScaleLabel(currentScale),
+                    tint = c.accent
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -203,13 +217,16 @@ private fun ScaleSelectorRow(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             options.forEach { (value, label) ->
-                val selected = SystemTweaksController.isScaleNear(currentScale, value)
+                val selected = currentScale != null && SystemTweaksController.isScaleNear(currentScale, value)
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(9.dp))
                         .background(if (selected) c.accent else Color.Transparent)
-                        .clickable { onSelect(value) }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelect(value) }
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {

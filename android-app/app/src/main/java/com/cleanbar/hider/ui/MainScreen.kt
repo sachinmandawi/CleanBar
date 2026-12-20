@@ -127,7 +127,7 @@ fun MainScreen(
         }
         batteryResetMins = PreferencesHelper.getBatteryResetMinutes(context)
 
-        val anim = SystemTweaksController.readAnimationScales()
+        val anim = SystemTweaksController.readAnimationScales(context)
         animBadge = anim?.badgeLabelOrNull()
 
         if (ShizukuManager.hasPermission() &&
@@ -289,7 +289,6 @@ private fun HomeCategoryCard(
     val c = AppThemePalette
     val cardBg = themeCardBg()
     val isHighlighted = activeBadgeText != null
-    val borderColor = if (isHighlighted) activeAccent.copy(alpha = 0.34f) else c.line
     val iconBg = if (isHighlighted) iconTintBg(activeAccent, c.isDark) else c.surface2
     val iconTint = if (isHighlighted) activeAccent else c.muted
 
@@ -298,7 +297,7 @@ private fun HomeCategoryCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .background(cardBg)
-            .border(1.dp, borderColor, RoundedCornerShape(22.dp))
+            .border(1.dp, c.line, RoundedCornerShape(22.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

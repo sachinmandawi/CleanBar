@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.service.quicksettings.TileService
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,7 +35,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Share
@@ -88,7 +86,6 @@ import com.sachinmandawi.themes.AppThemePalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val DEVELOPER_EMAIL = "sachinmandawi@gmail.com"
 private const val GITHUB_REPO_URL = "https://github.com/sachinmandawi/CleanBar"
 private const val GITHUB_ISSUES_URL = "https://github.com/sachinmandawi/CleanBar/issues"
 
@@ -321,7 +318,7 @@ fun AboutScreen(
 
                                         val barRes = ImmersiveController.resetToDefault(context)
                                         val batRes = SystemTweaksController.resetBattery(context)
-                                        val animRes = SystemTweaksController.resetAnimationScales()
+                                        val animRes = SystemTweaksController.resetAnimationScales(context)
                                         KeepAliveService.stop(context, markVisible = true)
 
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -708,9 +705,7 @@ fun AboutScreen(
                 drawableId = R.drawable.ic_buymeacoffee,
                 useRawDrawable = true,
                 iconBg = DonatePalette.BmcYellow,
-                title = "Donate & Support",
-                badgeText = "Coffee • UPI",
-                badgeTint = c.accent,
+                title = "Donate",
                 showChevron = true,
                 onClick = {
                     doVibrate(context)
@@ -761,20 +756,6 @@ fun AboutScreen(
                             triggerBottomToast("Update check failed: ${err.message ?: "Check internet"}")
                         }
                     }
-                }
-            )
-
-            CleanBarGroupDivider()
-
-            CleanBarActionRow(
-                icon = Icons.Default.Email,
-                iconBg = iconTintBg(c.coral, c.isDark),
-                iconTint = c.coral,
-                title = "Gmail",
-                showChevron = true,
-                onClick = {
-                    doVibrate(context)
-                    sendEmail(context)
                 }
             )
 
@@ -834,21 +815,5 @@ fun AboutScreen(
                 }
             )
         }
-    }
-}
-
-private fun sendEmail(context: Context) {
-    val subject = "[CleanBar] Feedback"
-    try {
-        val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
-            data = Uri.parse("mailto:$DEVELOPER_EMAIL")
-            putExtra(Intent.EXTRA_SUBJECT, subject)
-        }
-        context.startActivity(Intent.createChooser(emailIntent, "Open with..."))
-    } catch (_: Exception) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-        val clip = android.content.ClipData.newPlainText("Developer Email", DEVELOPER_EMAIL)
-        clipboard?.setPrimaryClip(clip)
-        Toast.makeText(context, "Email copied: $DEVELOPER_EMAIL", Toast.LENGTH_SHORT).show()
     }
 }

@@ -165,7 +165,11 @@ object SystemTweaksController {
         return parsed
     }
 
-    suspend fun setAnimationScale(settingKey: String, scale: Float): Result<String> {
+    suspend fun setAnimationScale(
+        settingKey: String,
+        scale: Float,
+        context: Context? = null
+    ): Result<String> {
         if (!ShizukuManager.hasPermission()) {
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
@@ -173,6 +177,9 @@ object SystemTweaksController {
         AppLogger.i("SystemTweaksController", "Setting $settingKey=${formatScaleArg(scale)}")
         val res = ShizukuManager.executeCommand(cmd)
         return if (res.isSuccess) {
+            if (context != null) {
+                PreferencesHelper.setCachedAnimationScale(context, settingKey, scale)
+            }
             Result.success("${formatScaleLabel(scale)} applied")
         } else {
             AppLogger.w("SystemTweaksController", "Animation scale error: ${res.exceptionOrNull()?.message}")
@@ -180,26 +187,38 @@ object SystemTweaksController {
         }
     }
 
-    suspend fun resetAnimationScales(): Result<String> {
+    suspend fun resetAnimationScales(context: Context? = null): Result<String> {
         if (!ShizukuManager.hasPermission()) {
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
         AppLogger.i("SystemTweaksController", "Resetting all animation scales to 1x")
         val res = ShizukuManager.executeCommand(buildResetAnimationScalesCommand())
         return if (res.isSuccess) {
+            if (context != null) {
+                PreferencesHelper.setCachedAnimationScales(context, 1f, 1f, 1f)
+            }
             Result.success("Animation scales reset to 1x")
         } else {
             res
         }
     }
 
-    suspend fun readAnimationScales(): AnimationScalesState? {
+    suspend fun readAnimationScales(context: Context? = null): AnimationScalesState? {
         if (!ShizukuManager.hasPermission()) return null
         val script = "echo \"===W===\"; settings get global $KEY_WINDOW_SCALE 2>/dev/null; " +
             "echo \"===T===\"; settings get global $KEY_TRANSITION_SCALE 2>/dev/null; " +
             "echo \"===A===\"; settings get global $KEY_ANIMATOR_SCALE 2>/dev/null"
         val res = ShizukuManager.executeCommand(script, timeoutSeconds = 4L)
         val raw = res.getOrNull() ?: return null
-        return parseAnimationScalesDump(raw)
+        val parsed = parseAnimationScalesDump(raw)
+        if (context != null) {
+            PreferencesHelper.setCachedAnimationScales(
+                context,
+                parsed.window,
+                parsed.transition,
+                parsed.animator
+            )
+        }
+        return parsed
     }
 }
