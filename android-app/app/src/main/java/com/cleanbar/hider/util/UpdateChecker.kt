@@ -147,28 +147,63 @@ object UpdateChecker {
         context: Context,
         downloadUrl: String,
         onProgress: (Float) -> Unit
+    ): Result<File> = downloadUpdateWithProgress(context, downloadUrl) { done, total ->
+        if (total > 0L) onProgress((done.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+    }
+
+    /**
+     * Downloads the release APK into cache/updates and reports throttled byte progress
+     * on the main thread. Deletes partial files on error or cancellation.
+     */
+    suspend fun downloadUpdateWithProgress(
+        context: Context,
+        downloadUrl: String,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val outFile = File(dir, "cleanbar-update.apk")
         try {
-            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val outFile = File(dir, "cleanbar-update.apk")
-            connection = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                setRequestProperty("Accept", "application/vnd.android.package-archive")
-                setRequestProperty("User-Agent", "CleanBar-Android-App")
-                connectTimeout = 15000
-                readTimeout = 30000
-                instanceFollowRedirects = true
+            var currentUrl = downloadUrl
+            var redirectCount = 0
+            while (redirectCount < 5) {
+                val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    setRequestProperty("Accept", "application/vnd.android.package-archive")
+                    setRequestProperty("User-Agent", "CleanBar-Android-App")
+                    connectTimeout = 15000
+                    readTimeout = 30000
+                    instanceFollowRedirects = false
+                }
+                val code = conn.responseCode
+                if (code == HttpURLConnection.HTTP_MOVED_PERM ||
+                    code == HttpURLConnection.HTTP_MOVED_TEMP ||
+                    code == HttpURLConnection.HTTP_SEE_OTHER ||
+                    code == 307 || code == 308
+                ) {
+                    val nextUrl = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (nextUrl.isNullOrBlank()) {
+                        return@withContext Result.failure(Exception("Invalid redirect URL"))
+                    }
+                    currentUrl = URL(URL(currentUrl), nextUrl).toString()
+                    redirectCount++
+                } else {
+                    connection = conn
+                    break
+                }
             }
 
-            val responseCode = connection.responseCode
+            val finalConn = connection ?: return@withContext Result.failure(Exception("Too many redirects"))
+            val responseCode = finalConn.responseCode
             if (responseCode !in 200..299) {
                 return@withContext Result.failure(Exception("Server returned HTTP $responseCode"))
             }
 
-            val total = connection.contentLength.toLong()
+            val total = finalConn.contentLengthLong
             var downloaded = 0L
-            connection.inputStream.use { input ->
+            var lastReportAt = 0L
+            finalConn.inputStream.use { input ->
                 outFile.outputStream().use { out ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
@@ -177,17 +212,27 @@ object UpdateChecker {
                         if (!isActive) throw CancellationException("Download cancelled")
                         out.write(buffer, 0, read)
                         downloaded += read
-                        if (total > 0L) {
-                            onProgress(downloaded.toFloat() / total.toFloat())
+                        val now = System.currentTimeMillis()
+                        if (now - lastReportAt >= 80L) {
+                            lastReportAt = now
+                            val bytesSoFar = downloaded
+                            withContext(Dispatchers.Main) {
+                                onProgress(bytesSoFar, total)
+                            }
                         }
                     }
                 }
             }
-            onProgress(1f)
+            val finalTotal = if (total > 0L) total else downloaded
+            withContext(Dispatchers.Main) {
+                onProgress(downloaded, finalTotal)
+            }
             Result.success(outFile)
         } catch (e: CancellationException) {
+            outFile.delete()
             throw e
         } catch (e: Exception) {
+            outFile.delete()
             Result.failure(e)
         } finally {
             connection?.disconnect()

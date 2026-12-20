@@ -88,6 +88,13 @@ import com.cleanbar.hider.util.ScheduleHelper
 import com.cleanbar.hider.util.UpdateChecker
 import com.sachinmandawi.donate.DonatePalette
 import com.sachinmandawi.themes.AppThemePalette
+import com.sachinmandawi.updater.UpdateAvailableDialog
+import com.sachinmandawi.updater.UpdateCardInfo
+import com.sachinmandawi.updater.UpdateDialogColors
+import com.sachinmandawi.updater.UpdateDialogState
+import com.sachinmandawi.updater.UpdateDownloadDialog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -112,12 +119,22 @@ fun AboutScreen(
     val c = AppThemePalette
 
     var isCheckingUpdate by remember { mutableStateOf(false) }
-    var updateResult by remember { mutableStateOf<UpdateChecker.UpdateResult?>(null) }
-    var showUpdateDialog by remember { mutableStateOf(false) }
-    var isDownloadingUpdate by remember { mutableStateOf(false) }
-    var updateProgress by remember { mutableStateOf(0f) }
-    var downloadedApk by remember { mutableStateOf<java.io.File?>(null) }
-    var updateError by remember { mutableStateOf<String?>(null) }
+    var updateDialogState by remember { mutableStateOf<UpdateDialogState>(UpdateDialogState.Hidden) }
+    var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
+
+    val updateColors = UpdateDialogColors(
+        isDark = c.isDark,
+        background = c.bg,
+        surface = c.surface,
+        surfaceVariant = c.surface2,
+        border = c.line,
+        text = c.text,
+        muted = c.muted,
+        accent = c.accent,
+        onAccent = c.onAccent,
+        success = c.mint,
+        error = c.coral
+    )
 
     fun currentCanExactAlarm(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
@@ -233,182 +250,75 @@ fun AboutScreen(
         }
     }
 
-    if (showUpdateDialog && updateResult != null) {
-        Dialog(onDismissRequest = { showUpdateDialog = false }) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(c.surface)
-                    .border(1.dp, c.line, RoundedCornerShape(24.dp))
-                    .padding(24.dp)
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(iconTintBg(c.accent, c.isDark))
-                            .border(1.dp, c.accent.copy(alpha = 0.45f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SystemUpdate,
-                            contentDescription = null,
-                            tint = c.accent,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text(
-                        text = "Update available",
-                        color = c.text,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
+    fun startUpdateDownload(card: UpdateCardInfo) {
+        if (!card.downloadUrl.endsWith(".apk", ignoreCase = true)) {
+            openExternalUrl(context, card.htmlUrl.ifBlank { card.downloadUrl })
+            updateDialogState = UpdateDialogState.Hidden
+            return
+        }
+        updateDownloadJob?.cancel()
+        updateDialogState = UpdateDialogState.Downloading(card)
+        updateDownloadJob = coroutineScope.launch {
+            val result = UpdateChecker.downloadUpdateWithProgress(context, card.downloadUrl) { done, total ->
+                updateDialogState = UpdateDialogState.Downloading(card, done, total)
+            }
+            result.onSuccess { file ->
+                updateDialogState = UpdateDialogState.Ready(card, file)
+            }.onFailure { err ->
+                if (err !is CancellationException) {
+                    updateDialogState = UpdateDialogState.Failed(
+                        update = card,
+                        message = err.message ?: "Connection dropped. Check internet and retry."
                     )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = "${updateResult?.latestVersion ?: ""} is available",
-                        color = c.text,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Current: v${UpdateChecker.CURRENT_VERSION}",
-                        color = c.muted,
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center
-                    )
-
-                    if (isDownloadingUpdate || downloadedApk != null || updateError != null) {
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        when {
-                            updateError != null -> Text(
-                                text = "Download failed: $updateError",
-                                color = c.coral,
-                                fontSize = 12.sp,
-                                textAlign = TextAlign.Center
-                            )
-                            downloadedApk != null -> Text(
-                                text = "Download complete. Tap Install to finish.",
-                                color = c.mint,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center
-                            )
-                            else -> {
-                                LinearProgressIndicator(
-                                    progress = { updateProgress },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(3.dp)),
-                                    color = c.accent,
-                                    trackColor = c.surface2
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "${(updateProgress * 100).toInt()}%",
-                                    color = c.muted,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (!isDownloadingUpdate) {
-                            Button(
-                                onClick = { showUpdateDialog = false },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = c.surface2,
-                                    contentColor = c.muted
-                                ),
-                                border = BorderStroke(1.dp, c.line),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Later", fontSize = 13.sp)
-                            }
-                        }
-
-                        Button(
-                            onClick = {
-                                doVibrate(context)
-                                val ready = downloadedApk
-                                if (ready != null) {
-                                    UpdateChecker.installDownloadedApk(context, ready).onFailure { err ->
-                                        updateError = err.message ?: "Installer unavailable"
-                                    }
-                                    return@Button
-                                }
-                                if (isDownloadingUpdate) return@Button
-                                val url = updateResult?.downloadUrl ?: return@Button
-                                isDownloadingUpdate = true
-                                updateError = null
-                                updateProgress = 0f
-                                coroutineScope.launch {
-                                    val result = UpdateChecker.downloadUpdate(context, url) { progress ->
-                                        updateProgress = progress
-                                    }
-                                    isDownloadingUpdate = false
-                                    result.onSuccess { file ->
-                                        downloadedApk = file
-                                    }.onFailure { err ->
-                                        updateError = err.message ?: "Unknown error"
-                                    }
-                                }
-                            },
-                            enabled = !isDownloadingUpdate || downloadedApk != null,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = c.accent,
-                                contentColor = c.onAccent
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1.2f)
-                        ) {
-                            Text(
-                                text = when {
-                                    downloadedApk != null -> "Install"
-                                    isDownloadingUpdate -> "Downloading…"
-                                    updateError != null -> "Retry"
-                                    else -> "Download"
-                                },
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    if (updateError != null || downloadedApk == null) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Browser fallback",
-                            color = c.muted,
-                            fontSize = 11.sp,
-                            modifier = Modifier.clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                showUpdateDialog = false
-                                openExternalUrl(context, updateResult?.downloadUrl ?: GITHUB_REPO_URL)
-                            }
-                        )
-                    }
                 }
             }
         }
+    }
+
+    when (val st = updateDialogState) {
+        is UpdateDialogState.Available -> UpdateAvailableDialog(
+            currentVersion = UpdateChecker.CURRENT_VERSION,
+            update = st.update,
+            appName = "CleanBar",
+            colors = updateColors,
+            onDismiss = { updateDialogState = UpdateDialogState.Hidden },
+            onDownload = {
+                doVibrate(context)
+                startUpdateDownload(st.update)
+            }
+        )
+        is UpdateDialogState.Downloading,
+        is UpdateDialogState.Ready,
+        is UpdateDialogState.Failed -> UpdateDownloadDialog(
+            currentVersion = UpdateChecker.CURRENT_VERSION,
+            state = st,
+            appName = "CleanBar",
+            colors = updateColors,
+            onCancel = {
+                updateDownloadJob?.cancel()
+                updateDialogState = UpdateDialogState.Hidden
+            },
+            onInstall = { apk ->
+                doVibrate(context)
+                UpdateChecker.installDownloadedApk(context, apk).onFailure { err ->
+                    val card = (st as? UpdateDialogState.Ready)?.update ?: return@onFailure
+                    updateDialogState = UpdateDialogState.Failed(
+                        update = card,
+                        message = err.message ?: "Installer unavailable"
+                    )
+                }
+            },
+            onRetry = {
+                val card = (st as? UpdateDialogState.Failed)?.update ?: return@UpdateDownloadDialog
+                startUpdateDownload(card)
+            },
+            onOpenBrowser = { url ->
+                updateDialogState = UpdateDialogState.Hidden
+                openExternalUrl(context, url)
+            },
+            onDismiss = { updateDialogState = UpdateDialogState.Hidden }
+        )
+        UpdateDialogState.Hidden -> Unit
     }
 
     if (showRestoreConfirmDialog) {
@@ -729,8 +639,10 @@ fun AboutScreen(
         onBack = onBack,
         toastMessage = bottomToastMessage,
         onSystemBack = {
-            if (showUpdateDialog) {
-                showUpdateDialog = false
+            if (updateDialogState != UpdateDialogState.Hidden && updateDialogState !is UpdateDialogState.Downloading) {
+                updateDialogState = UpdateDialogState.Hidden
+            } else if (updateDialogState is UpdateDialogState.Downloading) {
+                // Keep download running unless user explicitly cancels
             } else if (showRestoreConfirmDialog) {
                 showRestoreConfirmDialog = false
             } else if (showLogsDialog) {
@@ -999,8 +911,14 @@ fun AboutScreen(
                         isCheckingUpdate = false
                         res.onSuccess { update ->
                             if (update.hasUpdate) {
-                                updateResult = update
-                                showUpdateDialog = true
+                                updateDialogState = UpdateDialogState.Available(
+                                    UpdateCardInfo(
+                                        latestVersion = update.latestVersion,
+                                        downloadUrl = update.downloadUrl,
+                                        releaseNotes = update.releaseNotes,
+                                        htmlUrl = "https://github.com/sachinmandawi/CleanBar/releases/latest"
+                                    )
+                                )
                             } else {
                                 triggerBottomToast("CleanBar is up to date")
                             }

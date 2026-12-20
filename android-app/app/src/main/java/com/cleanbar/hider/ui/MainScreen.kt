@@ -69,6 +69,15 @@ import com.cleanbar.hider.util.UpdateChecker
 import com.sachinmandawi.themes.AppThemeMeta
 import com.sachinmandawi.themes.AppThemePalette
 import com.sachinmandawi.themes.themeScreenWallpaper
+import com.sachinmandawi.updater.UpdateAvailableDialog
+import com.sachinmandawi.updater.UpdateCardInfo
+import com.sachinmandawi.updater.UpdateDialogColors
+import com.sachinmandawi.updater.UpdateDialogState
+import com.sachinmandawi.updater.UpdateDownloadDialog
+import com.sachinmandawi.updater.WhatsNewDialog
+import com.sachinmandawi.updater.extractReleaseBullets
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -125,13 +134,49 @@ fun MainScreen(
 
     var rulesCount by remember { mutableIntStateOf(PreferencesHelper.getAppRules(context).size) }
 
-    var updateInfo by remember { mutableStateOf<UpdateChecker.UpdateResult?>(null) }
-    var isDownloadingUpdate by remember { mutableStateOf(false) }
-    var updateProgress by remember { mutableStateOf(0f) }
-    var downloadedApk by remember { mutableStateOf<java.io.File?>(null) }
-    var updateError by remember { mutableStateOf<String?>(null) }
+    var updateDialogState by remember { mutableStateOf<UpdateDialogState>(UpdateDialogState.Hidden) }
+    var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
 
-    var whatsNew by remember { mutableStateOf<String?>(null) }
+    var whatsNewBullets by remember { mutableStateOf<List<String>?>(null) }
+
+    val updateColors = UpdateDialogColors(
+        isDark = c.isDark,
+        background = c.bg,
+        surface = c.surface,
+        surfaceVariant = c.surface2,
+        border = c.line,
+        text = c.text,
+        muted = c.muted,
+        accent = c.accent,
+        onAccent = c.onAccent,
+        success = c.mint,
+        error = c.coral
+    )
+
+    fun startUpdateDownload(card: UpdateCardInfo) {
+        if (!card.downloadUrl.endsWith(".apk", ignoreCase = true)) {
+            openExternalUrl(context, card.htmlUrl.ifBlank { card.downloadUrl })
+            updateDialogState = UpdateDialogState.Hidden
+            return
+        }
+        updateDownloadJob?.cancel()
+        updateDialogState = UpdateDialogState.Downloading(card)
+        updateDownloadJob = coroutineScope.launch {
+            val result = UpdateChecker.downloadUpdateWithProgress(context, card.downloadUrl) { done, total ->
+                updateDialogState = UpdateDialogState.Downloading(card, done, total)
+            }
+            result.onSuccess { file ->
+                updateDialogState = UpdateDialogState.Ready(card, file)
+            }.onFailure { err ->
+                if (err !is CancellationException) {
+                    updateDialogState = UpdateDialogState.Failed(
+                        update = card,
+                        message = err.message ?: "Connection dropped. Check internet and retry."
+                    )
+                }
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         val now = System.currentTimeMillis()
@@ -141,7 +186,14 @@ fun MainScreen(
         PreferencesHelper.setLastUpdateCheckMs(context, System.currentTimeMillis())
         res.onSuccess { update ->
             if (update.hasUpdate) {
-                updateInfo = update
+                updateDialogState = UpdateDialogState.Available(
+                    UpdateCardInfo(
+                        latestVersion = update.latestVersion,
+                        downloadUrl = update.downloadUrl,
+                        releaseNotes = update.releaseNotes,
+                        htmlUrl = "https://github.com/sachinmandawi/CleanBar/releases/latest"
+                    )
+                )
             }
         }
     }
@@ -152,11 +204,12 @@ fun MainScreen(
         val seen = PreferencesHelper.getLastSeenWhatsNewVersion(context)
         if (seen == current) return@LaunchedEffect
 
-        val notes = UpdateChecker.formatReleaseNotes(UpdateChecker.getReleaseNotes(current).getOrNull()?.trim().orEmpty())
+        val rawNotes = UpdateChecker.getReleaseNotes(current).getOrNull()?.trim().orEmpty()
+        val bullets = extractReleaseBullets(rawNotes)
         // Mark seen even if fetch fails/empty so we don't retry every launch.
         PreferencesHelper.setLastSeenWhatsNewVersion(context, current)
-        if (notes.isNotBlank()) {
-            whatsNew = notes
+        if (bullets.isNotEmpty()) {
+            whatsNewBullets = bullets
         }
     }
 
@@ -235,28 +288,63 @@ fun MainScreen(
             .safeDrawingPadding()
             .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
-        val notes = whatsNew
-        if (notes != null) {
-            AlertDialog(
-                onDismissRequest = {
+        val bullets = whatsNewBullets
+        if (bullets != null) {
+            WhatsNewDialog(
+                version = UpdateChecker.CURRENT_VERSION,
+                notes = bullets,
+                colors = updateColors,
+                onDismiss = {
                     PreferencesHelper.setLastSeenWhatsNewVersion(context, UpdateChecker.CURRENT_VERSION)
-                    whatsNew = null
-                },
-                title = { Text("🎉 What's new in v${UpdateChecker.CURRENT_VERSION}") },
-                text = {
-                    androidx.compose.foundation.rememberScrollState().let { scroll ->
-                        Column(modifier = Modifier.verticalScroll(scroll)) {
-                            Text(notes, color = c.muted, fontSize = 13.sp, lineHeight = 18.sp)
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        PreferencesHelper.setLastSeenWhatsNewVersion(context, UpdateChecker.CURRENT_VERSION)
-                        whatsNew = null
-                    }) { Text("Got it") }
+                    whatsNewBullets = null
                 }
             )
+        }
+
+        when (val st = updateDialogState) {
+            is UpdateDialogState.Available -> UpdateAvailableDialog(
+                currentVersion = UpdateChecker.CURRENT_VERSION,
+                update = st.update,
+                appName = "CleanBar",
+                colors = updateColors,
+                onDismiss = { updateDialogState = UpdateDialogState.Hidden },
+                onDownload = {
+                    performButtonFeedback(context, haptic)
+                    startUpdateDownload(st.update)
+                }
+            )
+            is UpdateDialogState.Downloading,
+            is UpdateDialogState.Ready,
+            is UpdateDialogState.Failed -> UpdateDownloadDialog(
+                currentVersion = UpdateChecker.CURRENT_VERSION,
+                state = st,
+                appName = "CleanBar",
+                colors = updateColors,
+                onCancel = {
+                    updateDownloadJob?.cancel()
+                    updateDialogState = UpdateDialogState.Hidden
+                },
+                onInstall = { apk ->
+                    performButtonFeedback(context, haptic)
+                    UpdateChecker.installDownloadedApk(context, apk).onFailure { err ->
+                        val card = (st as? UpdateDialogState.Ready)?.update ?: return@onFailure
+                        updateDialogState = UpdateDialogState.Failed(
+                            update = card,
+                            message = err.message ?: "Installer unavailable"
+                        )
+                    }
+                },
+                onRetry = {
+                    val card = (st as? UpdateDialogState.Failed)?.update ?: return@UpdateDownloadDialog
+                    startUpdateDownload(card)
+                },
+                onOpenBrowser = { url ->
+                    updateDialogState = UpdateDialogState.Hidden
+                    openExternalUrl(context, url)
+                },
+                onDismiss = { updateDialogState = UpdateDialogState.Hidden }
+            )
+            UpdateDialogState.Hidden -> Unit
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
@@ -321,49 +409,6 @@ fun MainScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(13.dp)
                 ) {
-                    val pendingUpdate = updateInfo
-                    if (pendingUpdate != null) {
-                        UpdateAvailableCard(
-                            version = pendingUpdate.latestVersion,
-                            isDownloading = isDownloadingUpdate,
-                            progress = updateProgress,
-                            downloaded = downloadedApk != null,
-                            error = updateError,
-                            onPrimary = {
-                                performButtonFeedback(context, haptic)
-                                val ready = downloadedApk
-                                if (ready != null) {
-                                    UpdateChecker.installDownloadedApk(context, ready).onFailure { err ->
-                                        updateError = err.message ?: "Installer unavailable"
-                                    }
-                                    return@UpdateAvailableCard
-                                }
-                                if (isDownloadingUpdate) return@UpdateAvailableCard
-                                isDownloadingUpdate = true
-                                updateError = null
-                                updateProgress = 0f
-                                coroutineScope.launch {
-                                    val result = UpdateChecker.downloadUpdate(context, pendingUpdate.downloadUrl) { p ->
-                                        updateProgress = p
-                                    }
-                                    isDownloadingUpdate = false
-                                    result.onSuccess { file ->
-                                        downloadedApk = file
-                                    }.onFailure { err ->
-                                        updateError = err.message ?: "Unknown error"
-                                    }
-                                }
-                            },
-                            onDismiss = {
-                                performButtonFeedback(context, haptic)
-                                updateInfo = null
-                                updateError = null
-                                downloadedApk = null
-                                isDownloadingUpdate = false
-                            }
-                        )
-                    }
-
                     HomeCategoryCard(
                         icon = if (isHidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                         title = "Status Bar",
@@ -420,123 +465,6 @@ fun MainScreen(
                         }
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun UpdateAvailableCard(
-    version: String,
-    isDownloading: Boolean,
-    progress: Float,
-    downloaded: Boolean,
-    error: String?,
-    onPrimary: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val c = AppThemePalette
-    val cardBg = themeCardBg()
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(cardBg)
-            .border(1.dp, c.accent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-            .padding(14.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Update available",
-                        color = c.text,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "$version is available",
-                        color = c.text,
-                        fontSize = 12.sp
-                    )
-                    Text(
-                        text = "Current: v${UpdateChecker.CURRENT_VERSION}",
-                        color = c.muted,
-                        fontSize = 12.sp
-                    )
-                }
-                if (!isDownloading) {
-                    Text(
-                        text = "Later",
-                        color = c.muted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onDismiss
-                            )
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                    )
-                }
-            }
-
-            if (isDownloading || downloaded || error != null) {
-                if (error != null) {
-                    Text(text = error, color = c.coral, fontSize = 12.sp)
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(c.surface2)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(if (downloaded) 1f else progress.coerceIn(0f, 1f))
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(c.accent)
-                        )
-                    }
-                    Text(
-                        text = if (downloaded) "Download complete" else "${(progress * 100).toInt()}%",
-                        color = c.muted,
-                        fontSize = 11.sp
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(c.accent)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onPrimary
-                    )
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Text(
-                    text = when {
-                        downloaded -> "Install update"
-                        isDownloading -> "Downloading..."
-                        error != null -> "Retry"
-                        else -> "Download update"
-                    },
-                    color = c.onAccent,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
             }
         }
     }
