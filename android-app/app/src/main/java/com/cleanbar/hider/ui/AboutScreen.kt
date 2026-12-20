@@ -154,6 +154,16 @@ fun AboutScreen(
     var logsReportText by remember { mutableStateOf("") }
     var isLoadingLogs by remember { mutableStateOf(false) }
 
+    var bottomToastMessage by remember { mutableStateOf<String?>(null) }
+
+    fun triggerBottomToast(message: String) {
+        bottomToastMessage = message
+        coroutineScope.launch {
+            delay(2500)
+            if (bottomToastMessage == message) bottomToastMessage = null
+        }
+    }
+
     // Settings export / import (feature: backup). Export writes JSON via SAF,
     // import reads it back and re-syncs the live status bar state.
     val exportSettingsLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -204,16 +214,6 @@ fun AboutScreen(
             isLoadingLogs = true
             logsReportText = AppLogger.getFormattedDiagnosticReport(context)
             isLoadingLogs = false
-        }
-    }
-
-    var bottomToastMessage by remember { mutableStateOf<String?>(null) }
-
-    fun triggerBottomToast(message: String) {
-        bottomToastMessage = message
-        coroutineScope.launch {
-            delay(2500)
-            if (bottomToastMessage == message) bottomToastMessage = null
         }
     }
 

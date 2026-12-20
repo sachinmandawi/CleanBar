@@ -122,6 +122,8 @@ class MainActivity : ComponentActivity() {
         checkShizukuStatus()
 
         com.cleanbar.hider.util.AppLogger.installCrashCapture(this)
+
+        setContent {
             val themePrefs = remember { ThemePreferences(applicationContext) }
             val selection by themePrefs.selection.collectAsState()
 
