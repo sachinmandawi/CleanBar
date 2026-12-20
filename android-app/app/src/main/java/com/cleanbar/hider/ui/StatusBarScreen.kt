@@ -287,10 +287,11 @@ fun StatusBarScreen(
             )
 
             if (schedEnabled) {
+                CleanBarGroupDivider(startPadding = 14.dp)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(

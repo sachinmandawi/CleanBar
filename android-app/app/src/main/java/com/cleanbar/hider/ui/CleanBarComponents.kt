@@ -289,11 +289,14 @@ fun CleanBarGroupCard(
 }
 
 @Composable
-fun CleanBarGroupDivider() {
+fun CleanBarGroupDivider(
+    startPadding: androidx.compose.ui.unit.Dp = 62.dp,
+    endPadding: androidx.compose.ui.unit.Dp = 14.dp
+) {
     HorizontalDivider(
         color = AppThemePalette.lineSoft,
         thickness = 0.8.dp,
-        modifier = Modifier.padding(start = 60.dp, end = 14.dp)
+        modifier = Modifier.padding(start = startPadding, end = endPadding)
     )
 }
 

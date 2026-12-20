@@ -637,7 +637,7 @@ fun AboutScreen(
                 icon = Icons.Default.Bolt,
                 iconBg = iconTintBg(batteryColor, c.isDark),
                 iconTint = batteryColor,
-                title = "Ignore Battery Optimization",
+                title = "Battery Optimization",
                 badgeText = if (isBatteryOptimized) "Allowed" else "Allow",
                 badgeTint = batteryColor,
                 onClick = {
@@ -665,9 +665,13 @@ fun AboutScreen(
                     }
                 }
             )
+        }
 
-            CleanBarGroupDivider()
+        Spacer(modifier = Modifier.height(14.dp))
 
+        // MAINTENANCE
+        CleanBarSectionTitle(title = "Maintenance")
+        CleanBarGroupCard {
             CleanBarActionRow(
                 icon = Icons.Default.BugReport,
                 iconBg = iconTintBg(c.accent, c.isDark),
@@ -762,6 +766,20 @@ fun AboutScreen(
             CleanBarGroupDivider()
 
             CleanBarActionRow(
+                icon = Icons.Default.Share,
+                iconBg = iconTintBg(c.violet, c.isDark),
+                iconTint = c.violet,
+                title = "Share App",
+                showChevron = true,
+                onClick = {
+                    doVibrate(context)
+                    shareCleanBarUrl(context, GITHUB_REPO_URL)
+                }
+            )
+
+            CleanBarGroupDivider()
+
+            CleanBarActionRow(
                 icon = Icons.Default.Code,
                 iconBg = iconTintBg(c.mint, c.isDark),
                 iconTint = c.mint,
@@ -798,20 +816,6 @@ fun AboutScreen(
                 onClick = {
                     doVibrate(context)
                     openExternalUrl(context, GITHUB_ISSUES_URL)
-                }
-            )
-
-            CleanBarGroupDivider()
-
-            CleanBarActionRow(
-                icon = Icons.Default.Share,
-                iconBg = iconTintBg(c.violet, c.isDark),
-                iconTint = c.violet,
-                title = "Share App",
-                showChevron = true,
-                onClick = {
-                    doVibrate(context)
-                    shareCleanBarUrl(context, GITHUB_REPO_URL)
                 }
             )
         }

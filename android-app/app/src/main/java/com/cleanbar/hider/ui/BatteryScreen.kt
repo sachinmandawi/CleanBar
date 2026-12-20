@@ -181,7 +181,7 @@ fun BatteryScreen(
                 }
             )
 
-            CleanBarGroupDivider()
+            CleanBarGroupDivider(startPadding = 14.dp)
 
             Column(
                 modifier = Modifier
@@ -226,7 +226,7 @@ fun BatteryScreen(
                 )
             }
 
-            CleanBarGroupDivider()
+            CleanBarGroupDivider(startPadding = 14.dp)
 
             CleanBarSwitchRow(
                 icon = Icons.Default.Bolt,
@@ -264,20 +264,21 @@ fun BatteryScreen(
                 )
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(c.bg)
+                        .border(1.dp, c.line, RoundedCornerShape(13.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     resetOptions.forEach { mins ->
                         val selected = (resetMinutes == mins)
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) c.accent else c.bg)
-                                .border(
-                                    1.dp,
-                                    if (selected) c.accent else c.line,
-                                    RoundedCornerShape(10.dp)
-                                )
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (selected) c.accent else androidx.compose.ui.graphics.Color.Transparent)
                                 .clickable {
                                     doVibrate(context)
                                     resetMinutes = mins
@@ -287,13 +288,13 @@ fun BatteryScreen(
                                     }
                                     showToast("Auto-reset: ${mins}m")
                                 }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "${mins}m",
-                                color = if (selected) c.onAccent else c.text,
-                                fontSize = 12.sp,
+                                color = if (selected) c.onAccent else c.muted,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -301,7 +302,7 @@ fun BatteryScreen(
                 }
             }
 
-            CleanBarGroupDivider()
+            CleanBarGroupDivider(startPadding = 14.dp)
 
             Box(
                 modifier = Modifier

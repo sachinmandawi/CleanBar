@@ -113,19 +113,12 @@ fun ThemesScreen(
 
                 Spacer(modifier = Modifier.width(14.dp))
 
-                Column {
-                    Text(
-                        text = "Themes",
-                        color = c.text,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "${themeMode.label} • ${meta.displayName}",
-                        color = c.muted,
-                        fontSize = 11.sp
-                    )
-                }
+                Text(
+                    text = "Themes",
+                    color = c.text,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
 
             ThemesGalleryContent(

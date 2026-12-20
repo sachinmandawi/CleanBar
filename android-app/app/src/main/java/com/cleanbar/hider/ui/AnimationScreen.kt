@@ -139,7 +139,7 @@ fun AnimationScreen(
                 }
             )
 
-            CleanBarGroupDivider()
+            CleanBarGroupDivider(startPadding = 14.dp)
 
             ScaleSelectorRow(
                 title = "Transition",
@@ -151,7 +151,7 @@ fun AnimationScreen(
                 }
             )
 
-            CleanBarGroupDivider()
+            CleanBarGroupDivider(startPadding = 14.dp)
 
             ScaleSelectorRow(
                 title = "Animator",
@@ -184,26 +184,14 @@ private fun ScaleSelectorRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = title,
-                color = c.text,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            if (currentScale != null) {
-                CleanBarBadge(
-                    text = SystemTweaksController.formatScaleLabel(currentScale),
-                    tint = c.accent
-                )
-            }
-        }
+        Text(
+            text = title,
+            color = c.text,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.SemiBold
+        )
 
         Spacer(modifier = Modifier.height(10.dp))
 
