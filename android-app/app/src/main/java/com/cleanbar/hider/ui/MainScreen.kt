@@ -150,14 +150,9 @@ fun MainScreen(
     LaunchedEffect(Unit) {
         val current = UpdateChecker.CURRENT_VERSION
         val seen = PreferencesHelper.getLastSeenWhatsNewVersion(context)
-        if (seen == null) {
-            // Fresh install: don't show popup.
-            PreferencesHelper.setLastSeenWhatsNewVersion(context, current)
-            return@LaunchedEffect
-        }
         if (seen == current) return@LaunchedEffect
 
-        val notes = UpdateChecker.getReleaseNotes(current).getOrNull()?.trim().orEmpty()
+        val notes = UpdateChecker.formatReleaseNotes(UpdateChecker.getReleaseNotes(current).getOrNull()?.trim().orEmpty())
         // Mark seen even if fetch fails/empty so we don't retry every launch.
         PreferencesHelper.setLastSeenWhatsNewVersion(context, current)
         if (notes.isNotBlank()) {
@@ -247,7 +242,7 @@ fun MainScreen(
                     PreferencesHelper.setLastSeenWhatsNewVersion(context, UpdateChecker.CURRENT_VERSION)
                     whatsNew = null
                 },
-                title = { Text("What's new in v${UpdateChecker.CURRENT_VERSION}") },
+                title = { Text("🎉 What's new in v${UpdateChecker.CURRENT_VERSION}") },
                 text = {
                     androidx.compose.foundation.rememberScrollState().let { scroll ->
                         Column(modifier = Modifier.verticalScroll(scroll)) {

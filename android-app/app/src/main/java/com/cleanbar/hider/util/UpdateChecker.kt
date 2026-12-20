@@ -80,6 +80,36 @@ object UpdateChecker {
         }
     }
 
+    fun formatReleaseNotes(raw: String): String {
+        if (raw.isBlank()) return ""
+        fun clean(s: String): String = s
+            .replace(Regex("\\*\\*(.+?)\\*\\*"), "$1")
+            .replace(Regex("__(.+?)__"), "$1")
+            .replace(Regex("`(.+?)`"), "$1")
+            .replace(Regex("\\[(.+?)\\]\\((.+?)\\)"), "$1")
+            .trim()
+        val lines = raw.replace("\r\n", "\n").trim().lines()
+        val out = mutableListOf<String>()
+        var firstHeadingDone = false
+        for (line in lines) {
+            val t = line.trim()
+            when {
+                t.isEmpty() -> { if (out.isNotEmpty() && out.last().isNotEmpty()) out.add("") }
+                t.startsWith("### ") -> out.add("🔹 " + clean(t.removePrefix("### ")))
+                t.startsWith("## ") -> {
+                    val title = clean(t.removePrefix("## "))
+                    out.add((if (!firstHeadingDone) "✨ " else "🛠 ") + title)
+                    firstHeadingDone = true
+                }
+                t.startsWith("# ") -> out.add("🎉 " + clean(t.removePrefix("# ")))
+                t.startsWith("- ") || t.startsWith("* ") -> out.add("• " + clean(t.drop(2).trimStart()))
+                Regex("^\\d+\\.\\s+").containsMatchIn(t) -> out.add("• " + clean(t.replaceFirst(Regex("^\\d+\\.\\s+"), "")))
+                else -> out.add(clean(t))
+            }
+        }
+        return out.joinToString("\n").trim()
+    }
+
     suspend fun getReleaseNotes(version: String = CURRENT_VERSION): Result<String> = withContext(Dispatchers.IO) {
         try {
             val tag = version.removePrefix("v").removePrefix("V")
