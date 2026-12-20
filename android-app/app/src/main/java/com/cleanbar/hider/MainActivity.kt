@@ -29,6 +29,7 @@ import androidx.core.view.WindowCompat
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.ui.AboutScreen
 import com.cleanbar.hider.ui.AnimationScreen
+import com.cleanbar.hider.ui.AppRulesScreen
 import com.cleanbar.hider.ui.BatteryScreen
 import com.cleanbar.hider.ui.DonatePage
 import com.cleanbar.hider.ui.MainScreen
@@ -45,6 +46,7 @@ enum class AppScreen {
     STATUS_BAR,
     BATTERY,
     ANIMATION,
+    APP_RULES,
     ABOUT,
     THEMES,
     DONATE
@@ -119,7 +121,7 @@ class MainActivity : ComponentActivity() {
 
         checkShizukuStatus()
 
-        setContent {
+        com.cleanbar.hider.util.AppLogger.installCrashCapture(this)
             val themePrefs = remember { ThemePreferences(applicationContext) }
             val selection by themePrefs.selection.collectAsState()
 
@@ -183,6 +185,7 @@ class MainActivity : ComponentActivity() {
                                     onNavigateToStatusBar = { currentScreen = AppScreen.STATUS_BAR },
                                     onNavigateToBattery = { currentScreen = AppScreen.BATTERY },
                                     onNavigateToAnimation = { currentScreen = AppScreen.ANIMATION },
+                                    onNavigateToAppRules = { currentScreen = AppScreen.APP_RULES },
                                     onNavigateToAbout = { currentScreen = AppScreen.ABOUT }
                                 )
                             }
@@ -217,6 +220,11 @@ class MainActivity : ComponentActivity() {
                                         ShizukuManager.requestPermission(requestPermissionResultListener)
                                     },
                                     onRefreshStatus = { checkShizukuStatus() },
+                                    onBack = { currentScreen = AppScreen.MAIN }
+                                )
+                            }
+                            AppScreen.APP_RULES -> {
+                                AppRulesScreen(
                                     onBack = { currentScreen = AppScreen.MAIN }
                                 )
                             }

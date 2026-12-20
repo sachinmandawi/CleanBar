@@ -1,9 +1,13 @@
 package com.cleanbar.hider.util
 
+import android.content.Context
 import com.cleanbar.hider.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -73,6 +77,86 @@ object UpdateChecker {
             }
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    /**
+     * Downloads the release APK into cache/updates and reports progress
+     * fractions (0f..1f) whenever the server sends a content length.
+     * Cancelling the calling coroutine aborts the download.
+     */
+    suspend fun downloadUpdate(
+        context: Context,
+        downloadUrl: String,
+        onProgress: (Float) -> Unit
+    ): Result<File> = withContext(Dispatchers.IO) {
+        var connection: HttpURLConnection? = null
+        try {
+            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val outFile = File(dir, "cleanbar-update.apk")
+            connection = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/vnd.android.package-archive")
+                setRequestProperty("User-Agent", "CleanBar-Android-App")
+                connectTimeout = 15000
+                readTimeout = 30000
+                instanceFollowRedirects = true
+            }
+
+            val responseCode = connection.responseCode
+            if (responseCode !in 200..299) {
+                return@withContext Result.failure(Exception("Server returned HTTP $responseCode"))
+            }
+
+            val total = connection.contentLength.toLong()
+            var downloaded = 0L
+            connection.inputStream.use { input ->
+                outFile.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        if (!isActive) throw CancellationException("Download cancelled")
+                        out.write(buffer, 0, read)
+                        downloaded += read
+                        if (total > 0L) {
+                            onProgress(downloaded.toFloat() / total.toFloat())
+                        }
+                    }
+                }
+            }
+            onProgress(1f)
+            Result.success(outFile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    /**
+     * Launches the system package installer for a downloaded update APK.
+     * Requires REQUEST_INSTALL_PACKAGES (declared in the manifest); if the user
+     * has not granted "Install unknown apps", Android shows its own settings prompt.
+     */
+    fun installDownloadedApk(context: Context, apkFile: File): Result<Unit> {
+        return try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            Result.success(Unit)
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 

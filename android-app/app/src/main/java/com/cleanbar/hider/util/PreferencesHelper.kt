@@ -3,8 +3,13 @@ package com.cleanbar.hider.util
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import com.cleanbar.hider.BuildConfig
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Calendar
 import java.util.Locale
+
+enum class AppRuleMode { HIDE, SHOW }
 
 object PreferencesHelper {
 
@@ -32,6 +37,9 @@ object PreferencesHelper {
     private const val KEY_BATTERY_SPOOF_CHARGING = "key_battery_spoof_charging"
     private const val KEY_BATTERY_RESET_MINUTES = "key_battery_reset_minutes"
     private const val KEY_BATTERY_RESET_AT = "key_battery_reset_at"
+
+    // Per-app rules: entries are "package|HIDE" / "package|SHOW"
+    private const val KEY_APP_RULES = "key_app_rules"
 
     // Cached animation scales (prevents 1x -> actual flash when opening Animation page)
     private const val KEY_ANIM_WINDOW = "key_anim_window"
@@ -286,5 +294,122 @@ object PreferencesHelper {
         "transition_animation_scale" -> KEY_ANIM_TRANSITION
         "animator_duration_scale" -> KEY_ANIM_ANIMATOR
         else -> null
+    }
+
+    /* ── Per-app rules ── */
+
+    internal fun parseAppRules(entries: Set<String>): Map<String, AppRuleMode> {
+        val result = mutableMapOf<String, AppRuleMode>()
+        for (entry in entries) {
+            val parts = entry.split("|")
+            if (parts.size != 2) continue
+            val pkg = parts[0].trim()
+            val mode = runCatching { AppRuleMode.valueOf(parts[1].trim()) }.getOrNull() ?: continue
+            if (pkg.isNotEmpty()) result[pkg] = mode
+        }
+        return result
+    }
+
+    internal fun serializeAppRules(rules: Map<String, AppRuleMode>): Set<String> {
+        return rules.entries.map { "${it.key}|${it.value.name}" }.toSet()
+    }
+
+    fun getAppRules(context: Context): Map<String, AppRuleMode> {
+        val stored = getPrefs(context).getStringSet(KEY_APP_RULES, emptySet()) ?: emptySet()
+        return parseAppRules(stored)
+    }
+
+    fun setAppRule(context: Context, pkg: String, mode: AppRuleMode?) {
+        val rules = getAppRules(context).toMutableMap()
+        if (mode == null) rules.remove(pkg) else rules[pkg] = mode
+        getPrefs(context).edit().putStringSet(KEY_APP_RULES, serializeAppRules(rules)).apply()
+    }
+
+    fun hasAnyAppRules(context: Context): Boolean = getAppRules(context).isNotEmpty()
+
+    /* ── Settings export / import (JSON) ──
+       Runtime state (target hidden, battery reset deadline) is deliberately
+       excluded: it is device/session specific and self-heals on sync. */
+
+    fun exportSettingsJson(context: Context): String {
+        val root = JSONObject()
+        root.put("format", "cleanbar-settings")
+        root.put("version", 1)
+        root.put("appVersion", BuildConfig.VERSION_NAME)
+        root.put("persistentMode", isPersistentModeEnabled(context))
+        root.put("revealInShade", isRevealInShadeEnabled(context))
+        root.put("hideClockGroup", isHideClockGroup(context))
+        root.put("hideSystemIcons", isHideSystemIcons(context))
+        root.put("hideNotificationIcons", isHideNotificationIcons(context))
+        root.put("scheduleEnabled", isScheduleEnabled(context))
+        root.put("scheduleHideHour", getScheduleHideHour(context))
+        root.put("scheduleHideMinute", getScheduleHideMinute(context))
+        root.put("scheduleShowHour", getScheduleShowHour(context))
+        root.put("scheduleShowMinute", getScheduleShowMinute(context))
+        val days = JSONArray()
+        getScheduleDays(context).sorted().forEach { days.put(it) }
+        root.put("scheduleDays", days)
+        root.put("batterySpoofEnabled", isBatterySpoofEnabled(context))
+        root.put("batterySpoofLevel", getBatterySpoofLevel(context))
+        root.put("batterySpoofCharging", isBatterySpoofCharging(context))
+        root.put("batteryResetMinutes", getBatteryResetMinutes(context))
+        getCachedAnimationScales(context)?.let { (w, t, a) ->
+            root.put("animWindow", w.toDouble())
+            root.put("animTransition", t.toDouble())
+            root.put("animAnimator", a.toDouble())
+        }
+        val rules = JSONArray()
+        serializeAppRules(getAppRules(context)).sorted().forEach { rules.put(it) }
+        root.put("appRules", rules)
+        return root.toString(2)
+    }
+
+    fun importSettingsJson(context: Context, json: String): Result<Unit> {
+        return try {
+            val root = JSONObject(json)
+            if (root.optString("format") != "cleanbar-settings") {
+                return Result.failure(IllegalArgumentException("Not a CleanBar settings file"))
+            }
+            val e = getPrefs(context).edit()
+            if (root.has("persistentMode")) e.putBoolean(KEY_PERSISTENT_MODE, root.optBoolean("persistentMode"))
+            if (root.has("revealInShade")) e.putBoolean(KEY_REVEAL_IN_SHADE, root.optBoolean("revealInShade"))
+            if (root.has("hideClockGroup")) e.putBoolean(KEY_HIDE_CLOCK_GROUP, root.optBoolean("hideClockGroup"))
+            if (root.has("hideSystemIcons")) e.putBoolean(KEY_HIDE_SYSTEM_ICONS, root.optBoolean("hideSystemIcons"))
+            if (root.has("hideNotificationIcons")) e.putBoolean(KEY_HIDE_NOTIFICATION_ICONS, root.optBoolean("hideNotificationIcons"))
+            if (root.has("scheduleEnabled")) e.putBoolean(KEY_SCHEDULE_ENABLED, root.optBoolean("scheduleEnabled"))
+            if (root.has("scheduleHideHour")) e.putInt(KEY_SCHEDULE_HIDE_HOUR, root.optInt("scheduleHideHour"))
+            if (root.has("scheduleHideMinute")) e.putInt(KEY_SCHEDULE_HIDE_MINUTE, root.optInt("scheduleHideMinute"))
+            if (root.has("scheduleShowHour")) e.putInt(KEY_SCHEDULE_SHOW_HOUR, root.optInt("scheduleShowHour"))
+            if (root.has("scheduleShowMinute")) e.putInt(KEY_SCHEDULE_SHOW_MINUTE, root.optInt("scheduleShowMinute"))
+            root.optJSONArray("scheduleDays")?.let { arr ->
+                val days = mutableSetOf<String>()
+                for (i in 0 until arr.length()) {
+                    val d = arr.optInt(i, -1)
+                    if (d in 1..7) days.add(d.toString())
+                }
+                if (days.isNotEmpty()) e.putStringSet(KEY_SCHEDULE_DAYS, days)
+            }
+            if (root.has("batterySpoofEnabled")) e.putBoolean(KEY_BATTERY_SPOOF_ENABLED, root.optBoolean("batterySpoofEnabled"))
+            if (root.has("batterySpoofLevel")) e.putInt(KEY_BATTERY_SPOOF_LEVEL, root.optInt("batterySpoofLevel"))
+            if (root.has("batterySpoofCharging")) e.putBoolean(KEY_BATTERY_SPOOF_CHARGING, root.optBoolean("batterySpoofCharging"))
+            if (root.has("batteryResetMinutes")) {
+                val mins = root.optInt("batteryResetMinutes", 15)
+                e.putInt(KEY_BATTERY_RESET_MINUTES, if (mins in ALLOWED_RESET_MINUTES) mins else 15)
+            }
+            if (root.has("animWindow") && root.has("animTransition") && root.has("animAnimator")) {
+                e.putFloat(KEY_ANIM_WINDOW, root.optDouble("animWindow", 1.0).toFloat())
+                e.putFloat(KEY_ANIM_TRANSITION, root.optDouble("animTransition", 1.0).toFloat())
+                e.putFloat(KEY_ANIM_ANIMATOR, root.optDouble("animAnimator", 1.0).toFloat())
+            }
+            root.optJSONArray("appRules")?.let { arr ->
+                val entries = mutableSetOf<String>()
+                for (i in 0 until arr.length()) entries.add(arr.optString(i))
+                e.putStringSet(KEY_APP_RULES, serializeAppRules(parseAppRules(entries)))
+            }
+            e.apply()
+            Result.success(Unit)
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
     }
 }

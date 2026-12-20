@@ -8,6 +8,7 @@ import com.cleanbar.hider.BuildConfig
 import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.shizuku.SystemTweaksController
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.ArrayDeque
 import java.util.Date
@@ -16,6 +17,8 @@ import java.util.Locale
 object AppLogger {
 
     private const val MAX_LOGS = 150
+    private const val CRASH_FILE = "last_crash.txt"
+    @Volatile private var crashCaptureInstalled = false
     private val logQueue = ArrayDeque<LogEntry>()
     private val lock = Any()
     // NOTE: no shared SimpleDateFormat field — it is not thread-safe and
@@ -63,6 +66,51 @@ object AppLogger {
     fun clearLogs() {
         synchronized(lock) {
             logQueue.clear()
+        }
+    }
+
+    /**
+     * Persists the last uncaught exception (with recent log snapshot) to disk so it
+     * survives process death and appears in the next diagnostic report. Install once
+     * per process, as early as possible (MainActivity.onCreate).
+     */
+    fun installCrashCapture(context: Context) {
+        if (crashCaptureInstalled) return
+        crashCaptureInstalled = true
+        val appContext = context.applicationContext
+
+        try {
+            val crashFile = File(appContext.filesDir, CRASH_FILE)
+            if (crashFile.exists() && crashFile.readText().isNotBlank()) {
+                log("ERROR", "CrashCapture", "Previous crash restored from disk (see Last Crash section in diagnostic report)")
+            }
+        } catch (_: Throwable) {
+        }
+
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                val report = buildString {
+                    append("Time: ").append(Date(System.currentTimeMillis())).append("\n")
+                    append("Thread: ").append(thread.name).append("\n")
+                    append(android.util.Log.getStackTraceString(throwable))
+                    append("\n--- Recent logs ---\n")
+                    getLogs().takeLast(50).forEach { entry ->
+                        append("[${entry.level}] [${entry.tag}] ${entry.message}\n")
+                    }
+                }
+                File(appContext.filesDir, CRASH_FILE).writeText(report)
+            } catch (_: Throwable) {
+            } finally {
+                previous?.uncaughtException(thread, throwable)
+            }
+        }
+    }
+
+    fun wipePersistedCrash(context: Context) {
+        try {
+            File(context.applicationContext.filesDir, CRASH_FILE).delete()
+        } catch (_: Throwable) {
         }
     }
 
@@ -141,6 +189,21 @@ object AppLogger {
             }
         }
         sb.append("```\n")
+
+        try {
+            val crashFile = File(context.applicationContext.filesDir, CRASH_FILE)
+            if (crashFile.exists()) {
+                val crashText = crashFile.readText()
+                if (crashText.isNotBlank()) {
+                    sb.append("\n#### Last Crash (from previous run)\n")
+                    sb.append("```text\n")
+                    sb.append(crashText)
+                    if (!crashText.endsWith("\n")) sb.append("\n")
+                    sb.append("```\n")
+                }
+            }
+        } catch (_: Throwable) {
+        }
 
         return sb.toString()
     }

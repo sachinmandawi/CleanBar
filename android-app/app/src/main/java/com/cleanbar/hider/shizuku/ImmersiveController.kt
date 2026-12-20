@@ -21,6 +21,7 @@ object ImmersiveController {
 
     private val DISABLED1_REGEX = Regex("""mDisabled1\s*=\s*0[xX]([0-9a-fA-F]+)""")
     private val CURRENT_FOCUS_REGEX = Regex("""mCurrentFocus\s*=\s*([^\r\n]+)""")
+    private val FOREGROUND_PKG_REGEX = Regex("""u\d+\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/""")
 
     internal fun buildDisableFlagMask(
         hideClock: Boolean,
@@ -343,6 +344,24 @@ object ImmersiveController {
             parseIsBlacklistHidden(state.second)
         }
         return !(policyOk && disabledOk && blacklistOk)
+    }
+
+    internal fun parseForegroundPackage(probeOutput: String): String? {
+        val match = FOREGROUND_PKG_REGEX.find(probeOutput) ?: return null
+        return match.groupValues[1].takeIf { it.contains('.') }
+    }
+
+    /**
+     * Returns the foreground (focused) app package from WindowManager dumpsys.
+     * Used by the per-app rules watcher; parses the same mCurrentFocus line
+     * as the shade probe but extracts the package instead of a boolean.
+     */
+    suspend fun currentForegroundPackage(): String? {
+        if (!ShizukuManager.hasPermission()) return null
+        val cmd = "(dumpsys window displays 2>/dev/null | grep -m1 'mCurrentFocus') || " +
+            "(dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus') || true"
+        val output = ShizukuManager.executeCommand(cmd, timeoutSeconds = 3L).getOrNull() ?: return null
+        return parseForegroundPackage(output)
     }
 
     /**

@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.MoreVert
@@ -72,6 +73,7 @@ fun MainScreen(
     onNavigateToStatusBar: () -> Unit,
     onNavigateToBattery: () -> Unit,
     onNavigateToAnimation: () -> Unit,
+    onNavigateToAppRules: () -> Unit,
     onNavigateToAbout: () -> Unit
 ) {
     val context = LocalContext.current
@@ -115,6 +117,8 @@ fun MainScreen(
         mutableStateOf(SystemTweaksController.readCachedAnimationScales(context)?.badgeLabelOrNull())
     }
 
+    var rulesCount by remember { mutableIntStateOf(PreferencesHelper.getAppRules(context).size) }
+
     suspend fun syncLiveState() {
         val schedOn = PreferencesHelper.isScheduleEnabled(context)
         val newSchedText = if (schedOn) {
@@ -150,6 +154,9 @@ fun MainScreen(
             val nextBadge = anim.badgeLabelOrNull()
             if (animBadge != nextBadge) animBadge = nextBadge
         }
+
+        val rulesNow = PreferencesHelper.getAppRules(context).size
+        if (rulesCount != rulesNow) rulesCount = rulesNow
 
         if (ShizukuManager.hasPermission() &&
             PreferencesHelper.isPersistentModeEnabled(context) &&
@@ -290,6 +297,18 @@ fun MainScreen(
                         onClick = {
                             performButtonFeedback(context, haptic)
                             onNavigateToAnimation()
+                        }
+                    )
+
+                    HomeCategoryCard(
+                        icon = Icons.Default.Apps,
+                        title = "App Rules",
+                        subtitle = if (rulesCount > 0) "$rulesCount rule${if (rulesCount == 1) "" else "s"} active" else null,
+                        activeBadgeText = if (rulesCount > 0) rulesCount.toString() else null,
+                        activeAccent = c.accent,
+                        onClick = {
+                            performButtonFeedback(context, haptic)
+                            onNavigateToAppRules()
                         }
                     )
                 }

@@ -11,6 +11,8 @@ import android.service.quicksettings.TileService
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +49,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -111,6 +114,10 @@ fun AboutScreen(
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<UpdateChecker.UpdateResult?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableStateOf(0f) }
+    var downloadedApk by remember { mutableStateOf<java.io.File?>(null) }
+    var updateError by remember { mutableStateOf<String?>(null) }
 
     fun currentCanExactAlarm(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
@@ -146,6 +153,51 @@ fun AboutScreen(
     var showLogsDialog by remember { mutableStateOf(false) }
     var logsReportText by remember { mutableStateOf("") }
     var isLoadingLogs by remember { mutableStateOf(false) }
+
+    // Settings export / import (feature: backup). Export writes JSON via SAF,
+    // import reads it back and re-syncs the live status bar state.
+    val exportSettingsLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(PreferencesHelper.exportSettingsJson(context).toByteArray())
+                } ?: error("Could not open file")
+            }.onSuccess {
+                triggerBottomToast("Settings exported")
+            }.onFailure { err ->
+                triggerBottomToast("Export failed: ${err.message ?: "Unknown error"}")
+            }
+        }
+    }
+
+    val importSettingsLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    input.bufferedReader().readText()
+                } ?: error("Could not open file")
+            }.mapCatching { json ->
+                PreferencesHelper.importSettingsJson(context, json).getOrThrow()
+            }.onSuccess {
+                coroutineScope.launch {
+                    runCatching {
+                        if (PreferencesHelper.isTargetHidden(context)) {
+                            ImmersiveController.applyQuietHide(context, refreshPolicy = true)
+                        } else {
+                            ImmersiveController.resetToDefault(context)
+                        }
+                    }
+                }
+                triggerBottomToast("Settings imported")
+            }.onFailure { err ->
+                triggerBottomToast("Import failed: ${err.message ?: "Invalid file"}")
+            }
+        }
+    }
 
     LaunchedEffect(showLogsDialog) {
         if (showLogsDialog) {
@@ -210,6 +262,43 @@ fun AboutScreen(
                         textAlign = TextAlign.Center
                     )
 
+                    if (isDownloadingUpdate || downloadedApk != null || updateError != null) {
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        when {
+                            updateError != null -> Text(
+                                text = "Download failed: $updateError",
+                                color = c.coral,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            downloadedApk != null -> Text(
+                                text = "Download complete. Tap Install to finish.",
+                                color = c.mint,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center
+                            )
+                            else -> {
+                                LinearProgressIndicator(
+                                    progress = { updateProgress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp)),
+                                    color = c.accent,
+                                    trackColor = c.surface2
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "${(updateProgress * 100).toInt()}%",
+                                    color = c.muted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(18.dp))
 
                     Row(
@@ -231,10 +320,32 @@ fun AboutScreen(
 
                         Button(
                             onClick = {
-                                showUpdateDialog = false
                                 doVibrate(context)
-                                openExternalUrl(context, updateResult?.downloadUrl ?: GITHUB_REPO_URL)
+                                val ready = downloadedApk
+                                if (ready != null) {
+                                    UpdateChecker.installDownloadedApk(context, ready).onFailure { err ->
+                                        updateError = err.message ?: "Installer unavailable"
+                                    }
+                                    return@Button
+                                }
+                                if (isDownloadingUpdate) return@Button
+                                val url = updateResult?.downloadUrl ?: return@Button
+                                isDownloadingUpdate = true
+                                updateError = null
+                                updateProgress = 0f
+                                coroutineScope.launch {
+                                    val result = UpdateChecker.downloadUpdate(context, url) { progress ->
+                                        updateProgress = progress
+                                    }
+                                    isDownloadingUpdate = false
+                                    result.onSuccess { file ->
+                                        downloadedApk = file
+                                    }.onFailure { err ->
+                                        updateError = err.message ?: "Unknown error"
+                                    }
+                                }
                             },
+                            enabled = !isDownloadingUpdate || downloadedApk != null,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = c.accent,
                                 contentColor = c.onAccent
@@ -242,8 +353,33 @@ fun AboutScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1.2f)
                         ) {
-                            Text("Download", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = when {
+                                    downloadedApk != null -> "Install"
+                                    isDownloadingUpdate -> "Downloading…"
+                                    updateError != null -> "Retry"
+                                    else -> "Download"
+                                },
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
+                    }
+
+                    if (updateError != null || downloadedApk == null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Browser fallback",
+                            color = c.muted,
+                            fontSize = 11.sp,
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                showUpdateDialog = false
+                                openExternalUrl(context, updateResult?.downloadUrl ?: GITHUB_REPO_URL)
+                            }
+                        )
                     }
                 }
             }
@@ -751,6 +887,47 @@ fun AboutScreen(
                 onClick = {
                     doVibrate(context)
                     showRestoreConfirmDialog = true
+                }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // BACKUP
+        CleanBarSectionTitle(title = "Backup")
+        CleanBarGroupCard {
+            CleanBarActionRow(
+                icon = Icons.Default.Share,
+                iconBg = iconTintBg(c.mint, c.isDark),
+                iconTint = c.mint,
+                title = "Export Settings",
+                badgeText = "JSON",
+                badgeTint = c.muted,
+                onClick = {
+                    doVibrate(context)
+                    runCatching {
+                        exportSettingsLauncher.launch("cleanbar-settings.json")
+                    }.onFailure {
+                        triggerBottomToast("No file picker available")
+                    }
+                }
+            )
+
+            CleanBarGroupDivider()
+
+            CleanBarActionRow(
+                icon = Icons.Default.Restore,
+                iconBg = iconTintBg(c.amber, c.isDark),
+                iconTint = c.amber,
+                title = "Import Settings",
+                showChevron = true,
+                onClick = {
+                    doVibrate(context)
+                    runCatching {
+                        importSettingsLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    }.onFailure {
+                        triggerBottomToast("No file picker available")
+                    }
                 }
             )
         }
