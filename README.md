@@ -25,13 +25,15 @@
 
 <div align="center">
 
-<img src="screenshots/CleanBar_Showcase.jpg" width="100%" alt="CleanBar App Showcase Overview" />
+| ⚡ 1-Tap Master Toggle | 🚫 Hide Everything | 🛡️ Auto-Reapply | ⏰ Schedule & Timer | 🎛️ Quick Settings Tile |
+| :---: | :---: | :---: | :---: | :---: |
+| <img src="screenshots/01_CleanBar_1Tap_Master_Toggle.png" width="160" alt="1-Tap Master Toggle" /> | <img src="screenshots/02_CleanBar_Hide_Everything.png" width="160" alt="Hide Everything" /> | <img src="screenshots/03_CleanBar_Auto_Reapply_On_Unlock.png" width="160" alt="Auto-Reapply on Unlock" /> | <img src="screenshots/04_CleanBar_Schedule_And_Timer.png" width="160" alt="Schedule and Timer" /> | <img src="screenshots/05_CleanBar_Quick_Settings_Tile.png" width="160" alt="Quick Settings Tile" /> |
 
-<br/><br/>
+<br/>
 
-| ⚡ 1-Click Hide | ✨ AMOLED Minimal | 🔄 Instant Toggle | 🛡️ Auto-Reapply | 🚀 In-App Updates | 🔒 Safe 1-Tap Reset |
-| :---: | :---: | :---: | :---: | :---: | :---: |
-| <img src="screenshots/CleanBar_Slide_1.jpg" width="160" alt="Slide 1" /> | <img src="screenshots/CleanBar_Slide_2.jpg" width="160" alt="Slide 2" /> | <img src="screenshots/CleanBar_Slide_3.jpg" width="160" alt="Slide 3" /> | <img src="screenshots/CleanBar_Slide_4.jpg" width="160" alt="Slide 4" /> | <img src="screenshots/CleanBar_Slide_5.jpg" width="160" alt="Slide 5" /> | <img src="screenshots/CleanBar_Slide_6.jpg" width="160" alt="Slide 6" /> |
+| 🎨 Themes & Wallpapers | 🔒 No Root (Shizuku) | 📋 Diagnostic Logs | 🔄 1-Tap Restore | 🖤 AMOLED Dark Mode |
+| :---: | :---: | :---: | :---: | :---: |
+| <img src="screenshots/06_CleanBar_Themes_And_Wallpapers.png" width="160" alt="Themes and Wallpapers" /> | <img src="screenshots/07_CleanBar_No_Root_Shizuku.png" width="160" alt="No Root Shizuku" /> | <img src="screenshots/08_CleanBar_Diagnostic_Logs.png" width="160" alt="Diagnostic Logs" /> | <img src="screenshots/09_CleanBar_1Tap_System_Restore.png" width="160" alt="1-Tap System Restore" /> | <img src="screenshots/10_CleanBar_AMOLED_Dark_Mode.png" width="160" alt="AMOLED Dark Mode" /> |
 
 </div>
 
