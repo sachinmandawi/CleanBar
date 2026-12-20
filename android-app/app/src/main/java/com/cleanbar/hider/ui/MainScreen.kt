@@ -458,26 +458,34 @@ private fun UpdateAvailableCard(
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "CleanBar $version is ready to download.",
+                        text = "$version is available",
+                        color = c.text,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        text = "Current: v${UpdateChecker.CURRENT_VERSION}",
                         color = c.muted,
                         fontSize = 12.sp
                     )
                 }
-                Text(
-                    text = "Later",
-                    color = c.muted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onDismiss
-                        )
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                )
+                if (!isDownloading) {
+                    Text(
+                        text = "Later",
+                        color = c.muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onDismiss
+                            )
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                }
             }
 
             if (isDownloading || downloaded || error != null) {

@@ -263,16 +263,23 @@ fun AboutScreen(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Text(
-                        text = "Update Available",
+                        text = "Update available",
                         color = c.text,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
-                        text = "CleanBar ${updateResult?.latestVersion} is ready to download.",
+                        text = "${updateResult?.latestVersion ?: ""} is available",
+                        color = c.text,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Current: v${UpdateChecker.CURRENT_VERSION}",
                         color = c.muted,
                         fontSize = 12.sp,
                         textAlign = TextAlign.Center
@@ -321,17 +328,19 @@ fun AboutScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Button(
-                            onClick = { showUpdateDialog = false },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = c.surface2,
-                                contentColor = c.muted
-                            ),
-                            border = BorderStroke(1.dp, c.line),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Later", fontSize = 13.sp)
+                        if (!isDownloadingUpdate) {
+                            Button(
+                                onClick = { showUpdateDialog = false },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = c.surface2,
+                                    contentColor = c.muted
+                                ),
+                                border = BorderStroke(1.dp, c.line),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Later", fontSize = 13.sp)
+                            }
                         }
 
                         Button(
