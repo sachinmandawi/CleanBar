@@ -80,6 +80,34 @@ object UpdateChecker {
         }
     }
 
+    suspend fun getReleaseNotes(version: String = CURRENT_VERSION): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val tag = version.removePrefix("v").removePrefix("V")
+            val url = URL("https://api.github.com/repos/sachinmandawi/CleanBar/releases/tags/v$tag")
+            val connection = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/vnd.github.v3+json")
+                setRequestProperty("User-Agent", "CleanBar-Android-App")
+                connectTimeout = 8000
+                readTimeout = 8000
+            }
+            try {
+                val code = connection.responseCode
+                if (code == 200) {
+                    val body = connection.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(body)
+                    Result.success(json.optString("body", "").trim())
+                } else {
+                    Result.failure(Exception("Server returned HTTP $code"))
+                }
+            } finally {
+                connection.disconnect()
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     /**
      * Downloads the release APK into cache/updates and reports progress
      * fractions (0f..1f) whenever the server sends a content length.

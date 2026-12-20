@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryStd
@@ -30,8 +32,10 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -127,6 +131,8 @@ fun MainScreen(
     var downloadedApk by remember { mutableStateOf<java.io.File?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
 
+    var whatsNew by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(Unit) {
         val now = System.currentTimeMillis()
         val last = PreferencesHelper.getLastUpdateCheckMs(context)
@@ -137,6 +143,25 @@ fun MainScreen(
             if (update.hasUpdate) {
                 updateInfo = update
             }
+        }
+    }
+
+    // What's new after install (first open on a new version)
+    LaunchedEffect(Unit) {
+        val current = UpdateChecker.CURRENT_VERSION
+        val seen = PreferencesHelper.getLastSeenWhatsNewVersion(context)
+        if (seen == null) {
+            // Fresh install: don't show popup.
+            PreferencesHelper.setLastSeenWhatsNewVersion(context, current)
+            return@LaunchedEffect
+        }
+        if (seen == current) return@LaunchedEffect
+
+        val notes = UpdateChecker.getReleaseNotes(current).getOrNull()?.trim().orEmpty()
+        // Mark seen even if fetch fails/empty so we don't retry every launch.
+        PreferencesHelper.setLastSeenWhatsNewVersion(context, current)
+        if (notes.isNotBlank()) {
+            whatsNew = notes
         }
     }
 
@@ -215,6 +240,30 @@ fun MainScreen(
             .safeDrawingPadding()
             .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
+        val notes = whatsNew
+        if (notes != null) {
+            AlertDialog(
+                onDismissRequest = {
+                    PreferencesHelper.setLastSeenWhatsNewVersion(context, UpdateChecker.CURRENT_VERSION)
+                    whatsNew = null
+                },
+                title = { Text("What's new in v${UpdateChecker.CURRENT_VERSION}") },
+                text = {
+                    androidx.compose.foundation.rememberScrollState().let { scroll ->
+                        Column(modifier = Modifier.verticalScroll(scroll)) {
+                            Text(notes, color = c.muted, fontSize = 13.sp, lineHeight = 18.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        PreferencesHelper.setLastSeenWhatsNewVersion(context, UpdateChecker.CURRENT_VERSION)
+                        whatsNew = null
+                    }) { Text("Got it") }
+                }
+            )
+        }
+
         Column(modifier = Modifier.fillMaxSize()) {
             // Top Bar: CleanBar + 3-Dot Settings Button
             Row(
