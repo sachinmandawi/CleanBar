@@ -197,9 +197,9 @@ fun AboutScreen(
                     runCatching {
                         // Reconcile schedule alarms with imported settings.
                         if (PreferencesHelper.isScheduleEnabled(context)) {
-                            com.cleanbar.hider.util.ScheduleHelper.scheduleNextEvent(context)
+                            ScheduleHelper.scheduleDaily(context)
                         } else {
-                            com.cleanbar.hider.util.ScheduleHelper.cancelAll(context)
+                            ScheduleHelper.cancelDaily(context)
                         }
 
                         val needsService = PreferencesHelper.isPersistentModeEnabled(context) ||
