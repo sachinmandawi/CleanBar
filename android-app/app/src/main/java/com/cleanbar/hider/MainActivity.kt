@@ -28,7 +28,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.ui.AboutScreen
+import com.cleanbar.hider.ui.AnimationScreen
+import com.cleanbar.hider.ui.BatteryScreen
+import com.cleanbar.hider.ui.DonatePage
 import com.cleanbar.hider.ui.MainScreen
+import com.cleanbar.hider.ui.StatusBarScreen
 import com.cleanbar.hider.ui.ThemesScreen
 import com.cleanbar.hider.ui.theme.CleanBarTheme
 import com.sachinmandawi.themes.AppThemeMeta
@@ -38,8 +42,12 @@ import rikka.shizuku.Shizuku
 
 enum class AppScreen {
     MAIN,
+    STATUS_BAR,
+    BATTERY,
+    ANIMATION,
     ABOUT,
-    THEMES
+    THEMES,
+    DONATE
 }
 
 class MainActivity : ComponentActivity() {
@@ -171,41 +179,60 @@ class MainActivity : ComponentActivity() {
                                 MainScreen(
                                     isShizukuActive = isShizukuActive,
                                     hasShizukuPermission = hasShizukuPermission,
+                                    onRefreshStatus = { checkShizukuStatus() },
+                                    onNavigateToStatusBar = { currentScreen = AppScreen.STATUS_BAR },
+                                    onNavigateToBattery = { currentScreen = AppScreen.BATTERY },
+                                    onNavigateToAnimation = { currentScreen = AppScreen.ANIMATION },
+                                    onNavigateToAbout = { currentScreen = AppScreen.ABOUT }
+                                )
+                            }
+                            AppScreen.STATUS_BAR -> {
+                                StatusBarScreen(
+                                    isShizukuActive = isShizukuActive,
+                                    hasShizukuPermission = hasShizukuPermission,
                                     onRequestPermission = {
                                         ShizukuManager.requestPermission(requestPermissionResultListener)
                                     },
-                                    onRefreshStatus = {
-                                        checkShizukuStatus()
+                                    onRefreshStatus = { checkShizukuStatus() },
+                                    onRequestNotificationPermission = { requestNotificationPermission() },
+                                    onBack = { currentScreen = AppScreen.MAIN }
+                                )
+                            }
+                            AppScreen.BATTERY -> {
+                                BatteryScreen(
+                                    isShizukuActive = isShizukuActive,
+                                    hasShizukuPermission = hasShizukuPermission,
+                                    onRequestPermission = {
+                                        ShizukuManager.requestPermission(requestPermissionResultListener)
                                     },
-                                    onNavigateToAbout = {
-                                        currentScreen = AppScreen.ABOUT
+                                    onRefreshStatus = { checkShizukuStatus() },
+                                    onBack = { currentScreen = AppScreen.MAIN }
+                                )
+                            }
+                            AppScreen.ANIMATION -> {
+                                AnimationScreen(
+                                    isShizukuActive = isShizukuActive,
+                                    hasShizukuPermission = hasShizukuPermission,
+                                    onRequestPermission = {
+                                        ShizukuManager.requestPermission(requestPermissionResultListener)
                                     },
-                                    onRequestNotificationPermission = {
-                                        requestNotificationPermission()
-                                    }
+                                    onRefreshStatus = { checkShizukuStatus() },
+                                    onBack = { currentScreen = AppScreen.MAIN }
                                 )
                             }
                             AppScreen.ABOUT -> {
                                 AboutScreen(
-                                    onBack = {
-                                        currentScreen = AppScreen.MAIN
-                                    },
-                                    onOpenThemes = {
-                                        currentScreen = AppScreen.THEMES
-                                    },
+                                    onBack = { currentScreen = AppScreen.MAIN },
+                                    onOpenThemes = { currentScreen = AppScreen.THEMES },
+                                    onOpenDonate = { currentScreen = AppScreen.DONATE },
                                     themeModeLabel = selection.mode.label,
                                     activeThemeName = meta.displayName,
-                                    onRequestNotificationPermission = {
-                                        requestNotificationPermission()
-                                    },
                                     isShizukuActive = isShizukuActive,
                                     hasShizukuPermission = hasShizukuPermission,
                                     onRequestShizukuPermission = {
                                         ShizukuManager.requestPermission(requestPermissionResultListener)
                                     },
-                                    onRefreshShizukuStatus = {
-                                        checkShizukuStatus()
-                                    }
+                                    onRefreshShizukuStatus = { checkShizukuStatus() }
                                 )
                             }
                             AppScreen.THEMES -> {
@@ -215,9 +242,12 @@ class MainActivity : ComponentActivity() {
                                     darkThemeId = selection.darkThemeId,
                                     onSetThemeMode = themePrefs::setMode,
                                     onSelectTheme = themePrefs::selectTheme,
-                                    onBack = {
-                                        currentScreen = AppScreen.ABOUT
-                                    }
+                                    onBack = { currentScreen = AppScreen.ABOUT }
+                                )
+                            }
+                            AppScreen.DONATE -> {
+                                DonatePage(
+                                    onBack = { currentScreen = AppScreen.ABOUT }
                                 )
                             }
                         }

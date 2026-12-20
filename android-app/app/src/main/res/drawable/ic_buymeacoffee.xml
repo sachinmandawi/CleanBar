@@ -1,0 +1,28 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <!-- Cup lid rim -->
+    <path
+        android:fillColor="#FF0D0C22"
+        android:pathData="M9.1,9.5 L22.9,9.5 C23.78,9.5 24.5,10.22 24.5,11.1 C24.5,11.98 23.78,12.7 22.9,12.7 L9.1,12.7 C8.22,12.7 7.5,11.98 7.5,11.1 C7.5,10.22 8.22,9.5 9.1,9.5 Z" />
+    <!-- Cup lid cap -->
+    <path
+        android:fillColor="#FF0D0C22"
+        android:pathData="M10.9,7.4 L21.1,7.4 C21.76,7.4 22.3,7.94 22.3,8.6 C22.3,9.26 21.76,9.8 21.1,9.8 L10.9,9.8 C10.24,9.8 9.7,9.26 9.7,8.6 C9.7,7.94 10.24,7.4 10.9,7.4 Z" />
+    <!-- Cup body -->
+    <path
+        android:fillColor="#FF0D0C22"
+        android:pathData="M9.6,14.1 L22.4,14.1 L20.9,25.7 C20.73,27.01 19.62,28.0 18.3,28.0 L13.7,28.0 C12.38,28.0 11.27,27.01 11.1,25.7 Z" />
+    <!-- Warm coffee cutout window -->
+    <path
+        android:fillColor="#FFFFDD00"
+        android:pathData="M11.75,16.8 L20.25,16.8 L19.45,22.9 C18.85,23.38 17.95,23.62 16.9,23.62 C15.8,23.62 15.05,23.25 14.25,22.9 C13.45,22.55 12.75,22.4 12.2,22.6 Z" />
+    <!-- Subtle wave line inside cutout -->
+    <path
+        android:pathData="M11.85,19.9 C13.05,19.4 14.25,19.7 16.0,20.45 C17.5,21.1 18.7,21.2 19.9,20.7"
+        android:strokeWidth="1.25"
+        android:strokeColor="#800D0C22"
+        android:strokeLineCap="round" />
+</vector>

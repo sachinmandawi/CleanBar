@@ -6,6 +6,7 @@ import android.content.Intent
 import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
+import com.cleanbar.hider.shizuku.SystemTweaksController
 import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleHelper
@@ -28,12 +29,23 @@ class BootReceiver : BroadcastReceiver() {
 
         AppLogger.i("BootReceiver", "Broadcast received: $action")
 
-        // Restore active timer & daily schedule alarms (#5)
+        // On reboot, BatteryService automatically returns to real hardware values; clear local flags.
+        val isBoot = (action == Intent.ACTION_BOOT_COMPLETED || action == "android.intent.action.QUICKBOOT_POWERON")
+        if (isBoot) {
+            ScheduleHelper.cancelBatteryResetTimer(context)
+            PreferencesHelper.clearBatterySpoofState(context)
+        }
+
+        // Restore daily schedule and pending battery auto-reset alarms
         try {
             ScheduleHelper.rescheduleAll(context)
         } catch (e: Throwable) {
             AppLogger.e("BootReceiver", "Failed to reschedule alarms", e)
         }
+
+        val batteryResetExpired = !isBoot &&
+            PreferencesHelper.isBatterySpoofEnabled(context) &&
+            PreferencesHelper.getBatteryResetAtMillis(context) <= System.currentTimeMillis()
 
         var shouldBeHidden = PreferencesHelper.isTargetHidden(context)
 
@@ -54,19 +66,22 @@ class BootReceiver : BroadcastReceiver() {
         }
 
         val isPersistent = PreferencesHelper.isPersistentModeEnabled(context)
-        if (!shouldBeHidden) return
-
-        if (isPersistent) {
+        if (shouldBeHidden && isPersistent) {
             KeepAliveService.start(context, skipInitialReapply = true)
         }
 
-        if (ShizukuManager.hasPermission()) {
+        if ((shouldBeHidden || batteryResetExpired) && ShizukuManager.hasPermission()) {
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    ImmersiveController.hideStatusBar(context, resetFirst = true, refreshPolicy = true)
+                    if (batteryResetExpired) {
+                        SystemTweaksController.resetBattery(context)
+                    }
+                    if (shouldBeHidden) {
+                        ImmersiveController.hideStatusBar(context, resetFirst = true, refreshPolicy = true)
+                    }
                 } catch (e: Throwable) {
-                    AppLogger.e("BootReceiver", "Failed to reapply on $action", e)
+                    AppLogger.e("BootReceiver", "Failed to process $action", e)
                 } finally {
                     pendingResult.finish()
                 }

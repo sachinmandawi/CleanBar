@@ -1,43 +1,71 @@
 package com.cleanbar.hider.ui
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import android.service.quicksettings.TileService
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.*
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.draw.scale
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -47,33 +75,30 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.cleanbar.hider.R
 import com.cleanbar.hider.service.KeepAliveService
+import com.cleanbar.hider.service.StatusBarTileService
 import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
+import com.cleanbar.hider.shizuku.SystemTweaksController
 import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleHelper
-import com.cleanbar.hider.util.ScheduleLogic
 import com.cleanbar.hider.util.UpdateChecker
-import com.sachinmandawi.themes.AppThemeMeta
+import com.sachinmandawi.donate.DonatePalette
 import com.sachinmandawi.themes.AppThemePalette
-import com.sachinmandawi.themes.themeScreenWallpaper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.Calendar
 
 private const val DEVELOPER_EMAIL = "sachinmandawi@gmail.com"
 private const val GITHUB_REPO_URL = "https://github.com/sachinmandawi/CleanBar"
 private const val GITHUB_ISSUES_URL = "https://github.com/sachinmandawi/CleanBar/issues"
-private const val UPI_ID = "darkcaptain@ybl"
-private const val BINANCE_UID = "1138545342"
 
 @Composable
 fun AboutScreen(
     onBack: () -> Unit,
     onOpenThemes: () -> Unit = {},
+    onOpenDonate: () -> Unit = {},
     themeModeLabel: String = "Light",
     activeThemeName: String = "Sakura",
-    onRequestNotificationPermission: () -> Unit = {},
     isShizukuActive: Boolean = false,
     hasShizukuPermission: Boolean = false,
     onRequestShizukuPermission: () -> Unit = {},
@@ -81,45 +106,12 @@ fun AboutScreen(
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
-    val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
     val c = AppThemePalette
-    val meta = AppThemeMeta
-    val cardBg = if (meta.hasArt) c.surface.copy(alpha = 0.88f) else c.surface
-    val wallpaperMod = if (meta.hasArt) {
-        Modifier.themeScreenWallpaper(meta.themeId, c.bg)
-    } else {
-        Modifier
-    }
-    val switchColors = SwitchDefaults.colors(
-        checkedThumbColor = c.onAccent,
-        checkedTrackColor = c.accent,
-        uncheckedThumbColor = c.muted,
-        uncheckedTrackColor = c.surface2,
-        uncheckedBorderColor = c.line
-    )
-    fun iconTintBg(color: Color): Color = color.copy(alpha = if (c.isDark) 0.16f else 0.13f)
 
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<UpdateChecker.UpdateResult?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
-
-    var isPersistentMode by remember {
-        mutableStateOf(PreferencesHelper.isPersistentModeEnabled(context))
-    }
-    var revealInShade by remember {
-        mutableStateOf(PreferencesHelper.isRevealInShadeEnabled(context))
-    }
-    var scheduleEnabled by remember {
-        mutableStateOf(PreferencesHelper.isScheduleEnabled(context))
-    }
-    var timerTriggerAt by remember {
-        mutableStateOf(PreferencesHelper.getTimerTriggerAtMillis(context))
-    }
-    var timerAction by remember {
-        mutableStateOf(PreferencesHelper.getTimerAction(context))
-    }
-    var showScheduleDialog by remember { mutableStateOf(false) }
 
     var isBatteryOptimized by remember {
         mutableStateOf(
@@ -140,9 +132,7 @@ fun AboutScreen(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     var showRestoreConfirmDialog by remember { mutableStateOf(false) }
@@ -158,36 +148,16 @@ fun AboutScreen(
         }
     }
 
-    // Bottom Toast State
     var bottomToastMessage by remember { mutableStateOf<String?>(null) }
 
     fun triggerBottomToast(message: String) {
         bottomToastMessage = message
         coroutineScope.launch {
             delay(2500)
-            if (bottomToastMessage == message) {
-                bottomToastMessage = null
-            }
+            if (bottomToastMessage == message) bottomToastMessage = null
         }
     }
 
-    // Handle Android native back gesture
-    BackHandler(enabled = true) {
-        if (showUpdateDialog) {
-            showUpdateDialog = false
-        } else if (showRestoreConfirmDialog) {
-            showRestoreConfirmDialog = false
-        } else if (showLogsDialog) {
-            showLogsDialog = false
-        } else if (showScheduleDialog) {
-            showScheduleDialog = false
-        } else {
-            doVibrate(context)
-            onBack()
-        }
-    }
-
-    // Update Available Dialog
     if (showUpdateDialog && updateResult != null) {
         Dialog(onDismissRequest = { showUpdateDialog = false }) {
             Box(
@@ -203,7 +173,7 @@ fun AboutScreen(
                         modifier = Modifier
                             .size(52.dp)
                             .clip(CircleShape)
-                            .background(iconTintBg(c.accent))
+                            .background(iconTintBg(c.accent, c.isDark))
                             .border(1.dp, c.accent.copy(alpha = 0.45f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
@@ -218,7 +188,7 @@ fun AboutScreen(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Text(
-                        text = "Update Available 🚀",
+                        text = "Update Available",
                         color = c.text,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
@@ -245,7 +215,7 @@ fun AboutScreen(
                                 containerColor = c.surface2,
                                 contentColor = c.muted
                             ),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, c.line),
+                            border = BorderStroke(1.dp, c.line),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -256,7 +226,7 @@ fun AboutScreen(
                             onClick = {
                                 showUpdateDialog = false
                                 doVibrate(context)
-                                openBrowser(context, updateResult?.downloadUrl ?: GITHUB_REPO_URL)
+                                openExternalUrl(context, updateResult?.downloadUrl ?: GITHUB_REPO_URL)
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = c.accent,
@@ -273,7 +243,6 @@ fun AboutScreen(
         }
     }
 
-    // Restore to Default Confirmation Dialog
     if (showRestoreConfirmDialog) {
         Dialog(onDismissRequest = { showRestoreConfirmDialog = false }) {
             Box(
@@ -289,7 +258,7 @@ fun AboutScreen(
                         modifier = Modifier
                             .size(52.dp)
                             .clip(CircleShape)
-                            .background(iconTintBg(c.coral))
+                            .background(iconTintBg(c.coral, c.isDark))
                             .border(1.dp, c.coral.copy(alpha = 0.45f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
@@ -304,7 +273,7 @@ fun AboutScreen(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Text(
-                        text = "Restore All to Default?",
+                        text = "Restore All Defaults?",
                         color = c.text,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
@@ -313,7 +282,7 @@ fun AboutScreen(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
-                        text = "This will restore all status bar icons, disable flags, and clear custom configurations. Recommended before uninstalling CleanBar.",
+                        text = "Resets Status Bar, Battery Spoof, Animation Scales, and daily schedules back to system defaults.",
                         color = c.muted,
                         fontSize = 12.sp,
                         textAlign = TextAlign.Center,
@@ -332,7 +301,7 @@ fun AboutScreen(
                                 containerColor = c.surface2,
                                 contentColor = c.muted
                             ),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, c.line),
+                            border = BorderStroke(1.dp, c.line),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -347,20 +316,34 @@ fun AboutScreen(
                                     try {
                                         PreferencesHelper.setTargetHidden(context, false)
                                         PreferencesHelper.setPersistentModeEnabled(context, false)
-                                        ScheduleHelper.cancelTimer(context)
                                         ScheduleHelper.cancelDaily(context)
-                                        isPersistentMode = false
-                                        scheduleEnabled = false
-                                        timerTriggerAt = 0L
-                                        val res = ImmersiveController.resetToDefault(context)
+                                        ScheduleHelper.cancelBatteryResetTimer(context)
+
+                                        val barRes = ImmersiveController.resetToDefault(context)
+                                        val batRes = SystemTweaksController.resetBattery(context)
+                                        val animRes = SystemTweaksController.resetAnimationScales()
                                         KeepAliveService.stop(context, markVisible = true)
-                                        if (res.isSuccess) {
-                                            triggerBottomToast("✓ Status bar fully restored to default")
-                                        } else {
-                                            triggerBottomToast(res.exceptionOrNull()?.message ?: "Check Shizuku permission")
+
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                            try {
+                                                TileService.requestListeningState(
+                                                    context,
+                                                    ComponentName(context, StatusBarTileService::class.java)
+                                                )
+                                            } catch (_: Throwable) {
+                                            }
                                         }
-                                    } catch (e: Throwable) {
-                                        e.printStackTrace()
+
+                                        if (barRes.isSuccess && batRes.isSuccess && animRes.isSuccess) {
+                                            triggerBottomToast("All defaults restored")
+                                        } else {
+                                            val err = barRes.exceptionOrNull()?.message
+                                                ?: batRes.exceptionOrNull()?.message
+                                                ?: animRes.exceptionOrNull()?.message
+                                                ?: "Check Shizuku permission"
+                                            triggerBottomToast(err)
+                                        }
+                                    } catch (_: Throwable) {
                                         triggerBottomToast("Failed to restore default")
                                     }
                                 }
@@ -380,7 +363,6 @@ fun AboutScreen(
         }
     }
 
-    // Diagnostic Logs Dialog
     if (showLogsDialog) {
         Dialog(onDismissRequest = { showLogsDialog = false }) {
             Box(
@@ -403,7 +385,7 @@ fun AboutScreen(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(CircleShape)
-                                    .background(iconTintBg(c.accent)),
+                                    .background(iconTintBg(c.accent, c.isDark)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -465,7 +447,7 @@ fun AboutScreen(
                                 text = logsReportText.ifEmpty { "No diagnostic logs available yet." },
                                 color = c.text,
                                 fontSize = 11.sp,
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                fontFamily = FontFamily.Monospace,
                                 lineHeight = 16.sp
                             )
                         }
@@ -477,7 +459,6 @@ fun AboutScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Clear Button
                         OutlinedButton(
                             onClick = {
                                 doVibrate(context)
@@ -485,12 +466,10 @@ fun AboutScreen(
                                 coroutineScope.launch {
                                     logsReportText = AppLogger.getFormattedDiagnosticReport(context)
                                 }
-                                triggerBottomToast("✓ Event logs cleared")
+                                triggerBottomToast("Event logs cleared")
                             },
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = c.coral
-                            ),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, c.coral.copy(alpha = 0.35f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = c.coral),
+                            border = BorderStroke(1.dp, c.coral.copy(alpha = 0.35f)),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)
@@ -511,12 +490,11 @@ fun AboutScreen(
                             )
                         }
 
-                        // Copy Button
                         Button(
                             onClick = {
                                 doVibrate(context)
                                 clipboardManager.setText(AnnotatedString(logsReportText))
-                                triggerBottomToast("✓ Diagnostic logs copied to clipboard!")
+                                triggerBottomToast("Diagnostic logs copied")
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = c.accent,
@@ -533,14 +511,13 @@ fun AboutScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Copy Logs",
+                                text = "Copy",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
                         }
 
-                        // Share Button
                         OutlinedButton(
                             onClick = {
                                 doVibrate(context)
@@ -551,14 +528,12 @@ fun AboutScreen(
                                         putExtra(Intent.EXTRA_TEXT, logsReportText)
                                     }
                                     context.startActivity(Intent.createChooser(shareIntent, "Share Diagnostic Logs"))
-                                } catch (e: Throwable) {
+                                } catch (_: Throwable) {
                                     triggerBottomToast("Could not open share menu")
                                 }
                             },
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = c.text
-                            ),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, c.line),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = c.text),
+                            border = BorderStroke(1.dp, c.line),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)
@@ -581,613 +556,196 @@ fun AboutScreen(
         }
     }
 
-    // Schedule & Timer Dialog (#5)
-    if (showScheduleDialog) {
-        ScheduleAndTimerDialog(
-            context = context,
-            onDismiss = { showScheduleDialog = false },
-            onStateUpdated = {
-                scheduleEnabled = PreferencesHelper.isScheduleEnabled(context)
-                timerTriggerAt = PreferencesHelper.getTimerTriggerAtMillis(context)
-                timerAction = PreferencesHelper.getTimerAction(context)
-            },
-            onToast = { msg -> triggerBottomToast(msg) }
-        )
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(c.bg)
-            .then(wallpaperMod)
-            .safeDrawingPadding()
+    CleanBarSubpageScaffold(
+        title = "Settings",
+        onBack = onBack,
+        toastMessage = bottomToastMessage,
+        onSystemBack = {
+            if (showUpdateDialog) {
+                showUpdateDialog = false
+            } else if (showRestoreConfirmDialog) {
+                showRestoreConfirmDialog = false
+            } else if (showLogsDialog) {
+                showLogsDialog = false
+            } else {
+                doVibrate(context)
+                onBack()
+            }
+        }
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // ==========================================
-            // Top Navigation Bar
-            // ==========================================
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val backInteraction = remember { MutableInteractionSource() }
-                val isBackPressed by backInteraction.collectIsPressedAsState()
-                val backScale by animateFloatAsState(
-                    targetValue = if (isBackPressed) 0.88f else 1f,
-                    animationSpec = tween(durationMillis = 150),
-                    label = "backScale"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .scale(backScale)
-                        .clip(CircleShape)
-                        .background(cardBg)
-                        .border(1.dp, c.line, CircleShape)
-                        .clickable(
-                            interactionSource = backInteraction,
-                            indication = null
-                        ) {
-                            doVibrate(context)
-                            onBack()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = c.text,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(14.dp))
-
-                Text(
-                    text = "About",
-                    color = c.text,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // App Brand Header Card
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(cardBg)
-                    .border(1.dp, c.line, RoundedCornerShape(20.dp))
-                    .padding(16.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_launcher),
-                        contentDescription = "CleanBar Logo",
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                    )
-
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Column {
-                        Text(
-                            text = "CleanBar",
-                            color = c.text,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Version ${UpdateChecker.CURRENT_VERSION} • Full Status Bar Hider",
-                            color = c.muted,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // ==========================================
-            // Settings Section
-            // ==========================================
-            MinimalSectionTitle(title = "SETTINGS")
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Themes Gallery Card (44 AntiGem Themes + 18 Wallpapers)
-            MinimalCard(
+        // APPEARANCE
+        CleanBarSectionTitle(title = "Appearance")
+        CleanBarGroupCard {
+            CleanBarActionRow(
                 icon = Icons.Default.Palette,
-                iconBg = iconTintBg(c.accent),
+                iconBg = iconTintBg(c.accent, c.isDark),
                 iconTint = c.accent,
-                title = "Appearance & Themes",
-                subtitle = "$themeModeLabel • $activeThemeName • 44 themes & wallpapers",
-                trailingContent = {
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = c.muted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
+                title = "Themes",
+                badgeText = "$themeModeLabel • $activeThemeName",
+                badgeTint = c.accent,
+                showChevron = true,
                 onClick = {
                     doVibrate(context)
                     onOpenThemes()
                 }
             )
+        }
 
-            Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-            // Shizuku Service & Permission Card
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(cardBg)
-                    .border(1.dp, c.line, RoundedCornerShape(16.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        doVibrate(context)
-                        if (!isShizukuActive) {
-                            if (ShizukuManager.isShizukuInstalled(context)) {
-                                triggerBottomToast("Please start Shizuku service. Opening Shizuku...")
-                                ShizukuManager.openShizuku(context)
-                            } else {
-                                triggerBottomToast("Shizuku app not found. Opening Play Store...")
-                                ShizukuManager.openShizukuPlayStore(context)
-                            }
-                        } else if (!hasShizukuPermission) {
-                            onRequestShizukuPermission()
-                            triggerBottomToast("Please allow Shizuku popup permission")
-                        } else {
-                            ShizukuManager.openShizuku(context)
-                            triggerBottomToast("To revoke, toggle CleanBar off in Shizuku")
-                        }
-                    }
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    iconTintBg(
-                                        if (hasShizukuPermission) c.mint
-                                        else if (isShizukuActive) c.accent
-                                        else c.amber
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Terminal,
-                                contentDescription = null,
-                                tint = if (hasShizukuPermission) c.mint
-                                else if (isShizukuActive) c.accent
-                                else c.amber,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Column {
-                            Text(
-                                text = "Shizuku Permission",
-                                color = c.text,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = if (hasShizukuPermission) "Authorized • Status bar control active"
-                                else if (isShizukuActive) "Service Running • Tap to allow popup"
-                                else if (ShizukuManager.isShizukuInstalled(context)) "Service Stopped • Tap to start"
-                                else "Not Installed • Tap for Play Store",
-                                color = c.muted,
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Switch(
-                        checked = hasShizukuPermission,
-                        onCheckedChange = { _ ->
-                            doVibrate(context)
-                            if (!isShizukuActive) {
-                                if (ShizukuManager.isShizukuInstalled(context)) {
-                                    triggerBottomToast("Please start Shizuku service. Opening Shizuku...")
-                                    ShizukuManager.openShizuku(context)
-                                } else {
-                                    triggerBottomToast("Shizuku app not found. Opening Play Store...")
-                                    ShizukuManager.openShizukuPlayStore(context)
-                                }
-                            } else if (!hasShizukuPermission) {
-                                onRequestShizukuPermission()
-                                triggerBottomToast("Please allow Shizuku popup permission")
-                            } else {
-                                ShizukuManager.openShizuku(context)
-                                triggerBottomToast("To revoke, toggle CleanBar off in Shizuku")
-                            }
-                        },
-                        colors = switchColors
-                    )
-                }
+        // SYSTEM
+        CleanBarSectionTitle(title = "System")
+        CleanBarGroupCard {
+            val shizukuColor = when {
+                hasShizukuPermission -> c.mint
+                isShizukuActive -> c.accent
+                else -> c.amber
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Auto-Reapply on Unlock Card
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(cardBg)
-                    .border(1.dp, c.line, RoundedCornerShape(16.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        doVibrate(context)
-                        val newState = !isPersistentMode
-                        isPersistentMode = newState
-                        PreferencesHelper.setPersistentModeEnabled(context, newState)
-                        if (newState) {
-                            onRequestNotificationPermission()
-                            if (PreferencesHelper.isTargetHidden(context)) {
-                                KeepAliveService.start(context, skipInitialReapply = true)
-                            }
-                            triggerBottomToast("Auto-Reapply Enabled")
-                        } else {
-                            KeepAliveService.stop(context, markVisible = false)
-                            triggerBottomToast("Auto-Reapply Disabled")
-                        }
-                    }
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isPersistentMode) iconTintBg(c.mint) else c.surface2),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Shield,
-                                contentDescription = null,
-                                tint = if (isPersistentMode) c.mint else c.muted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Column {
-                            Text(
-                                text = "Auto-Reapply on Unlock",
-                                color = c.text,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Keeps hidden across screen locks",
-                                color = c.muted,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Switch(
-                        checked = isPersistentMode,
-                        onCheckedChange = { newState ->
-                            doVibrate(context)
-                            isPersistentMode = newState
-                            PreferencesHelper.setPersistentModeEnabled(context, newState)
-                            if (newState) {
-                                onRequestNotificationPermission()
-                                if (PreferencesHelper.isTargetHidden(context)) {
-                                    KeepAliveService.start(context, skipInitialReapply = true)
-                                }
-                                triggerBottomToast("Auto-Reapply Enabled")
-                            } else {
-                                KeepAliveService.stop(context, markVisible = false)
-                                triggerBottomToast("Auto-Reapply Disabled")
-                            }
-                        },
-                        colors = switchColors
-                    )
-                }
+            val shizukuBadge = when {
+                hasShizukuPermission -> "Active"
+                isShizukuActive -> "Allow"
+                else -> "Stopped"
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Show Clock & Icons on Quick Pull (#6)
-            MinimalToggleCard(
-                icon = Icons.Default.SwipeDown,
-                iconBg = if (revealInShade) iconTintBg(c.accent) else c.surface2,
-                iconTint = if (revealInShade) c.accent else c.muted,
-                title = "Show Clock on Quick Pull",
-                subtitle = "Temporarily unhides bar while Quick Settings is open",
-                checked = revealInShade,
-                onCheckedChange = { enabled ->
-                    doVibrate(context)
-                    revealInShade = enabled
-                    PreferencesHelper.setRevealInShadeEnabled(context, enabled)
-                    if (enabled && !isPersistentMode) {
-                        isPersistentMode = true
-                        PreferencesHelper.setPersistentModeEnabled(context, true)
-                        onRequestNotificationPermission()
-                        if (PreferencesHelper.isTargetHidden(context)) {
-                            KeepAliveService.start(context, skipInitialReapply = true)
-                        }
-                    }
-                    triggerBottomToast(if (enabled) "Shade reveal enabled" else "Shade reveal disabled")
-                }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Schedule & Timer Card (#5)
-            val isScheduleActive = scheduleEnabled || timerTriggerAt > System.currentTimeMillis()
-            val scheduleSubtitle = when {
-                timerTriggerAt > System.currentTimeMillis() -> {
-                    val act = if (timerAction == PreferencesHelper.TIMER_ACTION_HIDE) "Auto-hide" else "Auto-show"
-                    "$act in ${ScheduleLogic.formatRemainingDuration(timerTriggerAt - System.currentTimeMillis())}"
-                }
-                scheduleEnabled -> {
-                    val hideT = ScheduleLogic.formatTime12Hour(
-                        PreferencesHelper.getScheduleHideHour(context),
-                        PreferencesHelper.getScheduleHideMinute(context)
-                    )
-                    val showT = ScheduleLogic.formatTime12Hour(
-                        PreferencesHelper.getScheduleShowHour(context),
-                        PreferencesHelper.getScheduleShowMinute(context)
-                    )
-                    "Daily: $hideT → $showT"
-                }
-                else -> "Auto timer & daily hide/show schedule"
-            }
-            MinimalCard(
-                icon = Icons.Default.Timer,
-                iconBg = if (isScheduleActive) iconTintBg(c.accent) else c.surface2,
-                iconTint = if (isScheduleActive) c.accent else c.muted,
-                title = "Schedule & Timer",
-                subtitle = scheduleSubtitle,
-                trailingContent = {
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = c.muted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
+            CleanBarActionRow(
+                icon = Icons.Default.Terminal,
+                iconBg = iconTintBg(shizukuColor, c.isDark),
+                iconTint = shizukuColor,
+                title = "Shizuku Permission",
+                badgeText = shizukuBadge,
+                badgeTint = shizukuColor,
                 onClick = {
                     doVibrate(context)
-                    showScheduleDialog = true
+                    if (!isShizukuActive) {
+                        if (ShizukuManager.isShizukuInstalled(context)) {
+                            triggerBottomToast("Please start Shizuku service. Opening Shizuku...")
+                            ShizukuManager.openShizuku(context)
+                        } else {
+                            triggerBottomToast("Shizuku app not found. Opening Play Store...")
+                            ShizukuManager.openShizukuPlayStore(context)
+                        }
+                    } else if (!hasShizukuPermission) {
+                        onRequestShizukuPermission()
+                        triggerBottomToast("Please allow Shizuku popup permission")
+                    } else {
+                        ShizukuManager.openShizuku(context)
+                        triggerBottomToast("To revoke, toggle CleanBar off in Shizuku")
+                    }
                 }
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            CleanBarGroupDivider()
 
-            // Ignore Battery Optimization Card
             val batteryColor = if (isBatteryOptimized) c.mint else c.amber
-            MinimalCard(
+            CleanBarActionRow(
                 icon = Icons.Default.Bolt,
-                iconBg = iconTintBg(batteryColor),
+                iconBg = iconTintBg(batteryColor, c.isDark),
                 iconTint = batteryColor,
                 title = "Ignore Battery Optimization",
-                subtitle = "Prevents iQOO, Vivo & Xiaomi from killing app",
-                trailingContent = {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(iconTintBg(batteryColor))
-                            .border(1.dp, batteryColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = if (isBatteryOptimized) "Allowed" else "Allow",
-                            color = batteryColor,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                },
+                badgeText = if (isBatteryOptimized) "Allowed" else "Allow",
+                badgeTint = batteryColor,
                 onClick = {
                     doVibrate(context)
                     try {
                         val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
                         if (pm != null && pm.isIgnoringBatteryOptimizations(context.packageName)) {
-                            triggerBottomToast("✓ Battery optimization already unrestricted")
+                            triggerBottomToast("Battery optimization already unrestricted")
                         } else {
                             try {
-                                val intent = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                                     data = Uri.parse("package:${context.packageName}")
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 }
                                 context.startActivity(intent)
-                            } catch (e: Exception) {
-                                val fallbackIntent = Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                            } catch (_: Exception) {
+                                val fallbackIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 }
                                 context.startActivity(fallbackIntent)
                             }
                         }
-                    } catch (e: Exception) {
+                    } catch (_: Exception) {
                         triggerBottomToast("Could not open battery settings")
                     }
                 }
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            CleanBarGroupDivider()
 
-            // Restore All to System Default Card
-            MinimalCard(
-                icon = Icons.Default.Restore,
-                iconBg = iconTintBg(c.coral),
-                iconTint = c.coral,
-                title = "Restore All to System Default",
-                subtitle = "Reset everything before uninstalling",
-                trailingContent = {
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = c.muted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                onClick = {
-                    doVibrate(context)
-                    showRestoreConfirmDialog = true
-                }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Diagnostic & Error Logs Card
-            MinimalCard(
+            CleanBarActionRow(
                 icon = Icons.Default.BugReport,
-                iconBg = iconTintBg(c.accent),
+                iconBg = iconTintBg(c.accent, c.isDark),
                 iconTint = c.accent,
-                title = "Diagnostic & Error Logs",
-                subtitle = "View, copy or clear diagnostic event logs",
-                trailingContent = {
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = c.muted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
+                title = "Diagnostic Logs",
+                showChevron = true,
                 onClick = {
                     doVibrate(context)
                     showLogsDialog = true
                 }
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            CleanBarGroupDivider()
 
-            // ==========================================
-            // Support Section
-            // ==========================================
-            MinimalSectionTitle(title = "SUPPORT")
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // UPI
-            MinimalCard(
-                drawableId = R.drawable.ic_upi_logo,
-                iconBg = iconTintBg(c.mint),
-                title = "UPI • $UPI_ID",
-                trailingContent = {
-                    Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "Copy UPI ID",
-                        tint = c.muted,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
+            CleanBarActionRow(
+                icon = Icons.Default.Restore,
+                iconBg = iconTintBg(c.coral, c.isDark),
+                iconTint = c.coral,
+                title = "Restore All Defaults",
+                badgeText = "Reset",
+                badgeTint = c.coral,
                 onClick = {
                     doVibrate(context)
-                    clipboardManager.setText(AnnotatedString(UPI_ID))
-                    triggerBottomToast("✓ Copied: $UPI_ID")
+                    showRestoreConfirmDialog = true
                 }
             )
+        }
 
-            Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-            // Binance
-            MinimalCard(
-                drawableId = R.drawable.ic_binance_logo,
-                iconBg = iconTintBg(c.amber),
-                title = "Binance • $BINANCE_UID",
-                trailingContent = {
-                    Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "Copy Binance UID",
-                        tint = c.muted,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
+        // SUPPORT (from sachinmandawi/bmc-donate-compose)
+        CleanBarSectionTitle(title = "Support")
+        CleanBarGroupCard {
+            CleanBarActionRow(
+                drawableId = R.drawable.ic_buymeacoffee,
+                useRawDrawable = true,
+                iconBg = DonatePalette.BmcYellow,
+                title = "Donate & Support",
+                badgeText = "Coffee • UPI",
+                badgeTint = c.accent,
+                showChevron = true,
                 onClick = {
                     doVibrate(context)
-                    clipboardManager.setText(AnnotatedString(BINANCE_UID))
-                    triggerBottomToast("✓ Copied: $BINANCE_UID")
+                    onOpenDonate()
                 }
             )
+        }
 
-            Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-            // ==========================================
-            // Links Section
-            // ==========================================
-            MinimalSectionTitle(title = "LINKS")
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Check Updates
-            MinimalCard(
+        // ABOUT
+        CleanBarSectionTitle(title = "About")
+        CleanBarGroupCard {
+            CleanBarActionRow(
                 icon = Icons.Default.SystemUpdate,
+                iconBg = iconTintBg(c.accent, c.isDark),
                 iconTint = c.accent,
-                iconBg = iconTintBg(c.accent),
                 title = "Check for Updates",
                 trailingContent = {
                     if (isCheckingUpdate) {
                         CircularProgressIndicator(
                             color = c.accent,
                             strokeWidth = 2.dp,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     } else {
-                        Text(
+                        CleanBarBadge(
                             text = "v${UpdateChecker.CURRENT_VERSION}",
-                            color = c.muted,
-                            fontSize = 11.sp
+                            tint = c.muted
                         )
                     }
                 },
                 onClick = {
                     doVibrate(context)
-                    if (isCheckingUpdate) return@MinimalCard
+                    if (isCheckingUpdate) return@CleanBarActionRow
                     isCheckingUpdate = true
                     coroutineScope.launch {
                         val res = UpdateChecker.checkForUpdates(UpdateChecker.CURRENT_VERSION)
@@ -1197,7 +755,7 @@ fun AboutScreen(
                                 updateResult = update
                                 showUpdateDialog = true
                             } else {
-                                triggerBottomToast("CleanBar is up to date 🎉")
+                                triggerBottomToast("CleanBar is up to date")
                             }
                         }.onFailure { err ->
                             triggerBottomToast("Update check failed: ${err.message ?: "Check internet"}")
@@ -1206,739 +764,79 @@ fun AboutScreen(
                 }
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            CleanBarGroupDivider()
 
-            // Gmail (With Copy icon on the left of Launch icon)
-            MinimalCard(
+            CleanBarActionRow(
                 icon = Icons.Default.Email,
+                iconBg = iconTintBg(c.coral, c.isDark),
                 iconTint = c.coral,
-                iconBg = iconTintBg(c.coral),
                 title = "Gmail",
-                trailingContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        // Copy Email Button
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    doVibrate(context)
-                                    clipboardManager.setText(AnnotatedString(DEVELOPER_EMAIL))
-                                    triggerBottomToast("✓ Copied: $DEVELOPER_EMAIL")
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = "Copy Email",
-                                tint = c.muted,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(2.dp))
-
-                        // Launch Email Button
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    doVibrate(context)
-                                    sendEmail(context)
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = "Open Gmail",
-                                tint = c.muted,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-                },
+                showChevron = true,
                 onClick = {
                     doVibrate(context)
                     sendEmail(context)
                 }
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            CleanBarGroupDivider()
 
-            // GitHub
-            MinimalCard(
+            CleanBarActionRow(
                 icon = Icons.Default.Code,
+                iconBg = iconTintBg(c.mint, c.isDark),
                 iconTint = c.mint,
-                iconBg = iconTintBg(c.mint),
                 title = "GitHub",
                 trailingContent = {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = null,
                         tint = c.muted,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 },
                 onClick = {
                     doVibrate(context)
-                    openBrowser(context, GITHUB_REPO_URL)
+                    openExternalUrl(context, GITHUB_REPO_URL)
                 }
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            CleanBarGroupDivider()
 
-            // Report Bug
-            MinimalCard(
+            CleanBarActionRow(
                 icon = Icons.Default.BugReport,
+                iconBg = iconTintBg(c.amber, c.isDark),
                 iconTint = c.amber,
-                iconBg = iconTintBg(c.amber),
                 title = "Report Bug",
                 trailingContent = {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = null,
                         tint = c.muted,
-                        modifier = Modifier.size(15.dp)
-                    )
-                },
-                onClick = {
-                    doVibrate(context)
-                    openBrowser(context, GITHUB_ISSUES_URL)
-                }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Share App
-            MinimalCard(
-                icon = Icons.Default.Share,
-                iconTint = c.violet,
-                iconBg = iconTintBg(c.violet),
-                title = "Share App",
-                trailingContent = {
-                    Icon(
-                        imageVector = Icons.Default.Share,
-                        contentDescription = null,
-                        tint = c.muted,
-                        modifier = Modifier.size(15.dp)
-                    )
-                },
-                onClick = {
-                    doVibrate(context)
-                    shareCleanBar(context)
-                }
-            )
-
-            Spacer(modifier = Modifier.height(40.dp))
-        }
-
-        // ==========================================
-        // FLOATING BOTTOM TOAST (Neeche me Toast)
-        // ==========================================
-        AnimatedVisibility(
-            visible = bottomToastMessage != null,
-            enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
-            exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 24.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(c.surface2)
-                    .border(1.dp, c.line, RoundedCornerShape(24.dp))
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.widthIn(max = 330.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = c.mint,
                         modifier = Modifier.size(16.dp)
                     )
-                    Text(
-                        text = bottomToastMessage ?: "",
-                        color = c.text,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        lineHeight = 16.sp,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
+                },
+                onClick = {
+                    doVibrate(context)
+                    openExternalUrl(context, GITHUB_ISSUES_URL)
                 }
-            }
-        }
-    }
-}
+            )
 
-@Composable
-private fun MinimalToggleCard(
-    icon: ImageVector,
-    iconBg: Color,
-    iconTint: Color,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    val c = AppThemePalette
-    val cardBg = if (AppThemeMeta.hasArt) c.surface.copy(alpha = 0.88f) else c.surface
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(cardBg)
-            .border(1.dp, c.line, RoundedCornerShape(16.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                onCheckedChange(!checked)
-            }
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(iconBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp)
-                    )
+            CleanBarGroupDivider()
+
+            CleanBarActionRow(
+                icon = Icons.Default.Share,
+                iconBg = iconTintBg(c.violet, c.isDark),
+                iconTint = c.violet,
+                title = "Share App",
+                showChevron = true,
+                onClick = {
+                    doVibrate(context)
+                    shareCleanBarUrl(context, GITHUB_REPO_URL)
                 }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column {
-                    Text(
-                        text = title,
-                        color = c.text,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = subtitle,
-                        color = c.muted,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = c.onAccent,
-                    checkedTrackColor = c.accent,
-                    uncheckedThumbColor = c.muted,
-                    uncheckedTrackColor = c.surface2,
-                    uncheckedBorderColor = c.line
-                )
             )
         }
     }
 }
 
-@Composable
-private fun ScheduleAndTimerDialog(
-    context: Context,
-    onDismiss: () -> Unit,
-    onStateUpdated: () -> Unit,
-    onToast: (String) -> Unit
-) {
-    val c = AppThemePalette
-    var schedEnabled by remember { mutableStateOf(PreferencesHelper.isScheduleEnabled(context)) }
-    var hideHour by remember { mutableStateOf(PreferencesHelper.getScheduleHideHour(context)) }
-    var hideMinute by remember { mutableStateOf(PreferencesHelper.getScheduleHideMinute(context)) }
-    var showHour by remember { mutableStateOf(PreferencesHelper.getScheduleShowHour(context)) }
-    var showMinute by remember { mutableStateOf(PreferencesHelper.getScheduleShowMinute(context)) }
-    var selectedDays by remember { mutableStateOf(PreferencesHelper.getScheduleDays(context)) }
-    var activeTimerAt by remember { mutableStateOf(PreferencesHelper.getTimerTriggerAtMillis(context)) }
-    var activeTimerAction by remember { mutableStateOf(PreferencesHelper.getTimerAction(context)) }
-
-    val dayItems = listOf(
-        Calendar.SUNDAY to "S",
-        Calendar.MONDAY to "M",
-        Calendar.TUESDAY to "T",
-        Calendar.WEDNESDAY to "W",
-        Calendar.THURSDAY to "T",
-        Calendar.FRIDAY to "F",
-        Calendar.SATURDAY to "S"
-    )
-    val timerOptions = listOf(
-        0 to "Off",
-        15 to "15m",
-        30 to "30m",
-        60 to "1h",
-        120 to "2h",
-        240 to "4h"
-    )
-
-    val nextTimerAction = if (PreferencesHelper.isTargetHidden(context)) {
-        PreferencesHelper.TIMER_ACTION_SHOW
-    } else {
-        PreferencesHelper.TIMER_ACTION_HIDE
-    }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(c.surface)
-                .border(1.dp, c.line, RoundedCornerShape(24.dp))
-                .padding(20.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Schedule & Timer",
-                        color = c.text,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = c.muted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Quick Timer / Temporize
-                Text(
-                    text = if (nextTimerAction == PreferencesHelper.TIMER_ACTION_SHOW) "TEMPORIZE (AUTO-SHOW AFTER)"
-                    else "TEMPORIZE (AUTO-HIDE AFTER)",
-                    color = c.muted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.8.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    timerOptions.forEach { (mins, label) ->
-                        val isActiveOff = (mins == 0 && activeTimerAt == 0L)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isActiveOff) c.accent else c.bg)
-                                .border(
-                                    1.dp,
-                                    if (isActiveOff) c.accent else c.line,
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .clickable {
-                                    doVibrate(context)
-                                    if (mins == 0) {
-                                        ScheduleHelper.cancelTimer(context)
-                                        activeTimerAt = 0L
-                                        onToast("Timer cancelled")
-                                    } else {
-                                        ScheduleHelper.startTimer(context, mins, nextTimerAction)
-                                        activeTimerAt = PreferencesHelper.getTimerTriggerAtMillis(context)
-                                        activeTimerAction = nextTimerAction
-                                        val actWord = if (nextTimerAction == PreferencesHelper.TIMER_ACTION_HIDE) "hide" else "show"
-                                        onToast("Auto-$actWord set for $label")
-                                    }
-                                    onStateUpdated()
-                                }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (isActiveOff) c.onAccent else c.text,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-
-                if (activeTimerAt > System.currentTimeMillis()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    val actWord = if (activeTimerAction == PreferencesHelper.TIMER_ACTION_HIDE) "Auto-hide" else "Auto-show"
-                    Text(
-                        text = "$actWord in ${ScheduleLogic.formatRemainingDuration(activeTimerAt - System.currentTimeMillis())}",
-                        color = c.accent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-                HorizontalDivider(color = c.lineSoft)
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Daily Schedule
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Daily Schedule",
-                            color = c.text,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Automatically hide & show each day",
-                            color = c.muted,
-                            fontSize = 11.sp
-                        )
-                    }
-                    Switch(
-                        checked = schedEnabled,
-                        onCheckedChange = { schedEnabled = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = c.onAccent,
-                            checkedTrackColor = c.accent,
-                            uncheckedThumbColor = c.muted,
-                            uncheckedTrackColor = c.surface2,
-                            uncheckedBorderColor = c.line
-                        )
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // Hide Time Picker
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(c.bg)
-                            .border(1.dp, c.line, RoundedCornerShape(12.dp))
-                            .clickable {
-                                android.app.TimePickerDialog(
-                                    context,
-                                    { _, h, m ->
-                                        hideHour = h
-                                        hideMinute = m
-                                    },
-                                    hideHour,
-                                    hideMinute,
-                                    false
-                                ).show()
-                            }
-                            .padding(12.dp)
-                    ) {
-                        Column {
-                            Text("HIDE AT", color = c.muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = ScheduleLogic.formatTime12Hour(hideHour, hideMinute),
-                                color = c.coral,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    // Show Time Picker
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(c.bg)
-                            .border(1.dp, c.line, RoundedCornerShape(12.dp))
-                            .clickable {
-                                android.app.TimePickerDialog(
-                                    context,
-                                    { _, h, m ->
-                                        showHour = h
-                                        showMinute = m
-                                    },
-                                    showHour,
-                                    showMinute,
-                                    false
-                                ).show()
-                            }
-                            .padding(12.dp)
-                    ) {
-                        Column {
-                            Text("SHOW AT", color = c.muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = ScheduleLogic.formatTime12Hour(showHour, showMinute),
-                                color = c.mint,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "REPEAT DAYS",
-                        color = c.muted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp
-                    )
-                    Text(
-                        text = if (selectedDays.size == 7) "Every day" else "${selectedDays.size} of 7 days",
-                        color = c.accent,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    dayItems.forEach { (dayConst, label) ->
-                        val active = selectedDays.contains(dayConst)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(1f)
-                                .clip(CircleShape)
-                                .background(if (active) c.accent else c.bg)
-                                .border(
-                                    1.dp,
-                                    if (active) c.accent else c.line,
-                                    CircleShape
-                                )
-                                .clickable {
-                                    doVibrate(context)
-                                    selectedDays = if (active && selectedDays.size > 1) {
-                                        selectedDays - dayConst
-                                    } else {
-                                        selectedDays + dayConst
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (active) c.onAccent else c.muted.copy(alpha = 0.55f),
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = c.surface2,
-                            contentColor = c.muted
-                        ),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, c.line),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Close", fontSize = 13.sp)
-                    }
-
-                    Button(
-                        onClick = {
-                            doVibrate(context)
-                            PreferencesHelper.saveSchedule(
-                                context = context,
-                                enabled = schedEnabled,
-                                hideHour = hideHour,
-                                hideMinute = hideMinute,
-                                showHour = showHour,
-                                showMinute = showMinute,
-                                daysOfWeek = selectedDays
-                            )
-                            if (schedEnabled) {
-                                ScheduleHelper.scheduleDaily(context)
-                                onToast("✓ Daily schedule saved")
-                            } else {
-                                ScheduleHelper.cancelDaily(context)
-                                onToast("Daily schedule disabled")
-                            }
-                            onStateUpdated()
-                            onDismiss()
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = c.accent,
-                            contentColor = c.onAccent
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1.2f)
-                    ) {
-                        Text("Save", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MinimalSectionTitle(title: String) {
-    Text(
-        text = title,
-        color = AppThemePalette.muted,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 1.sp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp)
-    )
-}
-
-@Composable
-private fun MinimalCard(
-    icon: ImageVector? = null,
-    drawableId: Int? = null,
-    iconTint: Color = Color.Unspecified,
-    iconBg: Color,
-    title: String,
-    subtitle: String? = null,
-    trailingContent: @Composable () -> Unit,
-    onClick: () -> Unit
-) {
-    val c = AppThemePalette
-    val cardBg = if (AppThemeMeta.hasArt) c.surface.copy(alpha = 0.88f) else c.surface
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(cardBg)
-            .border(1.dp, c.line, RoundedCornerShape(16.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            )
-            .padding(horizontal = 14.dp, vertical = 11.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(iconBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (drawableId != null) {
-                        Icon(
-                            painter = painterResource(id = drawableId),
-                            contentDescription = null,
-                            tint = iconTint,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    } else if (icon != null) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = iconTint,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column {
-                    Text(
-                        text = title,
-                        color = c.text,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    if (subtitle != null) {
-                        Text(
-                            text = subtitle,
-                            color = c.muted,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            trailingContent()
-        }
-    }
-}
-
-/**
- * Triggers intent to open Gmail / default email client.
- */
 private fun sendEmail(context: Context) {
     val subject = "[CleanBar] Feedback"
     try {
@@ -1947,38 +845,10 @@ private fun sendEmail(context: Context) {
             putExtra(Intent.EXTRA_SUBJECT, subject)
         }
         context.startActivity(Intent.createChooser(emailIntent, "Open with..."))
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
         val clip = android.content.ClipData.newPlainText("Developer Email", DEVELOPER_EMAIL)
         clipboard?.setPrimaryClip(clip)
         Toast.makeText(context, "Email copied: $DEVELOPER_EMAIL", Toast.LENGTH_SHORT).show()
-    }
-}
-
-/**
- * Opens a web URL in browser.
- */
-private fun openBrowser(context: Context, url: String) {
-    try {
-        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-        context.startActivity(browserIntent)
-    } catch (e: Exception) {
-        Toast.makeText(context, "Cannot open link", Toast.LENGTH_SHORT).show()
-    }
-}
-
-/**
- * Shares CleanBar link.
- */
-private fun shareCleanBar(context: Context) {
-    try {
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "CleanBar")
-            putExtra(Intent.EXTRA_TEXT, GITHUB_REPO_URL)
-        }
-        context.startActivity(Intent.createChooser(shareIntent, "Share CleanBar"))
-    } catch (e: Exception) {
-        Toast.makeText(context, "Unable to share", Toast.LENGTH_SHORT).show()
     }
 }

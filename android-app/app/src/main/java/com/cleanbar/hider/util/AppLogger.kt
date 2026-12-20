@@ -7,6 +7,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.cleanbar.hider.BuildConfig
 import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
+import com.cleanbar.hider.shizuku.SystemTweaksController
 import java.text.SimpleDateFormat
 import java.util.ArrayDeque
 import java.util.Date
@@ -87,10 +88,11 @@ object AppLogger {
         sb.append("Reveal Clock in Shade: ").append(PreferencesHelper.isRevealInShadeEnabled(context)).append("\n")
         sb.append("OEM Clock Guard (auto): ").append(PreferencesHelper.isOemClockGuardEnabled(context)).append("\n")
         sb.append("Daily Schedule Enabled: ").append(PreferencesHelper.isScheduleEnabled(context)).append("\n")
-        val timerAt = PreferencesHelper.getTimerTriggerAtMillis(context)
-        sb.append("Active Timer: ").append(
-            if (timerAt > 0L) "${PreferencesHelper.getTimerAction(context)} in ${ScheduleLogic.formatRemainingDuration(timerAt - System.currentTimeMillis())}"
-            else "none"
+        val resetAt = PreferencesHelper.getBatteryResetAtMillis(context)
+        sb.append("Battery Spoof Pref: ").append(PreferencesHelper.isBatterySpoofEnabled(context)).append("\n")
+        sb.append("Battery Auto-Reset: ").append(
+            if (resetAt > System.currentTimeMillis()) ScheduleLogic.formatRemainingDuration(resetAt - System.currentTimeMillis())
+            else "${PreferencesHelper.getBatteryResetMinutes(context)}m"
         ).append("\n")
 
         if (ShizukuManager.hasPermission()) {
@@ -101,6 +103,19 @@ object AppLogger {
             sb.append("policy_control: ").append(policy.ifEmpty { "null" }).append("\n")
             sb.append("icon_blacklist (secure): ").append(blacklist.ifEmpty { "null" }).append("\n")
             sb.append("StatusBar mDisabled1: ").append(disabled.ifEmpty { "null" }).append("\n")
+
+            val bat = SystemTweaksController.readBatteryState()
+            if (bat != null) {
+                sb.append("Battery Service: level=").append(bat.level)
+                    .append(", charging=").append(bat.isCharging)
+                    .append(", spoofed=").append(bat.isSpoofed).append("\n")
+            }
+            val anim = SystemTweaksController.readAnimationScales()
+            if (anim != null) {
+                sb.append("Animation Scales: w=").append(SystemTweaksController.formatScaleArg(anim.window))
+                    .append(" t=").append(SystemTweaksController.formatScaleArg(anim.transition))
+                    .append(" a=").append(SystemTweaksController.formatScaleArg(anim.animator)).append("\n")
+            }
         }
         sb.append("```\n\n")
 

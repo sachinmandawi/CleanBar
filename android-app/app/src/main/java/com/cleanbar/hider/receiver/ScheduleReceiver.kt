@@ -11,6 +11,7 @@ import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.service.StatusBarTileService
 import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
+import com.cleanbar.hider.shizuku.SystemTweaksController
 import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleHelper
@@ -21,19 +22,37 @@ import kotlinx.coroutines.launch
 class ScheduleReceiver : BroadcastReceiver() {
 
     companion object {
-        const val ACTION_TIMER = "com.cleanbar.hider.ACTION_TIMER"
         const val ACTION_SCHEDULE_HIDE = "com.cleanbar.hider.ACTION_SCHEDULE_HIDE"
         const val ACTION_SCHEDULE_SHOW = "com.cleanbar.hider.ACTION_SCHEDULE_SHOW"
+        const val ACTION_BATTERY_RESET = "com.cleanbar.hider.ACTION_BATTERY_RESET"
     }
 
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
-        val shouldHide = when (action) {
-            ACTION_TIMER -> {
-                val timerAction = PreferencesHelper.getTimerAction(context)
-                PreferencesHelper.clearTimer(context)
-                timerAction == PreferencesHelper.TIMER_ACTION_HIDE
+
+        if (action == ACTION_BATTERY_RESET) {
+            AppLogger.i("ScheduleReceiver", "Battery auto-reset timer triggered")
+            PreferencesHelper.clearBatterySpoofState(context)
+            val pendingResult = goAsync()
+            val wakeLock = acquireWakeLock(context, "CleanBar:BatteryResetWakeLock")
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    if (ShizukuManager.hasPermission()) {
+                        SystemTweaksController.resetBattery(context)
+                    } else {
+                        AppLogger.w("ScheduleReceiver", "Shizuku permission missing for battery auto-reset")
+                    }
+                } catch (e: Throwable) {
+                    AppLogger.e("ScheduleReceiver", "Error handling battery auto-reset", e)
+                } finally {
+                    releaseWakeLock(wakeLock)
+                    pendingResult.finish()
+                }
             }
+            return
+        }
+
+        val shouldHide = when (action) {
             ACTION_SCHEDULE_HIDE -> {
                 ScheduleHelper.scheduleDaily(context)
                 true
@@ -48,15 +67,7 @@ class ScheduleReceiver : BroadcastReceiver() {
         AppLogger.i("ScheduleReceiver", "Triggered $action -> ${if (shouldHide) "HIDE" else "SHOW"}")
 
         val pendingResult = goAsync()
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        val wakeLock = try {
-            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CleanBar:ScheduleWakeLock")?.apply {
-                setReferenceCounted(false)
-                acquire(10_000L)
-            }
-        } catch (_: Throwable) {
-            null
-        }
+        val wakeLock = acquireWakeLock(context, "CleanBar:ScheduleWakeLock")
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
@@ -92,12 +103,28 @@ class ScheduleReceiver : BroadcastReceiver() {
             } catch (e: Throwable) {
                 AppLogger.e("ScheduleReceiver", "Error handling $action", e)
             } finally {
-                try {
-                    if (wakeLock?.isHeld == true) wakeLock.release()
-                } catch (_: Throwable) {
-                }
+                releaseWakeLock(wakeLock)
                 pendingResult.finish()
             }
+        }
+    }
+
+    private fun acquireWakeLock(context: Context, tag: String): PowerManager.WakeLock? {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return try {
+            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, tag)?.apply {
+                setReferenceCounted(false)
+                acquire(10_000L)
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun releaseWakeLock(wakeLock: PowerManager.WakeLock?) {
+        try {
+            if (wakeLock?.isHeld == true) wakeLock.release()
+        } catch (_: Throwable) {
         }
     }
 }

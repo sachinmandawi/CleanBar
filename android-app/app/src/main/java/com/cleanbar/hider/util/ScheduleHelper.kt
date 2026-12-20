@@ -9,9 +9,9 @@ import com.cleanbar.hider.receiver.ScheduleReceiver
 
 object ScheduleHelper {
 
-    private const val REQ_TIMER = 2001
     private const val REQ_SCHEDULE_HIDE = 2002
     private const val REQ_SCHEDULE_SHOW = 2003
+    private const val REQ_BATTERY_RESET = 2004
 
     private fun setAlarmSafe(alarmManager: AlarmManager, triggerAtMillis: Long, pendingIntent: PendingIntent) {
         try {
@@ -65,28 +65,26 @@ object ScheduleHelper {
         }
     }
 
-    /**
-     * Starts a one-shot timer ("temporize"). If status bar is currently hidden, it will
-     * auto-show when the timer ends; otherwise it will auto-hide.
-     */
-    fun startTimer(context: Context, durationMinutes: Int, targetAction: String) {
-        cancelTimer(context)
+    /* ── Battery Spoof Safety Auto-Reset ── */
+    fun startBatteryResetTimer(context: Context, durationMinutes: Int) {
+        cancelBatteryResetTimer(context)
         if (durationMinutes <= 0) return
 
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val triggerAt = System.currentTimeMillis() + (durationMinutes * 60_000L)
-        PreferencesHelper.setTimer(context, triggerAt, targetAction)
+        PreferencesHelper.setBatteryResetAtMillis(context, triggerAt)
 
-        val pi = buildPendingIntent(context, REQ_TIMER, ScheduleReceiver.ACTION_TIMER)
+        val pi = buildPendingIntent(context, REQ_BATTERY_RESET, ScheduleReceiver.ACTION_BATTERY_RESET)
         setAlarmSafe(alarmManager, triggerAt, pi)
-        AppLogger.i("ScheduleHelper", "Timer set: auto-$targetAction in ${durationMinutes}m")
+        AppLogger.i("ScheduleHelper", "Battery auto-reset set for ${durationMinutes}m")
     }
 
-    fun cancelTimer(context: Context) {
-        cancelPendingIntent(context, REQ_TIMER, ScheduleReceiver.ACTION_TIMER)
-        PreferencesHelper.clearTimer(context)
+    fun cancelBatteryResetTimer(context: Context) {
+        cancelPendingIntent(context, REQ_BATTERY_RESET, ScheduleReceiver.ACTION_BATTERY_RESET)
+        PreferencesHelper.clearBatteryResetAt(context)
     }
 
+    /* ── Daily Status Bar Schedule ── */
     fun scheduleDaily(context: Context) {
         cancelDailyAlarmsOnly(context)
         if (!PreferencesHelper.isScheduleEnabled(context)) return
@@ -130,19 +128,19 @@ object ScheduleHelper {
     }
 
     fun rescheduleAll(context: Context) {
-        // Re-arm pending timer if still in future
-        val timerAt = PreferencesHelper.getTimerTriggerAtMillis(context)
-        if (timerAt > System.currentTimeMillis()) {
-            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-            if (alarmManager != null) {
-                val pi = buildPendingIntent(context, REQ_TIMER, ScheduleReceiver.ACTION_TIMER)
-                setAlarmSafe(alarmManager, timerAt, pi)
-            }
-        } else {
-            PreferencesHelper.clearTimer(context)
-        }
-
-        // Re-arm daily schedule
         scheduleDaily(context)
+
+        if (PreferencesHelper.isBatterySpoofEnabled(context)) {
+            val resetAt = PreferencesHelper.getBatteryResetAtMillis(context)
+            if (resetAt > System.currentTimeMillis()) {
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+                if (alarmManager != null) {
+                    val pi = buildPendingIntent(context, REQ_BATTERY_RESET, ScheduleReceiver.ACTION_BATTERY_RESET)
+                    setAlarmSafe(alarmManager, resetAt, pi)
+                }
+            } else {
+                PreferencesHelper.clearBatteryResetAt(context)
+            }
+        }
     }
 }

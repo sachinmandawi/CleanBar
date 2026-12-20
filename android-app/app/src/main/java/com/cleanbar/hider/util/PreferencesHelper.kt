@@ -13,10 +13,6 @@ object PreferencesHelper {
     private const val KEY_TARGET_HIDDEN = "key_target_hidden"
     private const val KEY_REVEAL_IN_SHADE = "key_reveal_in_shade"
 
-    // Temporize / one-shot timer
-    private const val KEY_TIMER_TRIGGER_AT = "key_timer_trigger_at"
-    private const val KEY_TIMER_ACTION = "key_timer_action"
-
     // Daily schedule
     private const val KEY_SCHEDULE_ENABLED = "key_schedule_enabled"
     private const val KEY_SCHEDULE_HIDE_HOUR = "key_schedule_hide_hour"
@@ -25,8 +21,14 @@ object PreferencesHelper {
     private const val KEY_SCHEDULE_SHOW_MINUTE = "key_schedule_show_minute"
     private const val KEY_SCHEDULE_DAYS = "key_schedule_days"
 
-    const val TIMER_ACTION_SHOW = "show"
-    const val TIMER_ACTION_HIDE = "hide"
+    // Battery % spoof (temporary)
+    private const val KEY_BATTERY_SPOOF_ENABLED = "key_battery_spoof_enabled"
+    private const val KEY_BATTERY_SPOOF_LEVEL = "key_battery_spoof_level"
+    private const val KEY_BATTERY_SPOOF_CHARGING = "key_battery_spoof_charging"
+    private const val KEY_BATTERY_RESET_MINUTES = "key_battery_reset_minutes"
+    private const val KEY_BATTERY_RESET_AT = "key_battery_reset_at"
+
+    private val ALLOWED_RESET_MINUTES = setOf(5, 15, 30)
 
     private val ALL_DAYS = setOf(
         Calendar.SUNDAY.toString(),
@@ -77,7 +79,7 @@ object PreferencesHelper {
 
     /**
      * Always true: hides the status bar clock when the bar is hidden.
-     * Users who want the clock in Quick Settings can enable "Show Clock on Quick Pull" (#6).
+     * Users who want the clock in Quick Settings can enable "Show Clock on Pull" (#6).
      */
     fun isHideClock(context: Context): Boolean = true
 
@@ -105,31 +107,7 @@ object PreferencesHelper {
      */
     fun isReapplyOnShadeCloseEnabled(context: Context): Boolean = true
 
-    /* ── Temporize / One-Shot Timer (#5) ── */
-    fun getTimerTriggerAtMillis(context: Context): Long {
-        val triggerAt = getPrefs(context).getLong(KEY_TIMER_TRIGGER_AT, 0L)
-        return if (triggerAt > System.currentTimeMillis()) triggerAt else 0L
-    }
-
-    fun getTimerAction(context: Context): String {
-        return getPrefs(context).getString(KEY_TIMER_ACTION, TIMER_ACTION_SHOW) ?: TIMER_ACTION_SHOW
-    }
-
-    fun setTimer(context: Context, triggerAtMillis: Long, action: String) {
-        getPrefs(context).edit()
-            .putLong(KEY_TIMER_TRIGGER_AT, triggerAtMillis)
-            .putString(KEY_TIMER_ACTION, action)
-            .apply()
-    }
-
-    fun clearTimer(context: Context) {
-        getPrefs(context).edit()
-            .remove(KEY_TIMER_TRIGGER_AT)
-            .remove(KEY_TIMER_ACTION)
-            .apply()
-    }
-
-    /* ── Daily Schedule (#5) ── */
+    /* ── Daily Schedule ── */
     fun isScheduleEnabled(context: Context): Boolean {
         return getPrefs(context).getBoolean(KEY_SCHEDULE_ENABLED, false)
     }
@@ -173,6 +151,62 @@ object PreferencesHelper {
             .putInt(KEY_SCHEDULE_SHOW_HOUR, showHour.coerceIn(0, 23))
             .putInt(KEY_SCHEDULE_SHOW_MINUTE, showMinute.coerceIn(0, 59))
             .putStringSet(KEY_SCHEDULE_DAYS, cleanDays)
+            .apply()
+    }
+
+    /* ── Battery % Spoof (Temporary) ── */
+    fun isBatterySpoofEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_BATTERY_SPOOF_ENABLED, false)
+    }
+
+    fun setBatterySpoofEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_BATTERY_SPOOF_ENABLED, enabled).apply()
+    }
+
+    fun getBatterySpoofLevel(context: Context): Int {
+        return getPrefs(context).getInt(KEY_BATTERY_SPOOF_LEVEL, 85).coerceIn(1, 100)
+    }
+
+    fun setBatterySpoofLevel(context: Context, level: Int) {
+        getPrefs(context).edit().putInt(KEY_BATTERY_SPOOF_LEVEL, level.coerceIn(1, 100)).apply()
+    }
+
+    fun isBatterySpoofCharging(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_BATTERY_SPOOF_CHARGING, false)
+    }
+
+    fun setBatterySpoofCharging(context: Context, charging: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_BATTERY_SPOOF_CHARGING, charging).apply()
+    }
+
+    fun getBatteryResetMinutes(context: Context): Int {
+        val raw = getPrefs(context).getInt(KEY_BATTERY_RESET_MINUTES, 15)
+        return if (raw in ALLOWED_RESET_MINUTES) raw else 15
+    }
+
+    fun setBatteryResetMinutes(context: Context, minutes: Int) {
+        val clean = if (minutes in ALLOWED_RESET_MINUTES) minutes else 15
+        getPrefs(context).edit().putInt(KEY_BATTERY_RESET_MINUTES, clean).apply()
+    }
+
+    fun getBatteryResetAtMillis(context: Context): Long {
+        val triggerAt = getPrefs(context).getLong(KEY_BATTERY_RESET_AT, 0L)
+        return if (triggerAt > 0L) triggerAt else 0L
+    }
+
+    fun setBatteryResetAtMillis(context: Context, triggerAtMillis: Long) {
+        getPrefs(context).edit().putLong(KEY_BATTERY_RESET_AT, triggerAtMillis).apply()
+    }
+
+    fun clearBatteryResetAt(context: Context) {
+        getPrefs(context).edit().remove(KEY_BATTERY_RESET_AT).apply()
+    }
+
+    fun clearBatterySpoofState(context: Context) {
+        getPrefs(context).edit()
+            .putBoolean(KEY_BATTERY_SPOOF_ENABLED, false)
+            .putBoolean(KEY_BATTERY_SPOOF_CHARGING, false)
+            .remove(KEY_BATTERY_RESET_AT)
             .apply()
     }
 }
