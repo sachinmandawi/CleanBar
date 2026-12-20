@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,6 +67,13 @@ private data class InstalledApp(
     val packageName: String
 )
 
+private enum class AppRuleFilter(val label: String) {
+    ALL("All"),
+    HIDE("Hide"),
+    SHOW("Show"),
+    NONE("No rule")
+}
+
 @Composable
 fun AppRulesScreen(
     onBack: () -> Unit,
@@ -84,6 +92,7 @@ fun AppRulesScreen(
 
     var apps by remember { mutableStateOf<List<InstalledApp>?>(null) }
     var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf(AppRuleFilter.ALL) }
     var rules by remember { mutableStateOf(PreferencesHelper.getAppRules(context)) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
 
@@ -138,15 +147,22 @@ fun AppRulesScreen(
         )
     }
 
-    val filtered = remember(apps, query) {
-        val all = apps ?: emptyList()
-        val q = query.trim().lowercase()
-        if (q.isEmpty()) all else all.filter {
-            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
-        }
-    }
     val hideCount = rules.values.count { it == AppRuleMode.HIDE }
     val showCount = rules.values.count { it == AppRuleMode.SHOW }
+
+    val filtered = remember(apps, query, filter, rules) {
+        val all = apps ?: emptyList()
+        val q = query.trim().lowercase()
+        val searched = if (q.isEmpty()) all else all.filter {
+            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        }
+        when (filter) {
+            AppRuleFilter.ALL -> searched
+            AppRuleFilter.HIDE -> searched.filter { rules[it.packageName] == AppRuleMode.HIDE }
+            AppRuleFilter.SHOW -> searched.filter { rules[it.packageName] == AppRuleMode.SHOW }
+            AppRuleFilter.NONE -> searched.filter { rules[it.packageName] == null }
+        }
+    }
 
     androidx.activity.compose.BackHandler(enabled = true) {
         doVibrate(context)
@@ -250,6 +266,45 @@ fun AppRulesScreen(
                         unfocusedContainerColor = Color.Transparent
                     )
                 )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(AppRuleFilter.entries) { option ->
+                        val selected = filter == option
+                        val count = when (option) {
+                            AppRuleFilter.ALL -> apps?.size ?: 0
+                            AppRuleFilter.HIDE -> hideCount
+                            AppRuleFilter.SHOW -> showCount
+                            AppRuleFilter.NONE -> (apps?.size ?: 0) - hideCount - showCount
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) c.accent else c.surface2)
+                                .border(1.dp, if (selected) c.accent else c.line, RoundedCornerShape(10.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    doVibrate(context)
+                                    filter = option
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = "${option.label} $count",
+                                color = if (selected) c.onAccent else c.muted,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(14.dp))
             }
