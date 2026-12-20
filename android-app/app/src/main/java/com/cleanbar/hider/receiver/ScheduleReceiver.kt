@@ -74,19 +74,36 @@ class ScheduleReceiver : BroadcastReceiver() {
                 if (shouldHide) {
                     PreferencesHelper.setTargetHidden(context, true)
                     if (ShizukuManager.hasPermission()) {
-                        ImmersiveController.hideStatusBar(context, resetFirst = true, refreshPolicy = true)
+                        val res = ImmersiveController.hideStatusBar(context, resetFirst = true, refreshPolicy = true)
+                        if (res.isSuccess) {
+                            if (PreferencesHelper.isPersistentModeEnabled(context)) {
+                                KeepAliveService.start(context, skipInitialReapply = true)
+                            }
+                        } else {
+                            // Roll back so stored state matches the still-visible bar
+                            PreferencesHelper.setTargetHidden(context, false)
+                            AppLogger.w("ScheduleReceiver", "Scheduled hide failed: ${res.exceptionOrNull()?.message}")
+                        }
                     } else {
                         AppLogger.w("ScheduleReceiver", "Shizuku permission missing for scheduled hide")
-                    }
-                    if (PreferencesHelper.isPersistentModeEnabled(context)) {
-                        KeepAliveService.start(context, skipInitialReapply = true)
+                        if (PreferencesHelper.isPersistentModeEnabled(context)) {
+                            KeepAliveService.start(context, skipInitialReapply = true)
+                        }
                     }
                 } else {
-                    PreferencesHelper.setTargetHidden(context, false)
-                    KeepAliveService.stop(context, markVisible = true)
                     if (ShizukuManager.hasPermission()) {
-                        ImmersiveController.resetToDefault(context)
+                        val res = ImmersiveController.resetToDefault(context)
+                        if (res.isSuccess) {
+                            PreferencesHelper.setTargetHidden(context, false)
+                            KeepAliveService.stop(context, markVisible = true)
+                        } else {
+                            // Roll back so stored state matches the still-hidden bar
+                            PreferencesHelper.setTargetHidden(context, true)
+                            AppLogger.w("ScheduleReceiver", "Scheduled show failed: ${res.exceptionOrNull()?.message}")
+                        }
                     } else {
+                        PreferencesHelper.setTargetHidden(context, false)
+                        KeepAliveService.stop(context, markVisible = true)
                         AppLogger.w("ScheduleReceiver", "Shizuku permission missing for scheduled show")
                     }
                 }

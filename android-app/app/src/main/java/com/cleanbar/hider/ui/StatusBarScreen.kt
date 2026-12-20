@@ -63,6 +63,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.service.StatusBarTileService
 import com.cleanbar.hider.shizuku.ImmersiveController
+import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleHelper
 import com.cleanbar.hider.util.ScheduleLogic
@@ -134,6 +135,49 @@ fun StatusBarScreen(
             ScheduleHelper.scheduleDaily(context)
         } else {
             ScheduleHelper.cancelDaily(context)
+        }
+    }
+
+    /**
+     * When the daily schedule is switched on while the current time already falls
+     * inside the hide window, apply the hide immediately instead of waiting for
+     * the next hide alarm (which could be days away). Quiet: silently skips
+     * when Shizuku is unavailable — the alarms will still fire later.
+     */
+    fun enforceScheduleOnEnable() {
+        if (isProcessing || isHidden) return
+        val inWindow = ScheduleLogic.isWithinHideWindow(
+            hideHour = hideHour,
+            hideMinute = hideMinute,
+            showHour = showHour,
+            showMinute = showMinute,
+            daysOfWeek = selectedDays,
+            nowMillis = System.currentTimeMillis()
+        )
+        if (!inWindow) return
+        if (!ShizukuManager.hasPermission()) return
+
+        isProcessing = true
+        coroutineScope.launch {
+            try {
+                PreferencesHelper.setTargetHidden(context, true)
+                val res = ImmersiveController.hideStatusBar(
+                    context = context,
+                    resetFirst = PreferencesHelper.isOemClockGuardEnabled(context)
+                )
+                if (res.isSuccess) {
+                    isHidden = true
+                    if (PreferencesHelper.isPersistentModeEnabled(context)) {
+                        onRequestNotificationPermission()
+                        KeepAliveService.start(context, skipInitialReapply = true)
+                    }
+                    updateQsTile()
+                } else {
+                    PreferencesHelper.setTargetHidden(context, false)
+                }
+            } finally {
+                isProcessing = false
+            }
         }
     }
 
@@ -336,6 +380,7 @@ fun StatusBarScreen(
                     doVibrate(context)
                     schedEnabled = enabled
                     persistSchedule(enabled)
+                    if (enabled) enforceScheduleOnEnable()
                     showToast(if (enabled) "Daily schedule active" else "Daily schedule disabled")
                 }
             )

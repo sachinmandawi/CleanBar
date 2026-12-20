@@ -1,5 +1,6 @@
 package com.cleanbar.hider.ui
 
+import android.app.AlarmManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -110,6 +112,12 @@ fun AboutScreen(
     var updateResult by remember { mutableStateOf<UpdateChecker.UpdateResult?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
 
+    fun currentCanExactAlarm(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+        return am?.canScheduleExactAlarms() ?: false
+    }
+
     var isBatteryOptimized by remember {
         mutableStateOf(
             runCatching {
@@ -118,6 +126,7 @@ fun AboutScreen(
             }.getOrDefault(false)
         )
     }
+    var canExactAlarm by remember { mutableStateOf(currentCanExactAlarm()) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -125,6 +134,7 @@ fun AboutScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
                 isBatteryOptimized = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+                canExactAlarm = currentCanExactAlarm()
                 onRefreshShizukuStatus()
             }
         }
@@ -671,6 +681,42 @@ fun AboutScreen(
                         }
                     } catch (_: Exception) {
                         triggerBottomToast("Could not open battery settings")
+                    }
+                }
+            )
+
+            CleanBarGroupDivider()
+
+            val exactAlarmColor = if (canExactAlarm) c.mint else c.amber
+            CleanBarActionRow(
+                icon = Icons.Default.Timer,
+                iconBg = iconTintBg(exactAlarmColor, c.isDark),
+                iconTint = exactAlarmColor,
+                title = "Exact Alarms",
+                badgeText = if (canExactAlarm) "Allowed" else "Allow",
+                badgeTint = exactAlarmColor,
+                onClick = {
+                    doVibrate(context)
+                    if (currentCanExactAlarm()) {
+                        triggerBottomToast("Exact alarms already allowed")
+                    } else {
+                        try {
+                            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                data = Uri.parse("package:${context.packageName}")
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        } catch (_: Exception) {
+                            try {
+                                val fallbackIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(fallbackIntent)
+                            } catch (_: Exception) {
+                                triggerBottomToast("Could not open alarm settings")
+                            }
+                        }
                     }
                 }
             )

@@ -47,11 +47,12 @@ class StatusBarTileService : TileService() {
             return
         }
 
-        val isCurrentlyActive = (tile.state == Tile.STATE_ACTIVE)
-
         scope.launch {
             try {
-                if (isCurrentlyActive) {
+                // Decide from the live system state, not the cached tile state:
+                // the bar may have been toggled from the app/schedule since the tile was drawn.
+                val isCurrentlyHidden = ImmersiveController.isCurrentlyHidden(this@StatusBarTileService)
+                if (isCurrentlyHidden) {
                     PreferencesHelper.setTargetHidden(this@StatusBarTileService, false)
                     val res = ImmersiveController.resetToDefault(this@StatusBarTileService)
                     if (res.isSuccess) {

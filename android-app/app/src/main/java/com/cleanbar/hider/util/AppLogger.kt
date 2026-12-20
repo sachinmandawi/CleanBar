@@ -18,7 +18,8 @@ object AppLogger {
     private const val MAX_LOGS = 150
     private val logQueue = ArrayDeque<LogEntry>()
     private val lock = Any()
-    private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault())
+    // NOTE: no shared SimpleDateFormat field — it is not thread-safe and
+    // getFormattedDiagnosticReport() can be called from concurrent coroutines.
 
     data class LogEntry(
         val timestamp: Long,
@@ -69,6 +70,12 @@ object AppLogger {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val isBatteryExempt = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
         val areNotificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        val canExactAlarms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager
+            am?.canScheduleExactAlarms() ?: false
+        } else {
+            true
+        }
 
         val sb = StringBuilder()
         sb.append("### CleanBar Diagnostic Report\n")
@@ -83,6 +90,7 @@ object AppLogger {
         sb.append("Shizuku Permission: ").append(ShizukuManager.hasPermission()).append("\n")
         sb.append("Battery Optimization Exempt: ").append(isBatteryExempt).append("\n")
         sb.append("Notifications Enabled: ").append(areNotificationsEnabled).append("\n")
+        sb.append("Exact Alarms Allowed: ").append(canExactAlarms).append("\n")
         sb.append("Target Status Bar Hidden: ").append(PreferencesHelper.isTargetHidden(context)).append("\n")
         sb.append("Auto-Reapply on Unlock: ").append(PreferencesHelper.isPersistentModeEnabled(context)).append("\n")
         sb.append("Reveal Clock in Shade: ").append(PreferencesHelper.isRevealInShadeEnabled(context)).append("\n")
@@ -125,6 +133,7 @@ object AppLogger {
         if (currentLogs.isEmpty()) {
             sb.append("No events logged yet.\n")
         } else {
+            val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault())
             for (entry in currentLogs) {
                 val time = timeFormat.format(Date(entry.timestamp))
                 sb.append("[").append(time).append("] [").append(entry.level).append("] [")

@@ -47,9 +47,12 @@ class BootReceiver : BroadcastReceiver() {
             PreferencesHelper.isBatterySpoofEnabled(context) &&
             PreferencesHelper.getBatteryResetAtMillis(context) <= System.currentTimeMillis()
 
-        var shouldBeHidden = PreferencesHelper.isTargetHidden(context)
+        val wasHidden = PreferencesHelper.isTargetHidden(context)
+        var shouldBeHidden = wasHidden
 
-        // If a daily schedule is enabled, enforce its current window after reboot/time change
+        // If a daily schedule is enabled, enforce its current window after reboot/time change.
+        // Outside the window the bar must be restored too (e.g. show alarm was missed while
+        // the device was off) — previously a stale hidden state survived reboots indefinitely.
         if (PreferencesHelper.isScheduleEnabled(context)) {
             val inHideWindow = ScheduleLogic.isWithinHideWindow(
                 hideHour = PreferencesHelper.getScheduleHideHour(context),
@@ -59,18 +62,20 @@ class BootReceiver : BroadcastReceiver() {
                 daysOfWeek = PreferencesHelper.getScheduleDays(context),
                 nowMillis = System.currentTimeMillis()
             )
-            if (inHideWindow) {
-                shouldBeHidden = true
-                PreferencesHelper.setTargetHidden(context, true)
-            }
+            shouldBeHidden = inHideWindow
+            PreferencesHelper.setTargetHidden(context, inHideWindow)
         }
+
+        val needsShowRestore = !shouldBeHidden && wasHidden
 
         val isPersistent = PreferencesHelper.isPersistentModeEnabled(context)
         if (shouldBeHidden && isPersistent) {
             KeepAliveService.start(context, skipInitialReapply = true)
+        } else if (needsShowRestore) {
+            KeepAliveService.stop(context, markVisible = true)
         }
 
-        if ((shouldBeHidden || batteryResetExpired) && ShizukuManager.hasPermission()) {
+        if ((shouldBeHidden || needsShowRestore || batteryResetExpired) && ShizukuManager.hasPermission()) {
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
@@ -79,6 +84,8 @@ class BootReceiver : BroadcastReceiver() {
                     }
                     if (shouldBeHidden) {
                         ImmersiveController.hideStatusBar(context, resetFirst = true, refreshPolicy = true)
+                    } else if (needsShowRestore) {
+                        ImmersiveController.resetToDefault(context)
                     }
                 } catch (e: Throwable) {
                     AppLogger.e("BootReceiver", "Failed to process $action", e)
