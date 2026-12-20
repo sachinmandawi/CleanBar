@@ -207,9 +207,19 @@ class KeepAliveService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val hasRules = PreferencesHelper.hasAnyAppRules(this)
+        val persistent = PreferencesHelper.isPersistentModeEnabled(this) &&
+            PreferencesHelper.isTargetHidden(this)
+        val text = when {
+            persistent && hasRules -> "Auto-reapply active • App rules active"
+            persistent -> "Status bar hidden • Auto-reapply active"
+            hasRules -> "App rules active"
+            else -> "CleanBar service active"
+        }
+
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("CleanBar Active")
-            .setContentText("Status bar hidden • Auto-reapply active")
+            .setContentText(text)
             .setSmallIcon(R.drawable.ic_cleanbar_logo_vector)
             .setColor(0xFF2563EB.toInt())
             .setContentIntent(pendingIntent)
@@ -545,6 +555,14 @@ class KeepAliveService : Service() {
                             }
                         } else {
                             lastFgPackage = null
+                        }
+                        // No rules left and nothing else needs the service -> stop.
+                        val needsService = PreferencesHelper.isPersistentModeEnabled(this@KeepAliveService) ||
+                            PreferencesHelper.isTargetHidden(this@KeepAliveService)
+                        if (!needsService) {
+                            AppLogger.i("KeepAliveService", "No app rules and no persistent hide -> stopping")
+                            stopSelf()
+                            break
                         }
                         continue
                     }

@@ -412,4 +412,29 @@ object PreferencesHelper {
             Result.failure(t)
         }
     }
+
+    fun resetAllSettings(context: Context) {
+        getPrefs(context).edit()
+            .remove(KEY_TARGET_HIDDEN)
+            .remove(KEY_PERSISTENT_MODE)
+            .remove(KEY_REVEAL_IN_SHADE)
+            .remove(KEY_HIDE_CLOCK_GROUP)
+            .remove(KEY_HIDE_SYSTEM_ICONS)
+            .remove(KEY_HIDE_NOTIFICATION_ICONS)
+            .remove(KEY_SCHEDULE_ENABLED)
+            .remove(KEY_SCHEDULE_HIDE_HOUR)
+            .remove(KEY_SCHEDULE_HIDE_MINUTE)
+            .remove(KEY_SCHEDULE_SHOW_HOUR)
+            .remove(KEY_SCHEDULE_SHOW_MINUTE)
+            .remove(KEY_SCHEDULE_DAYS)
+            .remove(KEY_BATTERY_SPOOF_ENABLED)
+            .remove(KEY_BATTERY_SPOOF_LEVEL)
+            .remove(KEY_BATTERY_SPOOF_CHARGING)
+            .remove(KEY_BATTERY_RESET_MINUTES)
+            .remove(KEY_ANIM_WINDOW)
+            .remove(KEY_ANIM_TRANSITION)
+            .remove(KEY_ANIM_ANIMATOR)
+            .remove(KEY_APP_RULES)
+            .apply()
+    }
 }

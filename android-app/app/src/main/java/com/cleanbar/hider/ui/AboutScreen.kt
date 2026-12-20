@@ -195,6 +195,22 @@ fun AboutScreen(
             }.onSuccess {
                 coroutineScope.launch {
                     runCatching {
+                        // Reconcile schedule alarms with imported settings.
+                        if (PreferencesHelper.isScheduleEnabled(context)) {
+                            com.cleanbar.hider.util.ScheduleHelper.scheduleNextEvent(context)
+                        } else {
+                            com.cleanbar.hider.util.ScheduleHelper.cancelAll(context)
+                        }
+
+                        val needsService = PreferencesHelper.isPersistentModeEnabled(context) ||
+                            PreferencesHelper.isTargetHidden(context) ||
+                            PreferencesHelper.hasAnyAppRules(context)
+                        if (needsService) {
+                            KeepAliveService.start(context, skipInitialReapply = true)
+                        } else {
+                            KeepAliveService.stop(context, markVisible = false)
+                        }
+
                         if (PreferencesHelper.isTargetHidden(context)) {
                             ImmersiveController.applyQuietHide(context, refreshPolicy = true)
                         } else {
@@ -425,7 +441,7 @@ fun AboutScreen(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
-                        text = "Resets Status Bar, Battery Spoof, Animation Scales, and daily schedules back to system defaults.",
+                        text = "Resets Status Bar, icon groups, per-app rules, Battery Spoof, Animation Scales, and schedules back to defaults.",
                         color = c.muted,
                         fontSize = 12.sp,
                         textAlign = TextAlign.Center,
@@ -457,24 +473,15 @@ fun AboutScreen(
                                 doVibrate(context)
                                 coroutineScope.launch {
                                     try {
-                                        val prevTargetHidden = PreferencesHelper.isTargetHidden(context)
-                                        PreferencesHelper.setTargetHidden(context, false)
-
                                         val barRes = ImmersiveController.resetToDefault(context)
-                                        if (barRes.isSuccess) {
-                                            PreferencesHelper.setPersistentModeEnabled(context, false)
-                                            ScheduleHelper.cancelDaily(context)
-                                            KeepAliveService.stop(context, markVisible = true)
-                                        } else {
-                                            PreferencesHelper.setTargetHidden(context, prevTargetHidden)
-                                        }
-
                                         val batRes = SystemTweaksController.resetBattery(context)
-                                        if (batRes.isSuccess) {
-                                            ScheduleHelper.cancelBatteryResetTimer(context)
-                                        }
-
                                         val animRes = SystemTweaksController.resetAnimationScales(context)
+
+                                        // Clear all app settings (including app rules / icon groups / schedule).
+                                        PreferencesHelper.resetAllSettings(context)
+                                        ScheduleHelper.cancelDaily(context)
+                                        ScheduleHelper.cancelBatteryResetTimer(context)
+                                        KeepAliveService.stop(context, markVisible = true)
 
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                                             try {

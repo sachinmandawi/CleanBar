@@ -25,3 +25,6 @@ Thumbs.db
 # Downloaded CI artifacts
 audit-build/
 pericon-build/
+
+rules-build/
+rules-build-fix/
