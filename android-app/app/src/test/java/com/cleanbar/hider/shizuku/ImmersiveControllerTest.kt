@@ -179,4 +179,95 @@ class ImmersiveControllerTest {
             )
         )
     }
+
+    @Test
+    fun buildDisableFlagArg_allGroupCombinations() {
+        assertEquals(
+            "clock",
+            ImmersiveController.buildDisableFlagArg(hideClock = true, hideSystemIcons = false, hideNotificationIcons = false)
+        )
+        assertEquals(
+            "system-icons",
+            ImmersiveController.buildDisableFlagArg(hideClock = false, hideSystemIcons = true, hideNotificationIcons = false)
+        )
+        assertEquals(
+            "notification-icons",
+            ImmersiveController.buildDisableFlagArg(hideClock = false, hideSystemIcons = false, hideNotificationIcons = true)
+        )
+        assertEquals(
+            "clock notification-icons",
+            ImmersiveController.buildDisableFlagArg(hideClock = true, hideSystemIcons = false, hideNotificationIcons = true)
+        )
+        assertEquals(
+            "system-icons notification-icons",
+            ImmersiveController.buildDisableFlagArg(hideClock = false, hideSystemIcons = true, hideNotificationIcons = true)
+        )
+        assertEquals(
+            "none",
+            ImmersiveController.buildDisableFlagArg(hideClock = false, hideSystemIcons = false, hideNotificationIcons = false)
+        )
+        assertEquals(
+            "system-icons clock notification-icons",
+            ImmersiveController.buildDisableFlagArg(hideClock = true, hideSystemIcons = true, hideNotificationIcons = true)
+        )
+    }
+
+    @Test
+    fun buildDisableFlagMask_matchesStatusBarBits() {
+        assertEquals(0x920000, ImmersiveController.buildDisableFlagMask(true, true, true))
+        assertEquals(0x800000, ImmersiveController.buildDisableFlagMask(true, false, false))
+        assertEquals(0x100000, ImmersiveController.buildDisableFlagMask(false, true, false))
+        assertEquals(0x20000, ImmersiveController.buildDisableFlagMask(false, false, true))
+        assertEquals(0, ImmersiveController.buildDisableFlagMask(false, false, false))
+    }
+
+    @Test
+    fun buildHideCommand_partialModeClearsPolicyAndSkipsImmersive() {
+        val clockOnly = ImmersiveController.buildHideCommand(
+            hideClock = true,
+            keepIconsInShade = true,
+            resetFirst = false,
+            hideSystemIcons = false,
+            hideNotificationIcons = false
+        )
+        assertTrue(clockOnly.contains("cmd statusbar send-disable-flag clock"))
+        assertFalse(clockOnly.contains("system-icons"))
+        assertFalse(clockOnly.contains("immersive.status=*"))
+        assertTrue(clockOnly.contains("policy_control \"\""))
+
+        val notifOnly = ImmersiveController.buildHideCommand(
+            hideClock = false,
+            keepIconsInShade = true,
+            resetFirst = false,
+            hideSystemIcons = false,
+            hideNotificationIcons = true
+        )
+        assertTrue(notifOnly.contains("cmd statusbar send-disable-flag notification-icons"))
+        assertFalse(notifOnly.contains("system-icons"))
+        assertFalse(notifOnly.contains("immersive.status=*"))
+    }
+
+    @Test
+    fun buildHideCommand_fullModeStillSetsImmersivePolicy() {
+        val cmd = ImmersiveController.buildHideCommand(
+            hideClock = true,
+            keepIconsInShade = true,
+            resetFirst = false,
+            hideSystemIcons = true,
+            hideNotificationIcons = true
+        )
+        assertTrue(cmd.contains("cmd statusbar send-disable-flag system-icons clock notification-icons"))
+        assertTrue(cmd.contains("settings put global policy_control immersive.status=*"))
+    }
+
+    @Test
+    fun parseDisabledMask_extractsOnlyCleanBarBits() {
+        assertEquals(0x920000, ImmersiveController.parseDisabledMask("mDisabled1=0x920000"))
+        assertEquals(
+            0x820000,
+            ImmersiveController.parseDisabledMask("mDisabled1=0x800000\nmDisabled1=0x20000")
+        )
+        assertEquals(0, ImmersiveController.parseDisabledMask("mDisabled1=0x12F0"))
+        assertEquals(0, ImmersiveController.parseDisabledMask(""))
+    }
 }

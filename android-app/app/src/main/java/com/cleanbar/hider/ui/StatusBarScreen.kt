@@ -23,9 +23,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SwipeDown
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -90,6 +93,10 @@ fun StatusBarScreen(
     var isProcessing by remember { mutableStateOf(false) }
     var revealInShade by remember { mutableStateOf(PreferencesHelper.isRevealInShadeEnabled(context)) }
     var isPersistentMode by remember { mutableStateOf(PreferencesHelper.isPersistentModeEnabled(context)) }
+
+    var hideClockGroup by remember { mutableStateOf(PreferencesHelper.isHideClockGroup(context)) }
+    var hideSystemIcons by remember { mutableStateOf(PreferencesHelper.isHideSystemIcons(context)) }
+    var hideNotificationIcons by remember { mutableStateOf(PreferencesHelper.isHideNotificationIcons(context)) }
 
     var schedEnabled by remember { mutableStateOf(PreferencesHelper.isScheduleEnabled(context)) }
     var hideHour by remember { mutableIntStateOf(PreferencesHelper.getScheduleHideHour(context)) }
@@ -181,6 +188,70 @@ fun StatusBarScreen(
         }
     }
 
+    /**
+     * Applies the current visibility target: full hide/show from the master
+     * switch, or a quiet re-apply after an icon-group toggle changes.
+     */
+    fun applyVisibility(wantHidden: Boolean, announce: Boolean = true) {
+        if (isProcessing) return
+        if (!ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
+            return
+        }
+        isProcessing = true
+        coroutineScope.launch {
+            try {
+                if (wantHidden) {
+                    PreferencesHelper.setTargetHidden(context, true)
+                    val res = ImmersiveController.hideStatusBar(
+                        context = context,
+                        resetFirst = PreferencesHelper.isOemClockGuardEnabled(context)
+                    )
+                    if (res.isSuccess) {
+                        // Effective state follows the icon groups: turning every
+                        // group off means nothing is hidden anymore.
+                        val anyGroup = PreferencesHelper.hasAnyHiddenGroup(context)
+                        isHidden = anyGroup
+                        PreferencesHelper.setTargetHidden(context, anyGroup)
+                        if (anyGroup) {
+                            if (PreferencesHelper.isPersistentModeEnabled(context)) {
+                                onRequestNotificationPermission()
+                                KeepAliveService.start(context, skipInitialReapply = true)
+                            }
+                            if (announce) showToast("Status bar hidden")
+                        } else {
+                            KeepAliveService.stop(context, markVisible = true)
+                            showToast("Status bar visible")
+                        }
+                    } else {
+                        PreferencesHelper.setTargetHidden(context, false)
+                        showToast(res.exceptionOrNull()?.message ?: "Failed to hide")
+                    }
+                } else {
+                    PreferencesHelper.setTargetHidden(context, false)
+                    val res = ImmersiveController.resetToDefault(context)
+                    if (res.isSuccess) {
+                        KeepAliveService.stop(context, markVisible = true)
+                        isHidden = false
+                        showToast("Status bar visible")
+                    } else {
+                        PreferencesHelper.setTargetHidden(context, true)
+                        showToast(res.exceptionOrNull()?.message ?: "Failed to restore")
+                    }
+                }
+                updateQsTile()
+            } finally {
+                isProcessing = false
+            }
+        }
+    }
+
+    fun onIconGroupChanged() {
+        if (isHidden) {
+            applyVisibility(true, announce = false)
+        }
+        showToast("Icons updated")
+    }
+
     LaunchedEffect(hasShizukuPermission, isShizukuActive) {
         if (!isProcessing) {
             val liveHidden = ImmersiveController.isCurrentlyHidden(context)
@@ -264,46 +335,11 @@ fun StatusBarScreen(
                 onCheckedChange = { wantHide ->
                     if (isProcessing) return@CleanBarSwitchRow
                     doVibrate(context)
-                    if (!ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
+                    if (wantHide && !PreferencesHelper.hasAnyHiddenGroup(context)) {
+                        showToast("Select at least one icon to hide")
                         return@CleanBarSwitchRow
                     }
-                    isProcessing = true
-                    coroutineScope.launch {
-                        try {
-                            if (wantHide) {
-                                PreferencesHelper.setTargetHidden(context, true)
-                                val res = ImmersiveController.hideStatusBar(
-                                    context = context,
-                                    resetFirst = PreferencesHelper.isOemClockGuardEnabled(context)
-                                )
-                                if (res.isSuccess) {
-                                    isHidden = true
-                                    if (PreferencesHelper.isPersistentModeEnabled(context)) {
-                                        onRequestNotificationPermission()
-                                        KeepAliveService.start(context, skipInitialReapply = true)
-                                    }
-                                    showToast("Status bar hidden")
-                                } else {
-                                    PreferencesHelper.setTargetHidden(context, false)
-                                    showToast(res.exceptionOrNull()?.message ?: "Failed to hide")
-                                }
-                            } else {
-                                PreferencesHelper.setTargetHidden(context, false)
-                                val res = ImmersiveController.resetToDefault(context)
-                                if (res.isSuccess) {
-                                    KeepAliveService.stop(context, markVisible = true)
-                                    isHidden = false
-                                    showToast("Status bar visible")
-                                } else {
-                                    PreferencesHelper.setTargetHidden(context, true)
-                                    showToast(res.exceptionOrNull()?.message ?: "Failed to restore")
-                                }
-                            }
-                            updateQsTile()
-                        } finally {
-                            isProcessing = false
-                        }
-                    }
+                    applyVisibility(wantHide)
                 }
             )
 
@@ -328,6 +364,64 @@ fun StatusBarScreen(
                         }
                     }
                     showToast(if (enabled) "Clock reveal enabled" else "Clock reveal disabled")
+                }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // ICON GROUPS
+        CleanBarSectionTitle(title = "Icons")
+        CleanBarGroupCard {
+            CleanBarSwitchRow(
+                icon = Icons.Default.Schedule,
+                iconBg = if (hideClockGroup) iconTintBg(c.coral, c.isDark) else c.surface2,
+                iconTint = if (hideClockGroup) c.coral else c.muted,
+                title = "Clock",
+                subtitle = "Status bar clock",
+                checked = hideClockGroup,
+                activeTrackColor = c.coral,
+                onCheckedChange = { enabled ->
+                    doVibrate(context)
+                    hideClockGroup = enabled
+                    PreferencesHelper.setHideClockGroup(context, enabled)
+                    onIconGroupChanged()
+                }
+            )
+
+            CleanBarGroupDivider(startPadding = 14.dp)
+
+            CleanBarSwitchRow(
+                icon = Icons.Default.Wifi,
+                iconBg = if (hideSystemIcons) iconTintBg(c.coral, c.isDark) else c.surface2,
+                iconTint = if (hideSystemIcons) c.coral else c.muted,
+                title = "System Icons",
+                subtitle = "Wi-Fi, signal, battery & more",
+                checked = hideSystemIcons,
+                activeTrackColor = c.coral,
+                onCheckedChange = { enabled ->
+                    doVibrate(context)
+                    hideSystemIcons = enabled
+                    PreferencesHelper.setHideSystemIcons(context, enabled)
+                    onIconGroupChanged()
+                }
+            )
+
+            CleanBarGroupDivider(startPadding = 14.dp)
+
+            CleanBarSwitchRow(
+                icon = Icons.Default.Notifications,
+                iconBg = if (hideNotificationIcons) iconTintBg(c.coral, c.isDark) else c.surface2,
+                iconTint = if (hideNotificationIcons) c.coral else c.muted,
+                title = "Notification Icons",
+                subtitle = "App notification icons",
+                checked = hideNotificationIcons,
+                activeTrackColor = c.coral,
+                onCheckedChange = { enabled ->
+                    doVibrate(context)
+                    hideNotificationIcons = enabled
+                    PreferencesHelper.setHideNotificationIcons(context, enabled)
+                    onIconGroupChanged()
                 }
             )
         }

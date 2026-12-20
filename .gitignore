@@ -21,3 +21,7 @@ Thumbs.db
 *.tmp
 
 *.idsig
+
+# Downloaded CI artifacts
+audit-build/
+pericon-build/

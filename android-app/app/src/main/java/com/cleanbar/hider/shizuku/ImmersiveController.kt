@@ -22,12 +22,28 @@ object ImmersiveController {
     private val DISABLED1_REGEX = Regex("""mDisabled1\s*=\s*0[xX]([0-9a-fA-F]+)""")
     private val CURRENT_FOCUS_REGEX = Regex("""mCurrentFocus\s*=\s*([^\r\n]+)""")
 
-    internal fun buildDisableFlagArg(hideClock: Boolean): String {
-        return if (hideClock) {
-            "system-icons clock notification-icons"
-        } else {
-            "system-icons notification-icons"
-        }
+    internal fun buildDisableFlagMask(
+        hideClock: Boolean,
+        hideSystemIcons: Boolean,
+        hideNotificationIcons: Boolean
+    ): Int {
+        var mask = 0
+        if (hideSystemIcons) mask = mask or DISABLE_SYSTEM_INFO
+        if (hideClock) mask = mask or DISABLE_CLOCK
+        if (hideNotificationIcons) mask = mask or DISABLE_NOTIFICATION_ICONS
+        return mask
+    }
+
+    internal fun buildDisableFlagArg(
+        hideClock: Boolean,
+        hideSystemIcons: Boolean = true,
+        hideNotificationIcons: Boolean = true
+    ): String {
+        val parts = mutableListOf<String>()
+        if (hideSystemIcons) parts.add("system-icons")
+        if (hideClock) parts.add("clock")
+        if (hideNotificationIcons) parts.add("notification-icons")
+        return if (parts.isEmpty()) "none" else parts.joinToString(" ")
     }
 
     internal fun buildIconBlacklist(hideClock: Boolean, keepIconsInShade: Boolean): String? {
@@ -44,7 +60,9 @@ object ImmersiveController {
         keepIconsInShade: Boolean,
         resetFirst: Boolean,
         refreshPolicy: Boolean = false,
-        exitDemo: Boolean = false
+        exitDemo: Boolean = false,
+        hideSystemIcons: Boolean = true,
+        hideNotificationIcons: Boolean = true
     ): String {
         val parts = mutableListOf<String>()
 
@@ -56,13 +74,21 @@ object ImmersiveController {
             parts.add("cmd statusbar send-disable-flag none >/dev/null 2>&1 || true")
         }
 
-        val disableArg = buildDisableFlagArg(hideClock)
+        val disableArg = buildDisableFlagArg(hideClock, hideSystemIcons, hideNotificationIcons)
         parts.add("cmd statusbar send-disable-flag $disableArg")
 
-        if (refreshPolicy) {
+        // Immersive policy hides the WHOLE bar, so it only applies when every
+        // group is hidden. Partial hides rely on the granular flags alone
+        // (and clear any policy left over from a previous full hide).
+        val applyPolicy = hideClock && hideSystemIcons && hideNotificationIcons
+        if (applyPolicy) {
+            if (refreshPolicy) {
+                parts.add("settings put global policy_control \"\" >/dev/null 2>&1 || true")
+            }
+            parts.add("settings put global policy_control immersive.status=*")
+        } else {
             parts.add("settings put global policy_control \"\" >/dev/null 2>&1 || true")
         }
-        parts.add("settings put global policy_control immersive.status=*")
 
         val blacklist = buildIconBlacklist(hideClock, keepIconsInShade)
         if (blacklist == null) {
@@ -95,15 +121,17 @@ object ImmersiveController {
         ).joinToString("; ")
     }
 
-    internal fun parseIsDisabledFlagActive(dumpsysOutput: String): Boolean {
-        val matches = DISABLED1_REGEX.findAll(dumpsysOutput)
-        for (match in matches) {
+    internal fun parseDisabledMask(dumpsysOutput: String): Int {
+        var mask = 0
+        for (match in DISABLED1_REGEX.findAll(dumpsysOutput)) {
             val value = match.groupValues[1].toLongOrNull(16) ?: continue
-            if ((value and CLEANBAR_DISABLE_MASK.toLong()) != 0L) {
-                return true
-            }
+            mask = mask or (value.toInt() and CLEANBAR_DISABLE_MASK)
         }
-        return false
+        return mask
+    }
+
+    internal fun parseIsDisabledFlagActive(dumpsysOutput: String): Boolean {
+        return parseDisabledMask(dumpsysOutput) != 0
     }
 
     internal fun parseIsPolicyHidden(policyControlOutput: String): Boolean {
@@ -164,13 +192,20 @@ object ImmersiveController {
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
 
-        val hideClock = PreferencesHelper.isHideClock(context)
+        val hideClock = PreferencesHelper.isHideClockGroup(context)
+        val hideSystemIcons = PreferencesHelper.isHideSystemIcons(context)
+        val hideNotificationIcons = PreferencesHelper.isHideNotificationIcons(context)
         val keepIconsInShade = PreferencesHelper.isKeepIconsInShade(context)
         val modeDesc = buildString {
             append(if (resetFirst) "reset->flags" else "flags")
             if (refreshPolicy) append("+policyRefresh")
             append(if (keepIconsInShade) "+shadeIcons" else "+blacklist")
-            if (!hideClock) append("+keepClock")
+            val groups = listOfNotNull(
+                if (hideClock) "clock" else null,
+                if (hideSystemIcons) "sys" else null,
+                if (hideNotificationIcons) "notif" else null
+            )
+            append("[").append(groups.joinToString("+").ifEmpty { "none" }).append("]")
         }
         AppLogger.i("ImmersiveController", "Applying hide sequence ($modeDesc)")
 
@@ -179,7 +214,9 @@ object ImmersiveController {
             keepIconsInShade = keepIconsInShade,
             resetFirst = resetFirst,
             refreshPolicy = refreshPolicy,
-            exitDemo = exitDemo
+            exitDemo = exitDemo,
+            hideSystemIcons = hideSystemIcons,
+            hideNotificationIcons = hideNotificationIcons
         )
         val res = ShizukuManager.executeCommand(cmd)
         return if (res.isSuccess) {
@@ -288,8 +325,18 @@ object ImmersiveController {
     suspend fun isSystemStateDropped(context: Context): Boolean {
         if (!ShizukuManager.hasPermission()) return false
         val state = readSystemState() ?: return false
-        val policyOk = parseIsPolicyHidden(state.first)
-        val disabledOk = parseIsDisabledFlagActive(state.third)
+        val expectedMask = buildDisableFlagMask(
+            hideClock = PreferencesHelper.isHideClockGroup(context),
+            hideSystemIcons = PreferencesHelper.isHideSystemIcons(context),
+            hideNotificationIcons = PreferencesHelper.isHideNotificationIcons(context)
+        )
+        // Full hide expects the immersive policy; partial hides must have it cleared.
+        val policyOk = if (expectedMask == CLEANBAR_DISABLE_MASK) {
+            parseIsPolicyHidden(state.first)
+        } else {
+            !parseIsPolicyHidden(state.first)
+        }
+        val disabledOk = (parseDisabledMask(state.third) and expectedMask) == expectedMask
         val blacklistOk = if (PreferencesHelper.isKeepIconsInShade(context)) {
             true
         } else {

@@ -13,6 +13,11 @@ object PreferencesHelper {
     private const val KEY_TARGET_HIDDEN = "key_target_hidden"
     private const val KEY_REVEAL_IN_SHADE = "key_reveal_in_shade"
 
+    // Per-group icon hiding (all default true = original full hide)
+    private const val KEY_HIDE_CLOCK_GROUP = "key_hide_clock_group"
+    private const val KEY_HIDE_SYSTEM_ICONS = "key_hide_system_icons"
+    private const val KEY_HIDE_NOTIFICATION_ICONS = "key_hide_notification_icons"
+
     // Daily schedule
     private const val KEY_SCHEDULE_ENABLED = "key_schedule_enabled"
     private const val KEY_SCHEDULE_HIDE_HOUR = "key_schedule_hide_hour"
@@ -82,11 +87,37 @@ object PreferencesHelper {
      */
     fun isKeepIconsInShade(context: Context): Boolean = true
 
+    /* ── Per-group icon hiding ── */
+
+    fun isHideClockGroup(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_HIDE_CLOCK_GROUP, true)
+
+    fun setHideClockGroup(context: Context, hide: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_HIDE_CLOCK_GROUP, hide).apply()
+    }
+
+    fun isHideSystemIcons(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_HIDE_SYSTEM_ICONS, true)
+
+    fun setHideSystemIcons(context: Context, hide: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_HIDE_SYSTEM_ICONS, hide).apply()
+    }
+
+    fun isHideNotificationIcons(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_HIDE_NOTIFICATION_ICONS, true)
+
+    fun setHideNotificationIcons(context: Context, hide: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_HIDE_NOTIFICATION_ICONS, hide).apply()
+    }
+
+    fun hasAnyHiddenGroup(context: Context): Boolean =
+        isHideClockGroup(context) || isHideSystemIcons(context) || isHideNotificationIcons(context)
+
     /**
-     * Always true: hides the status bar clock when the bar is hidden.
+     * Hides the status bar clock when the bar is hidden (per-group preference).
      * Users who want the clock in Quick Settings can enable "Show Clock on Pull" (#6).
      */
-    fun isHideClock(context: Context): Boolean = true
+    fun isHideClock(context: Context): Boolean = isHideClockGroup(context)
 
     /**
      * Temporarily clears disable flags while the Quick Settings / notification shade is open
