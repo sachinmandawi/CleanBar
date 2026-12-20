@@ -24,17 +24,22 @@
 ## 📱 Screenshots
 
 <div align="center">
-
-| ⚡ 1-Tap Master Toggle | 🚫 Hide Everything | 🛡️ Auto-Reapply | ⏰ Schedule & Timer | 🎛️ Quick Settings Tile |
-| :---: | :---: | :---: | :---: | :---: |
-| <img src="screenshots/01_CleanBar_1Tap_Master_Toggle.png" width="160" alt="1-Tap Master Toggle" /> | <img src="screenshots/02_CleanBar_Hide_Everything.png" width="160" alt="Hide Everything" /> | <img src="screenshots/03_CleanBar_Auto_Reapply_On_Unlock.png" width="160" alt="Auto-Reapply on Unlock" /> | <img src="screenshots/04_CleanBar_Schedule_And_Timer.png" width="160" alt="Schedule and Timer" /> | <img src="screenshots/05_CleanBar_Quick_Settings_Tile.png" width="160" alt="Quick Settings Tile" /> |
-
-<br/>
-
-| 🎨 Themes & Wallpapers | 🔒 No Root (Shizuku) | 📋 Diagnostic Logs | 🔄 1-Tap Restore | 🖤 AMOLED Dark Mode |
-| :---: | :---: | :---: | :---: | :---: |
-| <img src="screenshots/06_CleanBar_Themes_And_Wallpapers.png" width="160" alt="Themes and Wallpapers" /> | <img src="screenshots/07_CleanBar_No_Root_Shizuku.png" width="160" alt="No Root Shizuku" /> | <img src="screenshots/08_CleanBar_Diagnostic_Logs.png" width="160" alt="Diagnostic Logs" /> | <img src="screenshots/09_CleanBar_1Tap_System_Restore.png" width="160" alt="1-Tap System Restore" /> | <img src="screenshots/10_CleanBar_AMOLED_Dark_Mode.png" width="160" alt="AMOLED Dark Mode" /> |
-
+  <table>
+    <tr>
+      <td align="center" width="20%"><img src="screenshots/01_CleanBar_1Tap_Master_Toggle.png" width="160" alt="1-Tap Master Toggle" /><br /><sub><b>1-Tap Toggle</b></sub></td>
+      <td align="center" width="20%"><img src="screenshots/02_CleanBar_Hide_Everything.png" width="160" alt="Hide Everything" /><br /><sub><b>Hide Everything</b></sub></td>
+      <td align="center" width="20%"><img src="screenshots/03_CleanBar_Auto_Reapply_On_Unlock.png" width="160" alt="Auto-Reapply on Unlock" /><br /><sub><b>Auto-Reapply</b></sub></td>
+      <td align="center" width="20%"><img src="screenshots/04_CleanBar_Schedule_And_Timer.png" width="160" alt="Schedule and Timer" /><br /><sub><b>Schedule & Timer</b></sub></td>
+      <td align="center" width="20%"><img src="screenshots/05_CleanBar_Quick_Settings_Tile.png" width="160" alt="Quick Settings Tile" /><br /><sub><b>QS Tile</b></sub></td>
+    </tr>
+    <tr>
+      <td align="center" width="20%"><img src="screenshots/06_CleanBar_Themes_And_Wallpapers.png" width="160" alt="Themes and Wallpapers" /><br /><sub><b>44+ Themes</b></sub></td>
+      <td align="center" width="20%"><img src="screenshots/07_CleanBar_No_Root_Shizuku.png" width="160" alt="No Root Shizuku" /><br /><sub><b>No Root</b></sub></td>
+      <td align="center" width="20%"><img src="screenshots/08_CleanBar_Diagnostic_Logs.png" width="160" alt="Diagnostic Logs" /><br /><sub><b>Logs</b></sub></td>
+      <td align="center" width="20%"><img src="screenshots/09_CleanBar_1Tap_System_Restore.png" width="160" alt="1-Tap System Restore" /><br /><sub><b>1-Tap Restore</b></sub></td>
+      <td align="center" width="20%"><img src="screenshots/10_CleanBar_AMOLED_Dark_Mode.png" width="160" alt="AMOLED Dark Mode" /><br /><sub><b>AMOLED Dark</b></sub></td>
+    </tr>
+  </table>
 </div>
 
 ---
