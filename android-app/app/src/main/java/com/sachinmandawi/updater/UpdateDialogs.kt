@@ -120,50 +120,16 @@ fun extractReleaseBullets(raw: String): List<String> {
     return bullets.ifEmpty { fallback }
 }
 
-private fun formatNotesPlain(raw: String): String {
-    if (raw.isBlank()) return ""
-    fun clean(s: String): String = s
-        .replace(Regex("\\*\\*(.+?)\\*\\*"), "$1")
-        .replace(Regex("__(.+?)__"), "$1")
-        .replace(Regex("`(.+?)`"), "$1")
-        .replace(Regex("\\[(.+?)\\]\\((.+?)\\)"), "$1")
-        .trim()
-
-    val lines = raw.replace("\r\n", "\n").trim().lines()
-    val out = mutableListOf<String>()
-    var firstHeadingDone = false
-    for (line in lines) {
-        val t = line.trim()
-        when {
-            t.isEmpty() -> if (out.isNotEmpty() && out.last().isNotEmpty()) out.add("")
-            t.startsWith("### ") -> out.add("🔹 " + clean(t.removePrefix("### ")))
-            t.startsWith("## ") -> {
-                val title = clean(t.removePrefix("## "))
-                out.add((if (!firstHeadingDone) "✨ " else "🛠 ") + title)
-                firstHeadingDone = true
-            }
-            t.startsWith("# ") -> out.add("🎉 " + clean(t.removePrefix("# ")))
-            t.startsWith("- ") || t.startsWith("* ") -> out.add("• " + clean(t.drop(2).trimStart()))
-            Regex("^\\d+\\.\\s+").containsMatchIn(t) ->
-                out.add("• " + clean(t.replaceFirst(Regex("^\\d+\\.\\s+"), "")))
-            else -> out.add(clean(t))
-        }
-    }
-    return out.joinToString("\n").trim()
-}
-
 @Composable
 fun UpdateAvailableDialog(
-    currentVersion: String,
+    currentVersion: String = "",
     update: UpdateCardInfo,
     onDismiss: () -> Unit,
     onDownload: () -> Unit,
     appName: String,
     colors: UpdateDialogColors
 ) {
-    val formattedNotes = formatNotesPlain(update.releaseNotes)
     val latestLabel = formatVersionLabel(update.latestVersion)
-    val currentLabel = formatVersionLabel(currentVersion)
 
     Dialog(onDismissRequest = onDismiss) {
         Box(
@@ -195,42 +161,14 @@ fun UpdateAvailableDialog(
                     fontWeight = FontWeight.Bold
                 )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
-                VersionChip(
-                    text = "$currentLabel → $latestLabel",
-                    tint = colors.accent,
-                    isDark = colors.isDark
+                Text(
+                    text = "$appName $latestLabel is ready to download.",
+                    color = colors.muted,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center
                 )
-
-                if (formattedNotes.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 150.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(colors.background)
-                            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        Text(
-                            text = formattedNotes,
-                            color = colors.text,
-                            fontSize = 11.5.sp,
-                            lineHeight = 17.sp
-                        )
-                    }
-                } else {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "$appName $latestLabel is ready to download.",
-                        color = colors.muted,
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center
-                    )
-                }
 
                 Spacer(modifier = Modifier.height(18.dp))
 
