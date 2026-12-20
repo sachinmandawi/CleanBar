@@ -1,12 +1,13 @@
 package com.cleanbar.hider.ui
 
-import android.app.TimePickerDialog
 import android.content.ComponentName
 import android.os.Build
 import android.service.quicksettings.TileService
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,13 +17,18 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SwipeDown
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -36,11 +42,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.cleanbar.hider.service.KeepAliveService
@@ -53,6 +66,7 @@ import com.sachinmandawi.themes.AppThemePalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
+import java.util.Locale
 
 @Composable
 fun StatusBarScreen(
@@ -79,6 +93,7 @@ fun StatusBarScreen(
     var showMinute by remember { mutableIntStateOf(PreferencesHelper.getScheduleShowMinute(context)) }
     var selectedDays by remember { mutableStateOf(PreferencesHelper.getScheduleDays(context)) }
 
+    var editingTimeTarget by remember { mutableStateOf<String?>(null) } // "hide" | "show" | null
     var toastMessage by remember { mutableStateOf<String?>(null) }
 
     fun showToast(msg: String) {
@@ -119,7 +134,8 @@ fun StatusBarScreen(
     }
 
     LaunchedEffect(hasShizukuPermission, isShizukuActive) {
-        isHidden = ImmersiveController.isCurrentlyHidden(context)
+        val liveHidden = ImmersiveController.isCurrentlyHidden(context)
+        if (isHidden != liveHidden) isHidden = liveHidden
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -128,7 +144,8 @@ fun StatusBarScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 onRefreshStatus()
                 coroutineScope.launch {
-                    isHidden = ImmersiveController.isCurrentlyHidden(context)
+                    val liveHidden = ImmersiveController.isCurrentlyHidden(context)
+                    if (isHidden != liveHidden) isHidden = liveHidden
                 }
             }
         }
@@ -148,10 +165,39 @@ fun StatusBarScreen(
         )
     }
 
+    if (editingTimeTarget != null) {
+        val isHide = editingTimeTarget == "hide"
+        ModernTimeInputDialog(
+            title = if (isHide) "Hide Time" else "Show Time",
+            initialHour24 = if (isHide) hideHour else showHour,
+            initialMinute = if (isHide) hideMinute else showMinute,
+            onDismiss = { editingTimeTarget = null },
+            onConfirm = { newHour24, newMinute ->
+                if (isHide) {
+                    hideHour = newHour24
+                    hideMinute = newMinute
+                } else {
+                    showHour = newHour24
+                    showMinute = newMinute
+                }
+                persistSchedule(true)
+                editingTimeTarget = null
+            }
+        )
+    }
+
     CleanBarSubpageScaffold(
         title = "Status Bar",
         onBack = onBack,
-        toastMessage = toastMessage
+        toastMessage = toastMessage,
+        onSystemBack = {
+            if (editingTimeTarget != null) {
+                editingTimeTarget = null
+            } else {
+                doVibrate(context)
+                onBack()
+            }
+        }
     ) {
         // VISIBILITY
         CleanBarSectionTitle(title = "Visibility")
@@ -305,17 +351,8 @@ fun StatusBarScreen(
                                 .background(c.bg)
                                 .border(1.dp, c.line, RoundedCornerShape(12.dp))
                                 .clickable {
-                                    TimePickerDialog(
-                                        context,
-                                        { _, h, m ->
-                                            hideHour = h
-                                            hideMinute = m
-                                            persistSchedule(true)
-                                        },
-                                        hideHour,
-                                        hideMinute,
-                                        false
-                                    ).show()
+                                    doVibrate(context)
+                                    editingTimeTarget = "hide"
                                 }
                                 .padding(10.dp),
                             contentAlignment = Alignment.Center
@@ -334,17 +371,8 @@ fun StatusBarScreen(
                                 .background(c.bg)
                                 .border(1.dp, c.line, RoundedCornerShape(12.dp))
                                 .clickable {
-                                    TimePickerDialog(
-                                        context,
-                                        { _, h, m ->
-                                            showHour = h
-                                            showMinute = m
-                                            persistSchedule(true)
-                                        },
-                                        showHour,
-                                        showMinute,
-                                        false
-                                    ).show()
+                                    doVibrate(context)
+                                    editingTimeTarget = "show"
                                 }
                                 .padding(10.dp),
                             contentAlignment = Alignment.Center
@@ -397,5 +425,276 @@ fun StatusBarScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ModernTimeInputDialog(
+    title: String,
+    initialHour24: Int,
+    initialMinute: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (hour24: Int, minute: Int) -> Unit
+) {
+    val c = AppThemePalette
+    val context = LocalContext.current
+    val initial = remember(initialHour24, initialMinute) {
+        ScheduleLogic.to12HourParts(initialHour24, initialMinute)
+    }
+
+    var hourText by remember { mutableStateOf(String.format(Locale.US, "%02d", initial.hour12)) }
+    var minuteText by remember { mutableStateOf(String.format(Locale.US, "%02d", initial.minute)) }
+    var isPm by remember { mutableStateOf(initial.isPm) }
+    var hourFocused by remember { mutableStateOf(false) }
+    var minFocused by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(c.surface)
+                .border(1.dp, c.line, RoundedCornerShape(24.dp))
+                .padding(22.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = title,
+                    color = c.text,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    // Hour Input
+                    TimeDigitBox(
+                        value = hourText,
+                        label = "HR",
+                        focused = hourFocused,
+                        imeAction = ImeAction.Next,
+                        onFocusChange = { hourFocused = it },
+                        onValueChange = { raw ->
+                            hourText = raw.filter { it.isDigit() }.take(2)
+                            errorText = null
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Text(
+                        text = ":",
+                        color = c.text,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp)
+                            .padding(bottom = 18.dp)
+                    )
+
+                    // Minute Input
+                    TimeDigitBox(
+                        value = minuteText,
+                        label = "MIN",
+                        focused = minFocused,
+                        imeAction = ImeAction.Done,
+                        onFocusChange = { minFocused = it },
+                        onValueChange = { raw ->
+                            minuteText = raw.filter { it.isDigit() }.take(2)
+                            errorText = null
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    // AM / PM Selector
+                    Column(
+                        modifier = Modifier
+                            .padding(bottom = 18.dp)
+                            .width(62.dp)
+                            .height(68.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(c.bg)
+                            .border(1.dp, c.line, RoundedCornerShape(14.dp))
+                            .padding(3.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        PeriodChip(
+                            label = "AM",
+                            selected = !isPm,
+                            onClick = {
+                                doVibrate(context)
+                                isPm = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        PeriodChip(
+                            label = "PM",
+                            selected = isPm,
+                            onClick = {
+                                doVibrate(context)
+                                isPm = true
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                if (errorText != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = errorText!!,
+                        color = c.coral,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = c.surface2,
+                            contentColor = c.muted
+                        ),
+                        border = BorderStroke(1.dp, c.line),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel", fontSize = 13.sp)
+                    }
+
+                    Button(
+                        onClick = {
+                            val h12 = hourText.toIntOrNull()
+                            val m = minuteText.toIntOrNull()
+                            when {
+                                h12 == null || h12 !in 1..12 -> {
+                                    errorText = "Enter hour between 1 and 12"
+                                }
+                                m == null || m !in 0..59 -> {
+                                    errorText = "Enter minute between 00 and 59"
+                                }
+                                else -> {
+                                    doVibrate(context)
+                                    onConfirm(ScheduleLogic.to24Hour(h12, isPm), m)
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = c.accent,
+                            contentColor = c.onAccent
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1.2f)
+                    ) {
+                        Text("Set", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimeDigitBox(
+    value: String,
+    label: String,
+    focused: Boolean,
+    imeAction: ImeAction,
+    onFocusChange: (Boolean) -> Unit,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = AppThemePalette
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(68.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (focused) iconTintBg(c.accent, c.isDark) else c.bg)
+                .border(
+                    width = if (focused) 1.5.dp else 1.dp,
+                    color = if (focused) c.accent else c.line,
+                    shape = RoundedCornerShape(16.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(
+                    color = if (focused) c.accent else c.text,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                ),
+                cursorBrush = SolidColor(c.accent),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = imeAction
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { onFocusChange(it.isFocused) }
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = label,
+            color = c.muted,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.6.sp
+        )
+    }
+}
+
+@Composable
+private fun PeriodChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = AppThemePalette
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) c.accent else androidx.compose.ui.graphics.Color.Transparent)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) c.onAccent else c.muted,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }

@@ -88,18 +88,36 @@ fun MainScreen(
 
     var isHidden by remember { mutableStateOf(PreferencesHelper.isTargetHidden(context)) }
     var scheduleEnabled by remember { mutableStateOf(PreferencesHelper.isScheduleEnabled(context)) }
-    var scheduleText by remember { mutableStateOf<String?>(null) }
+    var scheduleText by remember {
+        mutableStateOf(
+            if (PreferencesHelper.isScheduleEnabled(context)) {
+                val hT = ScheduleLogic.formatTime12Hour(
+                    PreferencesHelper.getScheduleHideHour(context),
+                    PreferencesHelper.getScheduleHideMinute(context)
+                )
+                val sT = ScheduleLogic.formatTime12Hour(
+                    PreferencesHelper.getScheduleShowHour(context),
+                    PreferencesHelper.getScheduleShowMinute(context)
+                )
+                "$hT → $sT"
+            } else {
+                null
+            }
+        )
+    }
 
     var batterySpoofed by remember { mutableStateOf(PreferencesHelper.isBatterySpoofEnabled(context)) }
     var batteryLevel by remember { mutableIntStateOf(PreferencesHelper.getBatterySpoofLevel(context)) }
     var batteryCharging by remember { mutableStateOf(PreferencesHelper.isBatterySpoofCharging(context)) }
     var batteryResetMins by remember { mutableIntStateOf(PreferencesHelper.getBatteryResetMinutes(context)) }
 
-    var animBadge by remember { mutableStateOf<String?>(null) }
+    var animBadge by remember {
+        mutableStateOf(SystemTweaksController.readCachedAnimationScales(context)?.badgeLabelOrNull())
+    }
 
     suspend fun syncLiveState() {
-        scheduleEnabled = PreferencesHelper.isScheduleEnabled(context)
-        scheduleText = if (scheduleEnabled) {
+        val schedOn = PreferencesHelper.isScheduleEnabled(context)
+        val newSchedText = if (schedOn) {
             val hT = ScheduleLogic.formatTime12Hour(
                 PreferencesHelper.getScheduleHideHour(context),
                 PreferencesHelper.getScheduleHideMinute(context)
@@ -112,23 +130,26 @@ fun MainScreen(
         } else {
             null
         }
+        if (scheduleEnabled != schedOn) scheduleEnabled = schedOn
+        if (scheduleText != newSchedText) scheduleText = newSchedText
 
-        isHidden = ImmersiveController.isCurrentlyHidden(context)
+        val hiddenNow = ImmersiveController.isCurrentlyHidden(context)
+        if (isHidden != hiddenNow) isHidden = hiddenNow
 
         val bat = SystemTweaksController.readBatteryState(context)
         if (bat != null) {
-            batterySpoofed = bat.isSpoofed
-            batteryLevel = bat.level
-            batteryCharging = bat.isCharging
-        } else {
-            batterySpoofed = PreferencesHelper.isBatterySpoofEnabled(context)
-            batteryLevel = PreferencesHelper.getBatterySpoofLevel(context)
-            batteryCharging = PreferencesHelper.isBatterySpoofCharging(context)
+            if (batterySpoofed != bat.isSpoofed) batterySpoofed = bat.isSpoofed
+            if (batteryLevel != bat.level) batteryLevel = bat.level
+            if (batteryCharging != bat.isCharging) batteryCharging = bat.isCharging
         }
-        batteryResetMins = PreferencesHelper.getBatteryResetMinutes(context)
+        val resetNow = PreferencesHelper.getBatteryResetMinutes(context)
+        if (batteryResetMins != resetNow) batteryResetMins = resetNow
 
         val anim = SystemTweaksController.readAnimationScales(context)
-        animBadge = anim?.badgeLabelOrNull()
+        if (anim != null) {
+            val nextBadge = anim.badgeLabelOrNull()
+            if (animBadge != nextBadge) animBadge = nextBadge
+        }
 
         if (ShizukuManager.hasPermission() &&
             PreferencesHelper.isPersistentModeEnabled(context) &&

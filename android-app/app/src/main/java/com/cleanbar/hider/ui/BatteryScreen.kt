@@ -81,16 +81,20 @@ fun BatteryScreen(
     suspend fun syncBattery() {
         val state = SystemTweaksController.readBatteryState(context)
         if (state != null) {
-            spoofEnabled = state.isSpoofed
+            if (spoofEnabled != state.isSpoofed) spoofEnabled = state.isSpoofed
             if (state.isSpoofed) {
-                sliderLevel = state.level.coerceIn(1, 100).toFloat()
-                chargingOn = state.isCharging
+                val nextLevel = state.level.coerceIn(1, 100).toFloat()
+                if (sliderLevel != nextLevel) sliderLevel = nextLevel
+                if (chargingOn != state.isCharging) chargingOn = state.isCharging
             } else {
-                sliderLevel = PreferencesHelper.getBatterySpoofLevel(context).toFloat()
-                chargingOn = PreferencesHelper.isBatterySpoofCharging(context)
+                val prefLevel = PreferencesHelper.getBatterySpoofLevel(context).toFloat()
+                val prefCharge = PreferencesHelper.isBatterySpoofCharging(context)
+                if (sliderLevel != prefLevel) sliderLevel = prefLevel
+                if (chargingOn != prefCharge) chargingOn = prefCharge
             }
         }
-        resetMinutes = PreferencesHelper.getBatteryResetMinutes(context)
+        val prefReset = PreferencesHelper.getBatteryResetMinutes(context)
+        if (resetMinutes != prefReset) resetMinutes = prefReset
     }
 
     fun applyCurrentSpoof(showFeedback: Boolean) {

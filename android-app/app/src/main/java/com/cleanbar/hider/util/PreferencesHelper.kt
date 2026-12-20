@@ -235,6 +235,21 @@ object PreferencesHelper {
             .apply()
     }
 
+    fun getCachedAnimationScales(context: Context): Triple<Float, Float, Float>? {
+        val prefs = getPrefs(context)
+        if (!prefs.contains(KEY_ANIM_WINDOW) &&
+            !prefs.contains(KEY_ANIM_TRANSITION) &&
+            !prefs.contains(KEY_ANIM_ANIMATOR)
+        ) {
+            return null
+        }
+        return Triple(
+            prefs.getFloat(KEY_ANIM_WINDOW, 1f),
+            prefs.getFloat(KEY_ANIM_TRANSITION, 1f),
+            prefs.getFloat(KEY_ANIM_ANIMATOR, 1f)
+        )
+    }
+
     private fun animPrefKey(settingKey: String): String? = when (settingKey) {
         "window_animation_scale" -> KEY_ANIM_WINDOW
         "transition_animation_scale" -> KEY_ANIM_TRANSITION

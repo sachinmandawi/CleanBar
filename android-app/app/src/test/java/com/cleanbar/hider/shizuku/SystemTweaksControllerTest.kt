@@ -77,6 +77,13 @@ class SystemTweaksControllerTest {
         assertEquals("Off", SystemTweaksController.formatScaleLabel(0f))
         assertEquals("0.5x", SystemTweaksController.formatScaleLabel(0.5f))
         assertEquals("1x", SystemTweaksController.formatScaleLabel(1f))
+        assertEquals("1.5x", SystemTweaksController.formatScaleLabel(1.5f))
+        assertEquals("2x", SystemTweaksController.formatScaleLabel(2f))
+        assertEquals("5x", SystemTweaksController.formatScaleLabel(5f))
+        assertEquals("10x", SystemTweaksController.formatScaleLabel(10f))
+        assertEquals("2", SystemTweaksController.formatScaleArg(2.0f))
+        assertEquals("10", SystemTweaksController.formatScaleArg(10.0f))
+        assertEquals(listOf(0f, 0.5f, 1f, 1.5f, 2f, 5f, 10f), SystemTweaksController.STANDARD_SCALES)
 
         val cmd = SystemTweaksController.buildSetAnimationScaleCommand(
             SystemTweaksController.KEY_TRANSITION_SCALE,

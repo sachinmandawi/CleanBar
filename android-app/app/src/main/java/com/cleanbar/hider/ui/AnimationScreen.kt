@@ -79,9 +79,9 @@ fun AnimationScreen(
 
     suspend fun syncScales() {
         val state = SystemTweaksController.readAnimationScales(context) ?: return
-        windowScale = state.window
-        transitionScale = state.transition
-        animatorScale = state.animator
+        if (windowScale != state.window) windowScale = state.window
+        if (transitionScale != state.transition) transitionScale = state.transition
+        if (animatorScale != state.animator) animatorScale = state.animator
     }
 
     fun applyScale(label: String, key: String, value: Float, onSuccessLocal: () -> Unit) {
@@ -173,13 +173,8 @@ private fun ScaleSelectorRow(
     onSelect: (Float) -> Unit
 ) {
     val c = AppThemePalette
-    val options = remember {
-        listOf(
-            0f to "Off",
-            0.5f to "0.5x",
-            1f to "1x"
-        )
-    }
+    val row1 = remember { listOf(0f, 0.5f, 1f, 1.5f) }
+    val row2 = remember { listOf(2f, 5f, 10f) }
 
     Column(
         modifier = Modifier
@@ -195,36 +190,52 @@ private fun ScaleSelectorRow(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(13.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(c.bg)
-                .border(1.dp, c.line, RoundedCornerShape(13.dp))
+                .border(1.dp, c.line, RoundedCornerShape(14.dp))
                 .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            options.forEach { (value, label) ->
-                val selected = currentScale != null && SystemTweaksController.isScaleNear(currentScale, value)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (selected) c.accent else Color.Transparent)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onSelect(value) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = label,
-                        color = if (selected) c.onAccent else c.muted,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+            ScaleOptionRow(values = row1, currentScale = currentScale, onSelect = onSelect)
+            ScaleOptionRow(values = row2, currentScale = currentScale, onSelect = onSelect)
+        }
+    }
+}
+
+@Composable
+private fun ScaleOptionRow(
+    values: List<Float>,
+    currentScale: Float?,
+    onSelect: (Float) -> Unit
+) {
+    val c = AppThemePalette
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        values.forEach { value ->
+            val selected = currentScale != null && SystemTweaksController.isScaleNear(currentScale, value)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (selected) c.accent else Color.Transparent)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onSelect(value) }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = SystemTweaksController.formatScaleLabel(value),
+                    color = if (selected) c.onAccent else c.muted,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

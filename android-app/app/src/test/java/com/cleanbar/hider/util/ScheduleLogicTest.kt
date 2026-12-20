@@ -80,6 +80,19 @@ class ScheduleLogicTest {
     }
 
     @Test
+    fun to12HourPartsAndTo24Hour_roundTripAllEdgeCases() {
+        assertEquals(ScheduleLogic.Time12Parts(12, 0, false), ScheduleLogic.to12HourParts(0, 0))
+        assertEquals(ScheduleLogic.Time12Parts(12, 30, true), ScheduleLogic.to12HourParts(12, 30))
+        assertEquals(ScheduleLogic.Time12Parts(10, 15, true), ScheduleLogic.to12HourParts(22, 15))
+        assertEquals(ScheduleLogic.Time12Parts(7, 5, false), ScheduleLogic.to12HourParts(7, 5))
+
+        assertEquals(0, ScheduleLogic.to24Hour(12, isPm = false))
+        assertEquals(12, ScheduleLogic.to24Hour(12, isPm = true))
+        assertEquals(22, ScheduleLogic.to24Hour(10, isPm = true))
+        assertEquals(7, ScheduleLogic.to24Hour(7, isPm = false))
+    }
+
+    @Test
     fun formatRemainingDuration_formatsCompactly() {
         assertEquals("0m", ScheduleLogic.formatRemainingDuration(0))
         assertEquals("15m", ScheduleLogic.formatRemainingDuration(15 * 60_000L))

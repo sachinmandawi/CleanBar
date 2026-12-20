@@ -95,16 +95,38 @@ object ScheduleLogic {
             (showHour.coerceIn(0, 23) * 60 + showMinute.coerceIn(0, 59))
     }
 
-    fun formatTime12Hour(hour24: Int, minute: Int): String {
+    data class Time12Parts(
+        val hour12: Int,
+        val minute: Int,
+        val isPm: Boolean
+    )
+
+    fun to12HourParts(hour24: Int, minute: Int): Time12Parts {
         val h = hour24.coerceIn(0, 23)
         val m = minute.coerceIn(0, 59)
-        val suffix = if (h >= 12) "PM" else "AM"
+        val isPm = h >= 12
         val hour12 = when {
             h == 0 -> 12
             h > 12 -> h - 12
             else -> h
         }
-        return String.format(Locale.US, "%d:%02d %s", hour12, m, suffix)
+        return Time12Parts(hour12 = hour12, minute = m, isPm = isPm)
+    }
+
+    fun to24Hour(hour12: Int, isPm: Boolean): Int {
+        val h = hour12.coerceIn(1, 12)
+        return when {
+            isPm && h == 12 -> 12
+            isPm -> h + 12
+            h == 12 -> 0
+            else -> h
+        }
+    }
+
+    fun formatTime12Hour(hour24: Int, minute: Int): String {
+        val parts = to12HourParts(hour24, minute)
+        val suffix = if (parts.isPm) "PM" else "AM"
+        return String.format(Locale.US, "%d:%02d %s", parts.hour12, parts.minute, suffix)
     }
 
     fun formatRemainingDuration(remainingMillis: Long): String {

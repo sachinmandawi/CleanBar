@@ -35,6 +35,8 @@ object SystemTweaksController {
         }
     }
 
+    val STANDARD_SCALES: List<Float> = listOf(0f, 0.5f, 1f, 1.5f, 2f, 5f, 10f)
+
     internal fun isScaleNear(a: Float, b: Float): Boolean = abs(a - b) < 0.02f
 
     internal fun buildBatterySpoofCommand(level: Int, charging: Boolean): String {
@@ -69,21 +71,29 @@ object SystemTweaksController {
     }
 
     internal fun formatScaleArg(scale: Float): String {
+        val roundedInt = scale.toInt()
         return when {
             abs(scale) < 0.01f -> "0"
-            abs(scale - 0.5f) < 0.02f -> "0.5"
-            abs(scale - 1f) < 0.02f -> "1"
+            abs(scale - roundedInt.toFloat()) < 0.02f -> roundedInt.toString()
             else -> scale.toString()
         }
     }
 
     internal fun formatScaleLabel(scale: Float): String {
-        return when {
-            abs(scale) < 0.01f -> "Off"
-            abs(scale - 0.5f) < 0.02f -> "0.5x"
-            abs(scale - 1f) < 0.02f -> "1x"
-            else -> "${scale}x"
+        return if (abs(scale) < 0.01f) {
+            "Off"
+        } else {
+            "${formatScaleArg(scale)}x"
         }
+    }
+
+    fun readCachedAnimationScales(context: Context): AnimationScalesState? {
+        val triple = PreferencesHelper.getCachedAnimationScales(context) ?: return null
+        return AnimationScalesState(
+            window = triple.first,
+            transition = triple.second,
+            animator = triple.third
+        )
     }
 
     internal fun buildSetAnimationScaleCommand(settingKey: String, scale: Float): String {
