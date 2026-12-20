@@ -40,6 +40,7 @@ object PreferencesHelper {
 
     // Per-app rules: entries are "package|HIDE" / "package|SHOW"
     private const val KEY_APP_RULES = "key_app_rules"
+    private const val KEY_LAST_UPDATE_CHECK_MS = "key_last_update_check_ms"
 
     // Cached animation scales (prevents 1x -> actual flash when opening Animation page)
     private const val KEY_ANIM_WINDOW = "key_anim_window"
@@ -327,6 +328,15 @@ object PreferencesHelper {
 
     fun hasAnyAppRules(context: Context): Boolean = getAppRules(context).isNotEmpty()
 
+    /* ── Update check cooldown ── */
+
+    fun getLastUpdateCheckMs(context: Context): Long =
+        getPrefs(context).getLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
+
+    fun setLastUpdateCheckMs(context: Context, value: Long) {
+        getPrefs(context).edit().putLong(KEY_LAST_UPDATE_CHECK_MS, value).apply()
+    }
+
     /* ── Settings export / import (JSON) ──
        Runtime state (target hidden, battery reset deadline) is deliberately
        excluded: it is device/session specific and self-heals on sync. */
@@ -435,6 +445,7 @@ object PreferencesHelper {
             .remove(KEY_ANIM_TRANSITION)
             .remove(KEY_ANIM_ANIMATOR)
             .remove(KEY_APP_RULES)
+            .remove(KEY_LAST_UPDATE_CHECK_MS)
             .apply()
     }
 }

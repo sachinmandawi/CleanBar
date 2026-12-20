@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +61,7 @@ import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.shizuku.SystemTweaksController
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleLogic
+import com.cleanbar.hider.util.UpdateChecker
 import com.sachinmandawi.themes.AppThemeMeta
 import com.sachinmandawi.themes.AppThemePalette
 import com.sachinmandawi.themes.themeScreenWallpaper
@@ -118,6 +120,25 @@ fun MainScreen(
     }
 
     var rulesCount by remember { mutableIntStateOf(PreferencesHelper.getAppRules(context).size) }
+
+    var updateInfo by remember { mutableStateOf<UpdateChecker.UpdateResult?>(null) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableStateOf(0f) }
+    var downloadedApk by remember { mutableStateOf<java.io.File?>(null) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        val now = System.currentTimeMillis()
+        val last = PreferencesHelper.getLastUpdateCheckMs(context)
+        if (now - last < 24L * 60L * 60L * 1000L) return@LaunchedEffect
+        val res = UpdateChecker.checkForUpdates(UpdateChecker.CURRENT_VERSION)
+        PreferencesHelper.setLastUpdateCheckMs(context, System.currentTimeMillis())
+        res.onSuccess { update ->
+            if (update.hasUpdate) {
+                updateInfo = update
+            }
+        }
+    }
 
     suspend fun syncLiveState() {
         val schedOn = PreferencesHelper.isScheduleEnabled(context)
@@ -256,6 +277,49 @@ fun MainScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(13.dp)
                 ) {
+                    val pendingUpdate = updateInfo
+                    if (pendingUpdate != null) {
+                        UpdateAvailableCard(
+                            version = pendingUpdate.latestVersion,
+                            isDownloading = isDownloadingUpdate,
+                            progress = updateProgress,
+                            downloaded = downloadedApk != null,
+                            error = updateError,
+                            onPrimary = {
+                                performButtonFeedback(context, haptic)
+                                val ready = downloadedApk
+                                if (ready != null) {
+                                    UpdateChecker.installDownloadedApk(context, ready).onFailure { err ->
+                                        updateError = err.message ?: "Installer unavailable"
+                                    }
+                                    return@UpdateAvailableCard
+                                }
+                                if (isDownloadingUpdate) return@UpdateAvailableCard
+                                isDownloadingUpdate = true
+                                updateError = null
+                                updateProgress = 0f
+                                coroutineScope.launch {
+                                    val result = UpdateChecker.downloadUpdate(context, pendingUpdate.downloadUrl) { p ->
+                                        updateProgress = p
+                                    }
+                                    isDownloadingUpdate = false
+                                    result.onSuccess { file ->
+                                        downloadedApk = file
+                                    }.onFailure { err ->
+                                        updateError = err.message ?: "Unknown error"
+                                    }
+                                }
+                            },
+                            onDismiss = {
+                                performButtonFeedback(context, haptic)
+                                updateInfo = null
+                                updateError = null
+                                downloadedApk = null
+                                isDownloadingUpdate = false
+                            }
+                        )
+                    }
+
                     HomeCategoryCard(
                         icon = if (isHidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                         title = "Status Bar",
@@ -312,6 +376,115 @@ fun MainScreen(
                         }
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateAvailableCard(
+    version: String,
+    isDownloading: Boolean,
+    progress: Float,
+    downloaded: Boolean,
+    error: String?,
+    onPrimary: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = AppThemePalette
+    val cardBg = themeCardBg()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(cardBg)
+            .border(1.dp, c.accent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            .padding(14.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Update available",
+                        color = c.text,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "CleanBar $version is ready to download.",
+                        color = c.muted,
+                        fontSize = 12.sp
+                    )
+                }
+                Text(
+                    text = "Later",
+                    color = c.muted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss
+                        )
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+            }
+
+            if (isDownloading || downloaded || error != null) {
+                if (error != null) {
+                    Text(text = error, color = c.coral, fontSize = 12.sp)
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(c.surface2)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(if (downloaded) 1f else progress.coerceIn(0f, 1f))
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(c.accent)
+                        )
+                    }
+                    Text(
+                        text = if (downloaded) "Download complete" else "${(progress * 100).toInt()}%",
+                        color = c.muted,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(c.accent)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onPrimary
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = when {
+                        downloaded -> "Install update"
+                        isDownloading -> "Downloading..."
+                        error != null -> "Retry"
+                        else -> "Download update"
+                    },
+                    color = c.onAccent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
