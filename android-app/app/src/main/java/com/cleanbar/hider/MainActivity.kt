@@ -28,14 +28,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.ui.AboutScreen
-import com.cleanbar.hider.ui.AnimationScreen
 import com.cleanbar.hider.ui.AppRulesScreen
-import com.cleanbar.hider.ui.BatteryScreen
+import com.cleanbar.hider.ui.CleanBarMainShell
 import com.cleanbar.hider.ui.DonatePage
-import com.cleanbar.hider.ui.MainScreen
-import com.cleanbar.hider.ui.StatusBarScreen
+import com.cleanbar.hider.ui.MainTab
 import com.cleanbar.hider.ui.ThemesScreen
 import com.cleanbar.hider.ui.theme.CleanBarTheme
+import com.cleanbar.hider.ui.tintedInsetBg
 import com.sachinmandawi.themes.AppThemeMeta
 import com.sachinmandawi.themes.AppThemePalette
 import com.sachinmandawi.themes.ThemePreferences
@@ -43,11 +42,7 @@ import rikka.shizuku.Shizuku
 
 enum class AppScreen {
     MAIN,
-    STATUS_BAR,
-    BATTERY,
-    ANIMATION,
     APP_RULES,
-    ABOUT,
     THEMES,
     DONATE
 }
@@ -134,10 +129,11 @@ class MainActivity : ComponentActivity() {
             ) {
                 val c = AppThemePalette
                 val meta = AppThemeMeta
+                val backdrop = tintedInsetBg()
                 val view = LocalView.current
                 if (!view.isInEditMode) {
                     SideEffect {
-                        window.decorView.setBackgroundColor(c.bg.toArgb())
+                        window.decorView.setBackgroundColor(backdrop.toArgb())
                         WindowCompat.getInsetsController(window, view).apply {
                             isAppearanceLightStatusBars = !meta.isDark
                             isAppearanceLightNavigationBars = !meta.isDark
@@ -147,32 +143,33 @@ class MainActivity : ComponentActivity() {
 
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = c.bg
+                    color = backdrop
                 ) {
                     var currentScreen by remember { mutableStateOf(AppScreen.MAIN) }
+                    var selectedTab by remember { mutableStateOf(MainTab.STATUS_BAR) }
 
                     AnimatedContent(
                         targetState = currentScreen,
                         transitionSpec = {
                             if (targetState.ordinal > initialState.ordinal) {
                                 (slideInHorizontally(
-                                    animationSpec = tween(280, easing = FastOutSlowInEasing),
+                                    animationSpec = tween(260, easing = FastOutSlowInEasing),
                                     initialOffsetX = { width -> (width * 0.25f).toInt() }
-                                ) + fadeIn(animationSpec = tween(280, easing = FastOutSlowInEasing))).togetherWith(
+                                ) + fadeIn(animationSpec = tween(260, easing = FastOutSlowInEasing))).togetherWith(
                                     slideOutHorizontally(
-                                        animationSpec = tween(280, easing = FastOutSlowInEasing),
+                                        animationSpec = tween(260, easing = FastOutSlowInEasing),
                                         targetOffsetX = { width -> -(width * 0.15f).toInt() }
-                                    ) + fadeOut(animationSpec = tween(180, easing = FastOutSlowInEasing))
+                                    ) + fadeOut(animationSpec = tween(160, easing = FastOutSlowInEasing))
                                 )
                             } else {
                                 (slideInHorizontally(
-                                    animationSpec = tween(280, easing = FastOutSlowInEasing),
+                                    animationSpec = tween(260, easing = FastOutSlowInEasing),
                                     initialOffsetX = { width -> -(width * 0.15f).toInt() }
-                                ) + fadeIn(animationSpec = tween(280, easing = FastOutSlowInEasing))).togetherWith(
+                                ) + fadeIn(animationSpec = tween(260, easing = FastOutSlowInEasing))).togetherWith(
                                     slideOutHorizontally(
-                                        animationSpec = tween(280, easing = FastOutSlowInEasing),
+                                        animationSpec = tween(260, easing = FastOutSlowInEasing),
                                         targetOffsetX = { width -> (width * 0.25f).toInt() }
-                                    ) + fadeOut(animationSpec = tween(180, easing = FastOutSlowInEasing))
+                                    ) + fadeOut(animationSpec = tween(160, easing = FastOutSlowInEasing))
                                 )
                             }
                         },
@@ -180,49 +177,21 @@ class MainActivity : ComponentActivity() {
                     ) { screen ->
                         when (screen) {
                             AppScreen.MAIN -> {
-                                MainScreen(
+                                CleanBarMainShell(
+                                    selectedTab = selectedTab,
+                                    onSelectTab = { selectedTab = it },
                                     isShizukuActive = isShizukuActive,
                                     hasShizukuPermission = hasShizukuPermission,
+                                    themeModeLabel = selection.mode.label,
+                                    activeThemeName = meta.displayName,
                                     onRefreshStatus = { checkShizukuStatus() },
-                                    onNavigateToStatusBar = { currentScreen = AppScreen.STATUS_BAR },
-                                    onNavigateToBattery = { currentScreen = AppScreen.BATTERY },
-                                    onNavigateToAnimation = { currentScreen = AppScreen.ANIMATION },
-                                    onNavigateToAbout = { currentScreen = AppScreen.ABOUT }
-                                )
-                            }
-                            AppScreen.STATUS_BAR -> {
-                                StatusBarScreen(
-                                    isShizukuActive = isShizukuActive,
-                                    hasShizukuPermission = hasShizukuPermission,
                                     onRequestPermission = {
                                         ShizukuManager.requestPermission(requestPermissionResultListener)
                                     },
-                                    onRefreshStatus = { checkShizukuStatus() },
                                     onRequestNotificationPermission = { requestNotificationPermission() },
                                     onOpenAppRules = { currentScreen = AppScreen.APP_RULES },
-                                    onBack = { currentScreen = AppScreen.MAIN }
-                                )
-                            }
-                            AppScreen.BATTERY -> {
-                                BatteryScreen(
-                                    isShizukuActive = isShizukuActive,
-                                    hasShizukuPermission = hasShizukuPermission,
-                                    onRequestPermission = {
-                                        ShizukuManager.requestPermission(requestPermissionResultListener)
-                                    },
-                                    onRefreshStatus = { checkShizukuStatus() },
-                                    onBack = { currentScreen = AppScreen.MAIN }
-                                )
-                            }
-                            AppScreen.ANIMATION -> {
-                                AnimationScreen(
-                                    isShizukuActive = isShizukuActive,
-                                    hasShizukuPermission = hasShizukuPermission,
-                                    onRequestPermission = {
-                                        ShizukuManager.requestPermission(requestPermissionResultListener)
-                                    },
-                                    onRefreshStatus = { checkShizukuStatus() },
-                                    onBack = { currentScreen = AppScreen.MAIN }
+                                    onOpenThemes = { currentScreen = AppScreen.THEMES },
+                                    onOpenDonate = { currentScreen = AppScreen.DONATE }
                                 )
                             }
                             AppScreen.APP_RULES -> {
@@ -232,22 +201,10 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onRefreshStatus = { checkShizukuStatus() },
                                     onRequestNotificationPermission = { requestNotificationPermission() },
-                                    onBack = { currentScreen = AppScreen.STATUS_BAR }
-                                )
-                            }
-                            AppScreen.ABOUT -> {
-                                AboutScreen(
-                                    onBack = { currentScreen = AppScreen.MAIN },
-                                    onOpenThemes = { currentScreen = AppScreen.THEMES },
-                                    onOpenDonate = { currentScreen = AppScreen.DONATE },
-                                    themeModeLabel = selection.mode.label,
-                                    activeThemeName = meta.displayName,
-                                    isShizukuActive = isShizukuActive,
-                                    hasShizukuPermission = hasShizukuPermission,
-                                    onRequestShizukuPermission = {
-                                        ShizukuManager.requestPermission(requestPermissionResultListener)
-                                    },
-                                    onRefreshShizukuStatus = { checkShizukuStatus() }
+                                    onBack = {
+                                        selectedTab = MainTab.STATUS_BAR
+                                        currentScreen = AppScreen.MAIN
+                                    }
                                 )
                             }
                             AppScreen.THEMES -> {
@@ -257,12 +214,18 @@ class MainActivity : ComponentActivity() {
                                     darkThemeId = selection.darkThemeId,
                                     onSetThemeMode = themePrefs::setMode,
                                     onSelectTheme = themePrefs::selectTheme,
-                                    onBack = { currentScreen = AppScreen.ABOUT }
+                                    onBack = {
+                                        selectedTab = MainTab.SETTINGS
+                                        currentScreen = AppScreen.MAIN
+                                    }
                                 )
                             }
                             AppScreen.DONATE -> {
                                 DonatePage(
-                                    onBack = { currentScreen = AppScreen.ABOUT }
+                                    onBack = {
+                                        selectedTab = MainTab.SETTINGS
+                                        currentScreen = AppScreen.MAIN
+                                    }
                                 )
                             }
                         }

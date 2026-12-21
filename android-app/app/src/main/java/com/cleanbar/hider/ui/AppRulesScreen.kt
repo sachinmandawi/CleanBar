@@ -102,8 +102,9 @@ fun AppRulesScreen(
     val c = AppThemePalette
     val meta = AppThemeMeta
     val cardBg = themeCardBg()
+    val backdrop = tintedInsetBg()
     val wallpaperMod = if (meta.hasArt) {
-        Modifier.themeScreenWallpaper(meta.themeId, c.bg)
+        Modifier.themeScreenWallpaper(meta.themeId, backdrop)
     } else {
         Modifier
     }
@@ -380,7 +381,7 @@ fun AppRulesScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(c.bg)
+            .background(backdrop)
             .then(wallpaperMod)
             .safeDrawingPadding()
     ) {

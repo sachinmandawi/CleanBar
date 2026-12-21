@@ -111,7 +111,8 @@ fun AboutScreen(
     isShizukuActive: Boolean = false,
     hasShizukuPermission: Boolean = false,
     onRequestShizukuPermission: () -> Unit = {},
-    onRefreshShizukuStatus: () -> Unit = {}
+    onRefreshShizukuStatus: () -> Unit = {},
+    embedded: Boolean = false
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -641,6 +642,7 @@ fun AboutScreen(
         title = "Settings",
         onBack = onBack,
         toastMessage = bottomToastMessage,
+        embedded = embedded,
         onSystemBack = {
             if (updateDialogState != UpdateDialogState.Hidden && updateDialogState !is UpdateDialogState.Downloading) {
                 updateDialogState = UpdateDialogState.Hidden
@@ -656,13 +658,21 @@ fun AboutScreen(
             }
         }
     ) {
-        // APPEARANCE
-        CleanBarSectionTitle(title = "Appearance")
+        if (embedded && (showRestoreConfirmDialog || showLogsDialog || updateDialogState != UpdateDialogState.Hidden)) {
+            androidx.activity.compose.BackHandler(enabled = true) {
+                if (updateDialogState != UpdateDialogState.Hidden && updateDialogState !is UpdateDialogState.Downloading) {
+                    updateDialogState = UpdateDialogState.Hidden
+                } else if (showRestoreConfirmDialog) {
+                    showRestoreConfirmDialog = false
+                } else if (showLogsDialog) {
+                    showLogsDialog = false
+                }
+            }
+        }
+
+        // Card 1: Themes
         CleanBarGroupCard {
             CleanBarActionRow(
-                icon = Icons.Default.Palette,
-                iconBg = iconTintBg(c.accent, c.isDark),
-                iconTint = c.accent,
                 title = "Themes",
                 badgeText = "$themeModeLabel • $activeThemeName",
                 badgeTint = c.accent,
@@ -674,10 +684,9 @@ fun AboutScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // SYSTEM
-        CleanBarSectionTitle(title = "System")
+        // Card 2: System Permissions
         CleanBarGroupCard {
             val shizukuColor = when {
                 hasShizukuPermission -> c.mint
@@ -690,9 +699,6 @@ fun AboutScreen(
                 else -> "Stopped"
             }
             CleanBarActionRow(
-                icon = Icons.Default.Terminal,
-                iconBg = iconTintBg(shizukuColor, c.isDark),
-                iconTint = shizukuColor,
                 title = "Shizuku Permission",
                 badgeText = shizukuBadge,
                 badgeTint = shizukuColor,
@@ -720,9 +726,6 @@ fun AboutScreen(
 
             val batteryColor = if (isBatteryOptimized) c.mint else c.amber
             CleanBarActionRow(
-                icon = Icons.Default.Bolt,
-                iconBg = iconTintBg(batteryColor, c.isDark),
-                iconTint = batteryColor,
                 title = "Battery Optimization",
                 badgeText = if (isBatteryOptimized) "Allowed" else "Allow",
                 badgeTint = batteryColor,
@@ -756,9 +759,6 @@ fun AboutScreen(
 
             val exactAlarmColor = if (canExactAlarm) c.mint else c.amber
             CleanBarActionRow(
-                icon = Icons.Default.Timer,
-                iconBg = iconTintBg(exactAlarmColor, c.isDark),
-                iconTint = exactAlarmColor,
                 title = "Exact Alarms",
                 badgeText = if (canExactAlarm) "Allowed" else "Allow",
                 badgeTint = exactAlarmColor,
@@ -789,15 +789,11 @@ fun AboutScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // MAINTENANCE
-        CleanBarSectionTitle(title = "Maintenance")
+        // Card 3: Maintenance
         CleanBarGroupCard {
             CleanBarActionRow(
-                icon = Icons.Default.BugReport,
-                iconBg = iconTintBg(c.accent, c.isDark),
-                iconTint = c.accent,
                 title = "Diagnostic Logs",
                 showChevron = true,
                 onClick = {
@@ -809,9 +805,6 @@ fun AboutScreen(
             CleanBarGroupDivider()
 
             CleanBarActionRow(
-                icon = Icons.Default.Restore,
-                iconBg = iconTintBg(c.coral, c.isDark),
-                iconTint = c.coral,
                 title = "Restore All Defaults",
                 badgeText = "Reset",
                 badgeTint = c.coral,
@@ -822,15 +815,11 @@ fun AboutScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // BACKUP
-        CleanBarSectionTitle(title = "Backup")
+        // Card 4: Backup
         CleanBarGroupCard {
             CleanBarActionRow(
-                icon = Icons.Default.Share,
-                iconBg = iconTintBg(c.mint, c.isDark),
-                iconTint = c.mint,
                 title = "Export Settings",
                 badgeText = "JSON",
                 badgeTint = c.muted,
@@ -847,9 +836,6 @@ fun AboutScreen(
             CleanBarGroupDivider()
 
             CleanBarActionRow(
-                icon = Icons.Default.Restore,
-                iconBg = iconTintBg(c.amber, c.isDark),
-                iconTint = c.amber,
                 title = "Import Settings",
                 showChevron = true,
                 onClick = {
@@ -863,15 +849,11 @@ fun AboutScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // SUPPORT (from sachinmandawi/bmc-donate-compose)
-        CleanBarSectionTitle(title = "Support")
+        // Card 5: Donate
         CleanBarGroupCard {
             CleanBarActionRow(
-                drawableId = R.drawable.ic_buymeacoffee,
-                useRawDrawable = true,
-                iconBg = DonatePalette.BmcYellow,
                 title = "Donate",
                 showChevron = true,
                 onClick = {
@@ -881,15 +863,11 @@ fun AboutScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // ABOUT
-        CleanBarSectionTitle(title = "About")
+        // Card 6: About
         CleanBarGroupCard {
             CleanBarActionRow(
-                icon = Icons.Default.SystemUpdate,
-                iconBg = iconTintBg(c.accent, c.isDark),
-                iconTint = c.accent,
                 title = "Check for Updates",
                 trailingContent = {
                     if (isCheckingUpdate) {
@@ -935,9 +913,6 @@ fun AboutScreen(
             CleanBarGroupDivider()
 
             CleanBarActionRow(
-                icon = Icons.Default.Share,
-                iconBg = iconTintBg(c.violet, c.isDark),
-                iconTint = c.violet,
                 title = "Share App",
                 showChevron = true,
                 onClick = {
@@ -949,16 +924,13 @@ fun AboutScreen(
             CleanBarGroupDivider()
 
             CleanBarActionRow(
-                icon = Icons.Default.Code,
-                iconBg = iconTintBg(c.mint, c.isDark),
-                iconTint = c.mint,
                 title = "GitHub",
                 trailingContent = {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = null,
                         tint = c.muted,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 },
                 onClick = {
@@ -970,16 +942,13 @@ fun AboutScreen(
             CleanBarGroupDivider()
 
             CleanBarActionRow(
-                icon = Icons.Default.BugReport,
-                iconBg = iconTintBg(c.amber, c.isDark),
-                iconTint = c.amber,
                 title = "Report Bug",
                 trailingContent = {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = null,
                         tint = c.muted,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 },
                 onClick = {

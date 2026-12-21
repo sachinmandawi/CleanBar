@@ -99,7 +99,8 @@ fun StatusBarScreen(
     onRefreshStatus: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onOpenAppRules: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit = {},
+    embedded: Boolean = false
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -353,6 +354,7 @@ fun StatusBarScreen(
         title = "Status Bar",
         onBack = onBack,
         toastMessage = toastMessage,
+        embedded = embedded,
         onSystemBack = {
             if (editingTimeTarget != null) {
                 editingTimeTarget = null
@@ -362,13 +364,9 @@ fun StatusBarScreen(
             }
         }
     ) {
-        // VISIBILITY
-        CleanBarSectionTitle(title = "Visibility")
+        // Card 1: Global Hide + nested icon tray + Show Clock on Pull
         CleanBarGroupCard {
             CleanBarSwitchRow(
-                icon = if (isHidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                iconBg = if (isHidden) iconTintBg(c.coral, c.isDark) else c.surface2,
-                iconTint = if (isHidden) c.coral else c.muted,
                 title = "Global Hide Status Bar",
                 checked = isHidden,
                 activeTrackColor = c.coral,
@@ -383,32 +381,32 @@ fun StatusBarScreen(
                 }
             )
 
-            // Nested child icon-group toggles visually grouped under Hide Status Bar
+            // Nested child icon-group toggles in soft tinted tray under Global Hide
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 9.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(c.surface2)
                     .height(IntrinsicSize.Min)
-                    .padding(start = 31.dp, end = 14.dp, bottom = 6.dp)
+                    .padding(start = 11.dp, end = 9.dp, top = 3.dp, bottom = 3.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .width(2.dp)
                         .fillMaxHeight()
-                        .padding(top = 0.dp, bottom = 10.dp)
+                        .padding(vertical = 8.dp)
                         .clip(RoundedCornerShape(1.dp))
-                        .background(if (isHidden) c.coral.copy(alpha = 0.35f) else c.line)
+                        .background(if (isHidden) c.coral.copy(alpha = 0.55f) else c.line)
                 )
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(start = 10.dp)
-                        .alpha(if (isHidden) 1f else 0.5f)
+                        .padding(start = 11.dp)
+                        .alpha(if (isHidden) 1f else 0.48f)
                 ) {
                     NestedIconGroupRow(
-                        icon = Icons.Default.Schedule,
-                        iconBg = if (hideClockGroup) iconTintBg(c.coral, c.isDark) else c.surface2,
-                        iconTint = if (hideClockGroup) c.coral else c.muted,
                         title = "Hide Clock",
                         subtitle = "Status bar clock",
                         checked = hideClockGroup,
@@ -422,14 +420,10 @@ fun StatusBarScreen(
 
                     HorizontalDivider(
                         color = c.lineSoft,
-                        thickness = 0.7.dp,
-                        modifier = Modifier.padding(start = 42.dp)
+                        thickness = 0.7.dp
                     )
 
                     NestedIconGroupRow(
-                        icon = Icons.Default.Wifi,
-                        iconBg = if (hideSystemIcons) iconTintBg(c.coral, c.isDark) else c.surface2,
-                        iconTint = if (hideSystemIcons) c.coral else c.muted,
                         title = "Hide System Icons",
                         subtitle = "Wi-Fi, signal, battery & more",
                         checked = hideSystemIcons,
@@ -443,14 +437,10 @@ fun StatusBarScreen(
 
                     HorizontalDivider(
                         color = c.lineSoft,
-                        thickness = 0.7.dp,
-                        modifier = Modifier.padding(start = 42.dp)
+                        thickness = 0.7.dp
                     )
 
                     NestedIconGroupRow(
-                        icon = Icons.Default.Notifications,
-                        iconBg = if (hideNotificationIcons) iconTintBg(c.coral, c.isDark) else c.surface2,
-                        iconTint = if (hideNotificationIcons) c.coral else c.muted,
                         title = "Hide Notifications",
                         subtitle = "App notification icons",
                         checked = hideNotificationIcons,
@@ -464,12 +454,9 @@ fun StatusBarScreen(
                 }
             }
 
-            CleanBarGroupDivider(startPadding = 14.dp)
+            CleanBarGroupDivider()
 
             CleanBarSwitchRow(
-                icon = Icons.Default.SwipeDown,
-                iconBg = if (revealInShade) iconTintBg(c.accent, c.isDark) else c.surface2,
-                iconTint = if (revealInShade) c.accent else c.muted,
                 title = "Show Clock on Pull",
                 checked = revealInShade,
                 onCheckedChange = { enabled ->
@@ -489,17 +476,14 @@ fun StatusBarScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // PERSISTENCE
-        CleanBarSectionTitle(title = "Persistence")
+        // Card 2: Auto-Reapply on Unlock
         CleanBarGroupCard {
             CleanBarSwitchRow(
-                icon = Icons.Default.Shield,
-                iconBg = if (isPersistentMode) iconTintBg(c.mint, c.isDark) else c.surface2,
-                iconTint = if (isPersistentMode) c.mint else c.muted,
                 title = "Auto-Reapply on Unlock",
                 checked = isPersistentMode,
+                activeTrackColor = c.mint,
                 onCheckedChange = { enabled ->
                     doVibrate(context)
                     isPersistentMode = enabled
@@ -518,18 +502,14 @@ fun StatusBarScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // AUTOMATION (Daily Schedule only; Quick Timer removed)
-        CleanBarSectionTitle(title = "Automation")
+        // Card 3: Daily Schedule (standalone card)
         CleanBarGroupCard {
             val hideLabel = ScheduleLogic.formatTime12Hour(hideHour, hideMinute)
             val showLabel = ScheduleLogic.formatTime12Hour(showHour, showMinute)
 
             CleanBarSwitchRow(
-                icon = Icons.Default.Timer,
-                iconBg = if (schedEnabled) iconTintBg(c.accent, c.isDark) else c.surface2,
-                iconTint = if (schedEnabled) c.accent else c.muted,
                 title = "Daily Schedule",
                 subtitle = if (schedEnabled) "$hideLabel → $showLabel" else null,
                 checked = schedEnabled,
@@ -543,11 +523,11 @@ fun StatusBarScreen(
             )
 
             if (schedEnabled) {
-                CleanBarGroupDivider(startPadding = 14.dp)
+                CleanBarGroupDivider()
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
@@ -558,8 +538,7 @@ fun StatusBarScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(c.bg)
-                                .border(1.dp, c.line, RoundedCornerShape(12.dp))
+                                .background(c.surface2)
                                 .clickable {
                                     doVibrate(context)
                                     editingTimeTarget = "hide"
@@ -570,7 +549,7 @@ fun StatusBarScreen(
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("HIDE", color = c.muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.height(2.dp))
-                                Text(hideLabel, color = c.coral, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                                Text(hideLabel, color = c.coral, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -578,8 +557,7 @@ fun StatusBarScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(c.bg)
-                                .border(1.dp, c.line, RoundedCornerShape(12.dp))
+                                .background(c.surface2)
                                 .clickable {
                                     doVibrate(context)
                                     editingTimeTarget = "show"
@@ -590,7 +568,7 @@ fun StatusBarScreen(
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("SHOW", color = c.muted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.height(2.dp))
-                                Text(showLabel, color = c.mint, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                                Text(showLabel, color = c.mint, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -606,12 +584,7 @@ fun StatusBarScreen(
                                     .weight(1f)
                                     .aspectRatio(1f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (active) c.accent else c.bg)
-                                    .border(
-                                        1.dp,
-                                        if (active) c.accent else c.line,
-                                        RoundedCornerShape(10.dp)
-                                    )
+                                    .background(if (active) c.accent else c.surface2)
                                     .clickable {
                                         doVibrate(context)
                                         selectedDays = if (active && selectedDays.size > 1) {
@@ -626,7 +599,7 @@ fun StatusBarScreen(
                                 Text(
                                     text = label,
                                     color = if (active) c.onAccent else c.muted,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -634,9 +607,12 @@ fun StatusBarScreen(
                     }
                 }
             }
+        }
 
-            CleanBarGroupDivider(startPadding = if (schedEnabled) 14.dp else 62.dp)
+        Spacer(modifier = Modifier.height(10.dp))
 
+        // Card 4: App Rules (standalone card)
+        CleanBarGroupCard {
             val rulesSubtitle = when {
                 rulesCount == 0 -> null
                 !rulesEnabled -> "$rulesCount saved"
@@ -649,9 +625,6 @@ fun StatusBarScreen(
                 else -> rulesCount.toString()
             }
             CleanBarActionRow(
-                icon = Icons.Default.Apps,
-                iconBg = if (rulesCount > 0 && rulesEnabled) iconTintBg(c.accent, c.isDark) else c.surface2,
-                iconTint = if (rulesCount > 0 && rulesEnabled) c.accent else c.muted,
                 title = "App Rules",
                 subtitle = rulesSubtitle,
                 badgeText = rulesBadge,
@@ -668,9 +641,6 @@ fun StatusBarScreen(
 
 @Composable
 private fun NestedIconGroupRow(
-    icon: ImageVector,
-    iconBg: Color,
-    iconTint: Color,
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -685,49 +655,27 @@ private fun NestedIconGroupRow(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) { onCheckedChange(!checked) }
-            .padding(vertical = 8.dp),
+            .padding(vertical = 4.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(iconBg),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column {
-                Text(
-                    text = title,
-                    color = c.text,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    color = c.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = c.text,
+                fontSize = 12.4.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = c.muted,
+                fontSize = 10.sp,
+                lineHeight = 12.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
         Spacer(modifier = Modifier.width(8.dp))
@@ -735,12 +683,12 @@ private fun NestedIconGroupRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            modifier = Modifier.scale(0.84f),
+            modifier = Modifier.scale(0.74f),
             colors = SwitchDefaults.colors(
                 checkedThumbColor = thumbOnColor,
                 checkedTrackColor = c.coral,
                 uncheckedThumbColor = c.muted,
-                uncheckedTrackColor = c.surface2,
+                uncheckedTrackColor = c.surface,
                 uncheckedBorderColor = c.line
             )
         )

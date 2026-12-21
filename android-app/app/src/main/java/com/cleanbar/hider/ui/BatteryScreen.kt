@@ -58,7 +58,8 @@ fun BatteryScreen(
     hasShizukuPermission: Boolean,
     onRequestPermission: () -> Unit,
     onRefreshStatus: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit = {},
+    embedded: Boolean = false
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -168,16 +169,12 @@ fun BatteryScreen(
     CleanBarSubpageScaffold(
         title = "Battery %",
         onBack = onBack,
-        toastMessage = toastMessage
+        toastMessage = toastMessage,
+        embedded = embedded
     ) {
-        // SPOOF
-        CleanBarSectionTitle(title = "Spoof")
         CleanBarGroupCard {
             CleanBarSwitchRow(
-                icon = if (spoofEnabled && chargingOn) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
-                iconBg = if (spoofEnabled) iconTintBg(c.amber, c.isDark) else c.surface2,
-                iconTint = if (spoofEnabled) c.amber else c.muted,
-                title = "Enable Spoof",
+                title = "Spoof Battery %",
                 checked = spoofEnabled,
                 onCheckedChange = { enable ->
                     doVibrate(context)
@@ -189,31 +186,23 @@ fun BatteryScreen(
                 }
             )
 
-            CleanBarGroupDivider(startPadding = 14.dp)
+            CleanBarGroupDivider()
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Level",
-                        color = c.text,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    CleanBarBadge(
-                        text = "${sliderLevel.roundToInt()}%",
-                        tint = c.accent
-                    )
-                }
+                Text(
+                    text = "${sliderLevel.roundToInt()}%",
+                    color = c.accent,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.7).sp
+                )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Slider(
                     value = sliderLevel,
@@ -234,13 +223,10 @@ fun BatteryScreen(
                 )
             }
 
-            CleanBarGroupDivider(startPadding = 14.dp)
+            CleanBarGroupDivider()
 
             CleanBarSwitchRow(
-                icon = Icons.Default.Bolt,
-                iconBg = if (chargingOn) iconTintBg(c.accent, c.isDark) else c.surface2,
-                iconTint = if (chargingOn) c.accent else c.muted,
-                title = "Charging Icon",
+                title = "Show Charging",
                 checked = chargingOn,
                 onCheckedChange = { enable ->
                     doVibrate(context)
@@ -253,86 +239,62 @@ fun BatteryScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // SAFETY
-        CleanBarSectionTitle(title = "Safety")
         CleanBarGroupCard {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Text(
-                    text = "Auto-Reset",
-                    color = c.text,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(c.bg)
-                        .border(1.dp, c.line, RoundedCornerShape(13.dp))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    resetOptions.forEach { mins ->
-                        val selected = (resetMinutes == mins)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (selected) c.accent else androidx.compose.ui.graphics.Color.Transparent)
-                                .clickable {
-                                    doVibrate(context)
-                                    resetMinutes = mins
-                                    PreferencesHelper.setBatteryResetMinutes(context, mins)
-                                    if (spoofEnabled) {
-                                        ScheduleHelper.startBatteryResetTimer(context, mins)
-                                    }
-                                    showToast("Auto-reset: ${mins}m")
+                resetOptions.forEach { mins ->
+                    val selected = (resetMinutes == mins)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) c.accent else c.surface2)
+                            .clickable {
+                                doVibrate(context)
+                                resetMinutes = mins
+                                PreferencesHelper.setBatteryResetMinutes(context, mins)
+                                if (spoofEnabled) {
+                                    ScheduleHelper.startBatteryResetTimer(context, mins)
                                 }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "${mins}m",
-                                color = if (selected) c.onAccent else c.muted,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                                showToast("Auto-reset: ${mins}m")
+                            }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${mins}m",
+                            color = if (selected) c.onAccent else c.muted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
 
-            CleanBarGroupDivider(startPadding = 14.dp)
+            CleanBarGroupDivider()
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
+                    .clickable {
                         doVibrate(context)
                         performBatteryReset()
-                    },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = c.text),
-                    border = BorderStroke(1.dp, c.line),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Reset Battery",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                    }
+                    .padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Reset Battery",
+                    color = c.muted,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }

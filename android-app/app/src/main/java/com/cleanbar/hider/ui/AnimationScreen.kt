@@ -48,7 +48,8 @@ fun AnimationScreen(
     hasShizukuPermission: Boolean,
     onRequestPermission: () -> Unit,
     onRefreshStatus: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit = {},
+    embedded: Boolean = false
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -135,9 +136,9 @@ fun AnimationScreen(
     CleanBarSubpageScaffold(
         title = "Animation",
         onBack = onBack,
-        toastMessage = toastMessage
+        toastMessage = toastMessage,
+        embedded = embedded
     ) {
-        CleanBarSectionTitle(title = "Scales")
         CleanBarGroupCard {
             ScaleSelectorRow(
                 title = "Window",
@@ -153,7 +154,7 @@ fun AnimationScreen(
                 }
             )
 
-            CleanBarGroupDivider(startPadding = 14.dp)
+            CleanBarGroupDivider()
 
             ScaleSelectorRow(
                 title = "Transition",
@@ -169,7 +170,7 @@ fun AnimationScreen(
                 }
             )
 
-            CleanBarGroupDivider(startPadding = 14.dp)
+            CleanBarGroupDivider()
 
             ScaleSelectorRow(
                 title = "Animator",
@@ -200,24 +201,23 @@ private fun ScaleSelectorRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 14.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Text(
             text = title,
             color = c.text,
-            fontSize = 14.5.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(c.bg)
-                .border(1.dp, c.line, RoundedCornerShape(14.dp))
-                .padding(4.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(c.surface2)
+                .padding(3.dp)
         ) {
             ScaleOptionRow(values = values, currentScale = currentScale, onSelect = onSelect)
         }
@@ -240,20 +240,20 @@ private fun ScaleOptionRow(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(if (selected) c.accent else Color.Transparent)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) { onSelect(value) }
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 7.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = SystemTweaksController.formatScaleLabel(value),
                     color = if (selected) c.onAccent else c.muted,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
                 )
             }
         }
