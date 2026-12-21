@@ -281,7 +281,7 @@ fun CleanBarMainShell(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -292,55 +292,6 @@ fun CleanBarMainShell(
                     fontSize = 22.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = (-0.45).sp
-                )
-            }
-
-            // Always-visible Shizuku connection status
-            val shizukuConnected = isShizukuActive && hasShizukuPermission
-            val shizukuLabel = when {
-                shizukuConnected -> "Shizuku connected"
-                isShizukuActive && !hasShizukuPermission -> "Shizuku permission needed"
-                else -> "Shizuku not connected"
-            }
-            val shizukuColor = when {
-                shizukuConnected -> c.mint
-                isShizukuActive && !hasShizukuPermission -> c.amber
-                else -> c.coral
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, bottom = 10.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(c.surface2)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        if (!shizukuConnected) {
-                            performButtonFeedback(context, haptic)
-                            if (isShizukuActive && !hasShizukuPermission) {
-                                onRequestPermission()
-                            } else {
-                                onRefreshStatus()
-                            }
-                        }
-                    }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(shizukuColor)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = shizukuLabel,
-                    color = shizukuColor,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
                 )
             }
 
