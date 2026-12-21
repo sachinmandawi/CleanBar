@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -14,6 +15,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.cleanbar.hider.MainActivity
@@ -33,7 +35,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
+import java.util.concurrent.atomic.AtomicBoolean
 
 class KeepAliveService : Service() {
 
@@ -42,6 +46,15 @@ class KeepAliveService : Service() {
         private const val NOTIFICATION_ID = 1001
         const val EXTRA_SKIP_INITIAL_REAPPLY = "extra_skip_initial_reapply"
         const val EXTRA_SYNC_APP_RULES = "extra_sync_app_rules"
+
+        private const val ACTION_NOTI_SHOW_BAR = "com.cleanbar.hider.action.NOTI_SHOW_BAR"
+        private const val ACTION_NOTI_PAUSE_RULES = "com.cleanbar.hider.action.NOTI_PAUSE_RULES"
+        private const val ACTION_NOTI_STOP_ALL = "com.cleanbar.hider.action.NOTI_STOP_ALL"
+
+        private const val REQ_OPEN_APP = 0
+        private const val REQ_NOTI_SHOW = 101
+        private const val REQ_NOTI_PAUSE = 102
+        private const val REQ_NOTI_STOP_ALL = 103
 
         private const val SHADE_POLL_INTERVAL_MS = 1200L
         private const val APP_RULE_POLL_INTERVAL_MS = 1500L
@@ -152,6 +165,7 @@ class KeepAliveService : Service() {
     // Per-app rule override state: 0 = none, 1 = rule forced hidden, 2 = rule forced shown
     @Volatile private var ruleOverride = RULE_NONE
     @Volatile private var lastFgPackage: String? = null
+    private val isHandlingNotiAction = AtomicBoolean(false)
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
         AppLogger.i("KeepAliveService", "Shizuku binder reconnected")
@@ -222,6 +236,14 @@ class KeepAliveService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground()
+        val action = intent?.action
+        if (action == ACTION_NOTI_SHOW_BAR ||
+            action == ACTION_NOTI_PAUSE_RULES ||
+            action == ACTION_NOTI_STOP_ALL
+        ) {
+            handleNotificationAction(action)
+            return START_NOT_STICKY
+        }
         val skipInitial = intent?.getBooleanExtra(EXTRA_SKIP_INITIAL_REAPPLY, false) ?: false
         val syncAppRules = intent?.getBooleanExtra(EXTRA_SYNC_APP_RULES, false) ?: false
         AppLogger.d("KeepAliveService", "onStartCommand (skipInitial=$skipInitial, syncAppRules=$syncAppRules)")
@@ -238,6 +260,95 @@ class KeepAliveService : Service() {
             triggerQuietCheck(reason = "service_start")
         }
         return START_STICKY
+    }
+
+    private fun handleNotificationAction(action: String) {
+        if (!isHandlingNotiAction.compareAndSet(false, true)) return
+        reapplyJob?.cancel()
+        shadeWatcherJob?.cancel()
+        periodicJob?.cancel()
+        appRuleJob?.cancel()
+        serviceScope.launch(Dispatchers.IO) {
+            try {
+                when (action) {
+                    ACTION_NOTI_SHOW_BAR -> {
+                        AppLogger.i("KeepAliveService", "Notification action: Show bar")
+                        PreferencesHelper.setTargetHidden(this@KeepAliveService, false)
+                        ruleOverride = RULE_NONE
+                        ImmersiveController.resetToDefault(this@KeepAliveService)
+                        refreshQsTile()
+                        if (PreferencesHelper.shouldKeepAlive(this@KeepAliveService)) {
+                            // Keep lastFgPackage so the current app stays visible until the next app switch
+                            withContext(Dispatchers.Main) {
+                                startInForeground()
+                                startShadeWatcher()
+                                startPeriodicWatcher()
+                                startAppRuleWatcher()
+                            }
+                        } else {
+                            stopSelf()
+                        }
+                    }
+                    ACTION_NOTI_PAUSE_RULES -> {
+                        AppLogger.i("KeepAliveService", "Notification action: Pause app rules")
+                        PreferencesHelper.setAppRulesEnabled(this@KeepAliveService, false)
+                        ruleOverride = RULE_NONE
+                        lastFgPackage = null
+                        if (!PreferencesHelper.isTargetHidden(this@KeepAliveService)) {
+                            ImmersiveController.resetToDefault(this@KeepAliveService)
+                        }
+                        refreshQsTile()
+                        if (PreferencesHelper.shouldKeepAlive(this@KeepAliveService)) {
+                            withContext(Dispatchers.Main) {
+                                startInForeground()
+                                startShadeWatcher()
+                                startPeriodicWatcher()
+                            }
+                        } else {
+                            stopSelf()
+                        }
+                    }
+                    ACTION_NOTI_STOP_ALL -> {
+                        AppLogger.i("KeepAliveService", "Notification action: Stop all")
+                        PreferencesHelper.setTargetHidden(this@KeepAliveService, false)
+                        PreferencesHelper.setAppRulesEnabled(this@KeepAliveService, false)
+                        ruleOverride = RULE_NONE
+                        lastFgPackage = null
+                        ImmersiveController.resetToDefault(this@KeepAliveService)
+                        refreshQsTile()
+                        stopSelf()
+                    }
+                }
+            } catch (e: Throwable) {
+                AppLogger.w("KeepAliveService", "Notification action failed: $action", e)
+            } finally {
+                isHandlingNotiAction.set(false)
+            }
+        }
+    }
+
+    private fun refreshQsTile() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                TileService.requestListeningState(
+                    this,
+                    ComponentName(this, StatusBarTileService::class.java)
+                )
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun createServiceActionIntent(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(this, KeepAliveService::class.java).apply {
+            this.action = action
+        }
+        return PendingIntent.getService(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -278,7 +389,7 @@ class KeepAliveService : Service() {
         }
         val pendingIntent = PendingIntent.getActivity(
             this,
-            0,
+            REQ_OPEN_APP,
             openAppIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
@@ -288,14 +399,14 @@ class KeepAliveService : Service() {
         val persistent = PreferencesHelper.isPersistentModeEnabled(this) &&
             PreferencesHelper.isTargetHidden(this)
         val text = when {
-            persistent && appRulesActive -> "Auto-reapply active • App rules active"
+            persistent && appRulesActive -> "Hidden • App rules active"
             persistent -> "Status bar hidden • Auto-reapply active"
             appRulesActive && rulesMode == AppRulesGlobalMode.ALL_EXCEPT -> "App rules active (All except)"
             appRulesActive -> "App rules active (Selected only)"
             else -> "CleanBar service active"
         }
 
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("CleanBar Active")
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_cleanbar_logo_vector)
@@ -304,7 +415,45 @@ class KeepAliveService : Service() {
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .build()
+
+        when {
+            persistent && appRulesActive -> {
+                builder.addAction(
+                    NotificationCompat.Action.Builder(
+                        0,
+                        "Show",
+                        createServiceActionIntent(ACTION_NOTI_SHOW_BAR, REQ_NOTI_SHOW)
+                    ).build()
+                )
+                builder.addAction(
+                    NotificationCompat.Action.Builder(
+                        0,
+                        "Stop All",
+                        createServiceActionIntent(ACTION_NOTI_STOP_ALL, REQ_NOTI_STOP_ALL)
+                    ).build()
+                )
+            }
+            persistent -> {
+                builder.addAction(
+                    NotificationCompat.Action.Builder(
+                        0,
+                        "Show",
+                        createServiceActionIntent(ACTION_NOTI_SHOW_BAR, REQ_NOTI_SHOW)
+                    ).build()
+                )
+            }
+            appRulesActive -> {
+                builder.addAction(
+                    NotificationCompat.Action.Builder(
+                        0,
+                        "Pause",
+                        createServiceActionIntent(ACTION_NOTI_PAUSE_RULES, REQ_NOTI_PAUSE)
+                    ).build()
+                )
+            }
+        }
+
+        val notification: Notification = builder.build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

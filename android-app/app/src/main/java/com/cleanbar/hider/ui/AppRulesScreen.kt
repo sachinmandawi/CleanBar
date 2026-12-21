@@ -225,6 +225,7 @@ fun AppRulesScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 onRefreshStatus()
                 isGlobalHidden = PreferencesHelper.isTargetHidden(context)
+                rulesEnabled = PreferencesHelper.isAppRulesEnabled(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
