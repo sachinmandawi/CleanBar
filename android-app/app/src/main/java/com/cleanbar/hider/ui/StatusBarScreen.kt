@@ -276,7 +276,7 @@ fun StatusBarScreen(
             schedEnabled && appRulesOn -> "Saved • Applies in Schedule & App Rules"
             schedEnabled -> "Saved • Applies in Daily Schedule"
             appRulesOn -> "Saved • Applies in App Rules"
-            else -> "Saved • Turn on Hide Status Bar to apply"
+            else -> "Saved • Turn on Global Hide to apply"
         }
         showToast(msg)
     }
@@ -369,7 +369,7 @@ fun StatusBarScreen(
                 icon = if (isHidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                 iconBg = if (isHidden) iconTintBg(c.coral, c.isDark) else c.surface2,
                 iconTint = if (isHidden) c.coral else c.muted,
-                title = "Hide Status Bar",
+                title = "Global Hide Status Bar",
                 checked = isHidden,
                 activeTrackColor = c.coral,
                 onCheckedChange = { wantHide ->
@@ -409,7 +409,7 @@ fun StatusBarScreen(
                         icon = Icons.Default.Schedule,
                         iconBg = if (hideClockGroup) iconTintBg(c.coral, c.isDark) else c.surface2,
                         iconTint = if (hideClockGroup) c.coral else c.muted,
-                        title = "Clock",
+                        title = "Hide Clock",
                         subtitle = "Status bar clock",
                         checked = hideClockGroup,
                         onCheckedChange = { enabled ->
@@ -430,7 +430,7 @@ fun StatusBarScreen(
                         icon = Icons.Default.Wifi,
                         iconBg = if (hideSystemIcons) iconTintBg(c.coral, c.isDark) else c.surface2,
                         iconTint = if (hideSystemIcons) c.coral else c.muted,
-                        title = "System Icons",
+                        title = "Hide System Icons",
                         subtitle = "Wi-Fi, signal, battery & more",
                         checked = hideSystemIcons,
                         onCheckedChange = { enabled ->
@@ -451,7 +451,7 @@ fun StatusBarScreen(
                         icon = Icons.Default.Notifications,
                         iconBg = if (hideNotificationIcons) iconTintBg(c.coral, c.isDark) else c.surface2,
                         iconTint = if (hideNotificationIcons) c.coral else c.muted,
-                        title = "Notification Icons",
+                        title = "Hide Notifications",
                         subtitle = "App notification icons",
                         checked = hideNotificationIcons,
                         onCheckedChange = { enabled ->
