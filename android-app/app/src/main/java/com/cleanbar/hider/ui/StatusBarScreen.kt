@@ -676,7 +676,7 @@ private fun NestedIconGroupRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     val c = AppThemePalette
-    val thumbOnColor = if (c.coral.luminance() > 0.55f) Color(0xFF191919) else Color.White
+    val thumbOnColor = readableOn(c.coral)
     Row(
         modifier = Modifier
             .fillMaxWidth()

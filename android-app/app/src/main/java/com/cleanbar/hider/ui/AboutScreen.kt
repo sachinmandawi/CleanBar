@@ -432,7 +432,7 @@ fun AboutScreen(
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = c.coral,
-                                contentColor = if (c.isDark) Color(0xFF191919) else Color.White
+                                contentColor = readableOn(c.coral)
                             ),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1.2f)

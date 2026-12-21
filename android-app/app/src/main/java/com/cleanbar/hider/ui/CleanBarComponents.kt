@@ -156,6 +156,11 @@ fun iconTintBg(color: Color, isDark: Boolean): Color {
     return color.copy(alpha = if (isDark) 0.16f else 0.13f)
 }
 
+/** Theme-safe readable foreground for bright/dark accent surfaces. */
+fun readableOn(color: Color): Color {
+    return if (color.luminance() > 0.45f) Color(0xFF191919) else Color.White
+}
+
 @Composable
 fun CleanBarCircleBackButton(
     onBack: () -> Unit,

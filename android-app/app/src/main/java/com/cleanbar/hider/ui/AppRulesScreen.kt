@@ -365,7 +365,7 @@ fun AppRulesScreen(
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = c.coral,
-                                contentColor = if (c.coral.luminance() > 0.55f) Color(0xFF191919) else Color.White
+                                contentColor = readableOn(c.coral)
                             ),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
@@ -435,7 +435,7 @@ fun AppRulesScreen(
             ) {
                 // Conflict warning banner when Global Hide is ON with Selected Only
                 if (showConflictBanner) {
-                    val onAmber = if (c.amber.luminance() > 0.45f) Color(0xFF191919) else Color.White
+                    val onAmber = readableOn(c.amber)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -756,7 +756,7 @@ private fun AppRuleRow(
         else -> c.muted
     }
     val borderColor = if (selected && rulesEnabled) activeColor.copy(alpha = 0.4f) else c.line
-    val thumbOnColor = if (activeColor.luminance() > 0.55f) Color(0xFF191919) else Color.White
+    val thumbOnColor = readableOn(activeColor)
 
     Row(
         modifier = Modifier
