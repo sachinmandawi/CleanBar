@@ -11,12 +11,15 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -34,6 +37,10 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -46,11 +53,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -59,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -255,8 +268,17 @@ fun StatusBarScreen(
     fun onIconGroupChanged() {
         if (isHidden) {
             applyVisibility(true, announce = false)
+            showToast("Icons updated")
+            return
         }
-        showToast("Icons updated")
+        val appRulesOn = rulesEnabled && rulesCount > 0
+        val msg = when {
+            schedEnabled && appRulesOn -> "Saved • Applies in Schedule & App Rules"
+            schedEnabled -> "Saved • Applies in Daily Schedule"
+            appRulesOn -> "Saved • Applies in App Rules"
+            else -> "Saved • Turn on Hide Status Bar to apply"
+        }
+        showToast(msg)
     }
 
     LaunchedEffect(hasShizukuPermission, isShizukuActive) {
@@ -361,7 +383,88 @@ fun StatusBarScreen(
                 }
             )
 
-            CleanBarGroupDivider()
+            // Nested child icon-group toggles visually grouped under Hide Status Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .padding(start = 31.dp, end = 14.dp, bottom = 6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .padding(top = 0.dp, bottom = 10.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(if (isHidden) c.coral.copy(alpha = 0.35f) else c.line)
+                )
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 10.dp)
+                        .alpha(if (isHidden) 1f else 0.5f)
+                ) {
+                    NestedIconGroupRow(
+                        icon = Icons.Default.Schedule,
+                        iconBg = if (hideClockGroup) iconTintBg(c.coral, c.isDark) else c.surface2,
+                        iconTint = if (hideClockGroup) c.coral else c.muted,
+                        title = "Clock",
+                        subtitle = "Status bar clock",
+                        checked = hideClockGroup,
+                        onCheckedChange = { enabled ->
+                            doVibrate(context)
+                            hideClockGroup = enabled
+                            PreferencesHelper.setHideClockGroup(context, enabled)
+                            onIconGroupChanged()
+                        }
+                    )
+
+                    HorizontalDivider(
+                        color = c.lineSoft,
+                        thickness = 0.7.dp,
+                        modifier = Modifier.padding(start = 42.dp)
+                    )
+
+                    NestedIconGroupRow(
+                        icon = Icons.Default.Wifi,
+                        iconBg = if (hideSystemIcons) iconTintBg(c.coral, c.isDark) else c.surface2,
+                        iconTint = if (hideSystemIcons) c.coral else c.muted,
+                        title = "System Icons",
+                        subtitle = "Wi-Fi, signal, battery & more",
+                        checked = hideSystemIcons,
+                        onCheckedChange = { enabled ->
+                            doVibrate(context)
+                            hideSystemIcons = enabled
+                            PreferencesHelper.setHideSystemIcons(context, enabled)
+                            onIconGroupChanged()
+                        }
+                    )
+
+                    HorizontalDivider(
+                        color = c.lineSoft,
+                        thickness = 0.7.dp,
+                        modifier = Modifier.padding(start = 42.dp)
+                    )
+
+                    NestedIconGroupRow(
+                        icon = Icons.Default.Notifications,
+                        iconBg = if (hideNotificationIcons) iconTintBg(c.coral, c.isDark) else c.surface2,
+                        iconTint = if (hideNotificationIcons) c.coral else c.muted,
+                        title = "Notification Icons",
+                        subtitle = "App notification icons",
+                        checked = hideNotificationIcons,
+                        onCheckedChange = { enabled ->
+                            doVibrate(context)
+                            hideNotificationIcons = enabled
+                            PreferencesHelper.setHideNotificationIcons(context, enabled)
+                            onIconGroupChanged()
+                        }
+                    )
+                }
+            }
+
+            CleanBarGroupDivider(startPadding = 14.dp)
 
             CleanBarSwitchRow(
                 icon = Icons.Default.SwipeDown,
@@ -382,64 +485,6 @@ fun StatusBarScreen(
                         }
                     }
                     showToast(if (enabled) "Clock reveal enabled" else "Clock reveal disabled")
-                }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // ICON GROUPS
-        CleanBarSectionTitle(title = "Icons")
-        CleanBarGroupCard {
-            CleanBarSwitchRow(
-                icon = Icons.Default.Schedule,
-                iconBg = if (hideClockGroup) iconTintBg(c.coral, c.isDark) else c.surface2,
-                iconTint = if (hideClockGroup) c.coral else c.muted,
-                title = "Clock",
-                subtitle = "Status bar clock",
-                checked = hideClockGroup,
-                activeTrackColor = c.coral,
-                onCheckedChange = { enabled ->
-                    doVibrate(context)
-                    hideClockGroup = enabled
-                    PreferencesHelper.setHideClockGroup(context, enabled)
-                    onIconGroupChanged()
-                }
-            )
-
-            CleanBarGroupDivider(startPadding = 14.dp)
-
-            CleanBarSwitchRow(
-                icon = Icons.Default.Wifi,
-                iconBg = if (hideSystemIcons) iconTintBg(c.coral, c.isDark) else c.surface2,
-                iconTint = if (hideSystemIcons) c.coral else c.muted,
-                title = "System Icons",
-                subtitle = "Wi-Fi, signal, battery & more",
-                checked = hideSystemIcons,
-                activeTrackColor = c.coral,
-                onCheckedChange = { enabled ->
-                    doVibrate(context)
-                    hideSystemIcons = enabled
-                    PreferencesHelper.setHideSystemIcons(context, enabled)
-                    onIconGroupChanged()
-                }
-            )
-
-            CleanBarGroupDivider(startPadding = 14.dp)
-
-            CleanBarSwitchRow(
-                icon = Icons.Default.Notifications,
-                iconBg = if (hideNotificationIcons) iconTintBg(c.coral, c.isDark) else c.surface2,
-                iconTint = if (hideNotificationIcons) c.coral else c.muted,
-                title = "Notification Icons",
-                subtitle = "App notification icons",
-                checked = hideNotificationIcons,
-                activeTrackColor = c.coral,
-                onCheckedChange = { enabled ->
-                    doVibrate(context)
-                    hideNotificationIcons = enabled
-                    PreferencesHelper.setHideNotificationIcons(context, enabled)
-                    onIconGroupChanged()
                 }
             )
         }
@@ -618,6 +663,87 @@ fun StatusBarScreen(
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun NestedIconGroupRow(
+    icon: ImageVector,
+    iconBg: Color,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val c = AppThemePalette
+    val thumbOnColor = if (c.coral.luminance() > 0.55f) Color(0xFF191919) else Color.White
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onCheckedChange(!checked) }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column {
+                Text(
+                    text = title,
+                    color = c.text,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    color = c.muted,
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.scale(0.84f),
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = thumbOnColor,
+                checkedTrackColor = c.coral,
+                uncheckedThumbColor = c.muted,
+                uncheckedTrackColor = c.surface2,
+                uncheckedBorderColor = c.line
+            )
+        )
     }
 }
 
