@@ -1,8 +1,13 @@
 package com.cleanbar.hider.ui
 
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Build
+import android.service.quicksettings.TileService
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,20 +27,27 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,16 +56,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.cleanbar.hider.util.AppRuleMode
+import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.cleanbar.hider.service.KeepAliveService
+import com.cleanbar.hider.service.StatusBarTileService
+import com.cleanbar.hider.shizuku.ImmersiveController
+import com.cleanbar.hider.util.AppRulesGlobalMode
 import com.cleanbar.hider.util.PreferencesHelper
 import com.sachinmandawi.themes.AppThemeMeta
 import com.sachinmandawi.themes.AppThemePalette
@@ -67,15 +89,11 @@ private data class InstalledApp(
     val packageName: String
 )
 
-private enum class AppRuleFilter(val label: String) {
-    ALL("All"),
-    HIDE("Hide"),
-    SHOW("Show"),
-    NONE("No rule")
-}
-
 @Composable
 fun AppRulesScreen(
+    onRequestPermission: () -> Unit = {},
+    onRefreshStatus: () -> Unit = {},
+    onRequestNotificationPermission: () -> Unit = {},
     onBack: () -> Unit,
     onRulesChanged: (Boolean) -> Unit = {}
 ) {
@@ -83,7 +101,7 @@ fun AppRulesScreen(
     val coroutineScope = rememberCoroutineScope()
     val c = AppThemePalette
     val meta = AppThemeMeta
-    val cardBg = if (meta.hasArt) c.surface.copy(alpha = 0.88f) else c.surface
+    val cardBg = themeCardBg()
     val wallpaperMod = if (meta.hasArt) {
         Modifier.themeScreenWallpaper(meta.themeId, c.bg)
     } else {
@@ -92,8 +110,12 @@ fun AppRulesScreen(
 
     var apps by remember { mutableStateOf<List<InstalledApp>?>(null) }
     var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(AppRuleFilter.ALL) }
-    var rules by remember { mutableStateOf(PreferencesHelper.getAppRules(context)) }
+    var rulesEnabled by remember { mutableStateOf(PreferencesHelper.isAppRulesEnabled(context)) }
+    var globalMode by remember { mutableStateOf(PreferencesHelper.getAppRulesGlobalMode(context)) }
+    var selectedPackages by remember { mutableStateOf(PreferencesHelper.getSelectedAppPackages(context)) }
+    var isGlobalHidden by remember { mutableStateOf(PreferencesHelper.isTargetHidden(context)) }
+    var isTurningOffGlobal by remember { mutableStateOf(false) }
+    var showClearDialog by remember { mutableStateOf(false) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
 
     fun showToast(msg: String) {
@@ -102,6 +124,111 @@ fun AppRulesScreen(
             delay(2000)
             if (toastMessage == msg) toastMessage = null
         }
+    }
+
+    fun updateQsTile() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                TileService.requestListeningState(
+                    context,
+                    ComponentName(context, StatusBarTileService::class.java)
+                )
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    fun syncServiceAndNotify(activeNow: Boolean) {
+        onRulesChanged(activeNow)
+        if (activeNow) {
+            onRequestNotificationPermission()
+        }
+        KeepAliveService.syncAppRules(context)
+    }
+
+    fun toggleMasterEnabled(enabled: Boolean) {
+        doVibrate(context)
+        rulesEnabled = enabled
+        PreferencesHelper.setAppRulesEnabled(context, enabled)
+        syncServiceAndNotify(enabled && selectedPackages.isNotEmpty())
+        showToast(if (enabled) "App Rules enabled" else "App Rules paused")
+    }
+
+    fun switchMode(newMode: AppRulesGlobalMode) {
+        if (globalMode == newMode) return
+        doVibrate(context)
+        globalMode = newMode
+        PreferencesHelper.setAppRulesSelection(context, newMode, selectedPackages)
+        syncServiceAndNotify(rulesEnabled && selectedPackages.isNotEmpty())
+        showToast(
+            if (newMode == AppRulesGlobalMode.SELECTED_ONLY) {
+                "Hide only in selected apps"
+            } else {
+                "Hide everywhere except selected apps"
+            }
+        )
+    }
+
+    fun toggleAppSelected(app: InstalledApp, checked: Boolean) {
+        doVibrate(context)
+        val next = if (checked) {
+            selectedPackages + app.packageName
+        } else {
+            selectedPackages - app.packageName
+        }
+        selectedPackages = next
+        PreferencesHelper.setAppRulesSelection(context, globalMode, next)
+        syncServiceAndNotify(rulesEnabled && next.isNotEmpty())
+        val toastText = when {
+            !checked -> "Removed ${app.label}"
+            globalMode == AppRulesGlobalMode.SELECTED_ONLY -> "Will hide in ${app.label}"
+            else -> "Will stay visible in ${app.label}"
+        }
+        showToast(toastText)
+    }
+
+    fun clearAllRules() {
+        doVibrate(context)
+        selectedPackages = emptySet()
+        PreferencesHelper.setAppRulesSelection(context, globalMode, emptySet())
+        syncServiceAndNotify(false)
+        showToast("All app rules cleared")
+    }
+
+    fun turnOffGlobalHide() {
+        if (isTurningOffGlobal) return
+        if (!ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
+            return
+        }
+        isTurningOffGlobal = true
+        coroutineScope.launch {
+            try {
+                val res = ImmersiveController.resetToDefault(context)
+                if (res.isSuccess) {
+                    PreferencesHelper.setTargetHidden(context, false)
+                    isGlobalHidden = false
+                    updateQsTile()
+                    KeepAliveService.syncAppRules(context)
+                    showToast("Global Hide turned off")
+                } else {
+                    showToast(res.exceptionOrNull()?.message ?: "Failed to restore status bar")
+                }
+            } finally {
+                isTurningOffGlobal = false
+            }
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                onRefreshStatus()
+                isGlobalHidden = PreferencesHelper.isTargetHidden(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(Unit) {
@@ -122,51 +249,131 @@ fun AppRulesScreen(
         apps = loaded
     }
 
-    fun toggleRule(app: InstalledApp, mode: AppRuleMode) {
-        val next = if (rules[app.packageName] == mode) null else mode
-        PreferencesHelper.setAppRule(context, app.packageName, next)
-        rules = PreferencesHelper.getAppRules(context)
-        onRulesChanged(rules.isNotEmpty())
-        // The per-app watcher lives in KeepAliveService, so make sure it is
-        // running while any rule exists (even if Auto-Reapply is off).
-        val keepService = rules.isNotEmpty() ||
-            PreferencesHelper.isPersistentModeEnabled(context) ||
-            PreferencesHelper.isTargetHidden(context)
-        if (keepService) {
-            com.cleanbar.hider.service.KeepAliveService.start(context, skipInitialReapply = true)
-        } else {
-            com.cleanbar.hider.service.KeepAliveService.stop(context, markVisible = false)
-        }
-        doVibrate(context)
-        showToast(
-            when {
-                next == null -> "Rule removed"
-                next == AppRuleMode.HIDE -> "Hide in ${app.label}"
-                else -> "Show in ${app.label}"
-            }
-        )
-    }
-
-    val hideCount = rules.values.count { it == AppRuleMode.HIDE }
-    val showCount = rules.values.count { it == AppRuleMode.SHOW }
-
-    val filtered = remember(apps, query, filter, rules) {
+    val selectedFiltered = remember(apps, query, selectedPackages) {
         val all = apps ?: emptyList()
         val q = query.trim().lowercase()
-        val searched = if (q.isEmpty()) all else all.filter {
-            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
-        }
-        when (filter) {
-            AppRuleFilter.ALL -> searched
-            AppRuleFilter.HIDE -> searched.filter { rules[it.packageName] == AppRuleMode.HIDE }
-            AppRuleFilter.SHOW -> searched.filter { rules[it.packageName] == AppRuleMode.SHOW }
-            AppRuleFilter.NONE -> searched.filter { rules[it.packageName] == null }
+        all.filter { app ->
+            app.packageName in selectedPackages &&
+                (q.isEmpty() || app.label.lowercase().contains(q) || app.packageName.lowercase().contains(q))
         }
     }
 
-    androidx.activity.compose.BackHandler(enabled = true) {
-        doVibrate(context)
-        onBack()
+    val otherFiltered = remember(apps, query, selectedPackages) {
+        val all = apps ?: emptyList()
+        val q = query.trim().lowercase()
+        all.filter { app ->
+            app.packageName !in selectedPackages &&
+                (q.isEmpty() || app.label.lowercase().contains(q) || app.packageName.lowercase().contains(q))
+        }
+    }
+
+    val showConflictBanner = rulesEnabled && globalMode == AppRulesGlobalMode.SELECTED_ONLY && isGlobalHidden
+
+    val statusSubtitle = when {
+        !rulesEnabled && selectedPackages.isNotEmpty() -> "Paused • ${selectedPackages.size} saved"
+        !rulesEnabled -> "Paused"
+        selectedPackages.isEmpty() -> "Pick apps below"
+        else -> "Active • ${selectedPackages.size} app${if (selectedPackages.size == 1) "" else "s"}"
+    }
+
+    val modeHint = if (globalMode == AppRulesGlobalMode.SELECTED_ONLY) {
+        "Status bar hides only when selected apps are open."
+    } else {
+        "Status bar hides everywhere except selected apps."
+    }
+
+    BackHandler(enabled = true) {
+        if (showClearDialog) {
+            showClearDialog = false
+        } else {
+            doVibrate(context)
+            onBack()
+        }
+    }
+
+    if (showClearDialog) {
+        Dialog(onDismissRequest = { showClearDialog = false }) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.line, RoundedCornerShape(24.dp))
+                    .padding(24.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(iconTintBg(c.coral, c.isDark))
+                            .border(1.dp, c.coral.copy(alpha = 0.4f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = null,
+                            tint = c.coral,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = "Clear all app rules?",
+                        color = c.text,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = "Removes all ${selectedPackages.size} selected app${if (selectedPackages.size == 1) "" else "s"} from App Rules.",
+                        color = c.muted,
+                        fontSize = 12.5.sp,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 17.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = { showClearDialog = false },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = c.surface2,
+                                contentColor = c.muted
+                            ),
+                            border = BorderStroke(1.dp, c.line),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Cancel", fontSize = 13.sp)
+                        }
+
+                        Button(
+                            onClick = {
+                                showClearDialog = false
+                                clearAllRules()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = c.coral,
+                                contentColor = if (c.coral.luminance() > 0.55f) Color(0xFF191919) else Color.White
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Clear", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     Box(
@@ -177,41 +384,46 @@ fun AppRulesScreen(
             .safeDrawingPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // Single-line header: ← App Rules  [Clear]
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(cardBg)
-                        .border(1.dp, c.line, CircleShape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            doVibrate(context)
-                            onBack()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = c.text,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                CleanBarCircleBackButton(onBack = onBack)
                 Spacer(modifier = Modifier.width(14.dp))
                 Text(
                     text = "App Rules",
                     color = c.text,
                     fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                if (selectedPackages.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(iconTintBg(c.coral, c.isDark))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                doVibrate(context)
+                                showClearDialog = true
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "Clear",
+                            color = c.coral,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
 
             Column(
@@ -219,22 +431,119 @@ fun AppRulesScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
             ) {
-                Text(
-                    text = "Pick apps where CleanBar hides the status bar, or forces it visible. Rules apply automatically while the app is open.",
-                    color = c.muted,
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp
-                )
+                // Conflict warning banner when Global Hide is ON with Selected Only
+                if (showConflictBanner) {
+                    val onAmber = if (c.amber.luminance() > 0.45f) Color(0xFF191919) else Color.White
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(c.amber.copy(alpha = if (c.isDark) 0.14f else 0.12f))
+                            .border(1.dp, c.amber.copy(alpha = 0.42f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = c.amber,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Global Hide is ON — turn it off to hide only in selected apps.",
+                            color = c.text,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(c.amber)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    enabled = !isTurningOffGlobal
+                                ) {
+                                    doVibrate(context)
+                                    turnOffGlobalHide()
+                                }
+                                .padding(horizontal = 11.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Turn Off",
+                                color = onAmber,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
 
-                Spacer(modifier = Modifier.height(4.dp))
-
-                if (rules.isNotEmpty()) {
-                    Text(
-                        text = "$hideCount to hide \u2022 $showCount to show",
-                        color = c.accent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
+                // Top control card: Enable switch + Segmented Mode + 1-line hint
+                CleanBarGroupCard {
+                    CleanBarSwitchRow(
+                        icon = Icons.Default.Apps,
+                        iconBg = if (rulesEnabled && selectedPackages.isNotEmpty()) {
+                            iconTintBg(c.accent, c.isDark)
+                        } else {
+                            c.surface2
+                        },
+                        iconTint = if (rulesEnabled && selectedPackages.isNotEmpty()) c.accent else c.muted,
+                        title = "Enable App Rules",
+                        subtitle = statusSubtitle,
+                        checked = rulesEnabled,
+                        activeTrackColor = c.accent,
+                        onCheckedChange = ::toggleMasterEnabled
                     )
+
+                    CleanBarGroupDivider(startPadding = 14.dp)
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(if (rulesEnabled) 1f else 0.45f)
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(c.bg)
+                                .border(1.dp, c.line, RoundedCornerShape(12.dp))
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            ModeSegmentChip(
+                                label = "Selected Only",
+                                selected = globalMode == AppRulesGlobalMode.SELECTED_ONLY,
+                                onClick = { switchMode(AppRulesGlobalMode.SELECTED_ONLY) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            ModeSegmentChip(
+                                label = "All Except",
+                                selected = globalMode == AppRulesGlobalMode.ALL_EXCEPT,
+                                onClick = { switchMode(AppRulesGlobalMode.ALL_EXCEPT) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Text(
+                            text = modeHint,
+                            color = c.muted,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            modifier = Modifier.padding(horizontal = 2.dp)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -255,6 +564,23 @@ fun AppRulesScreen(
                             modifier = Modifier.size(18.dp)
                         )
                     },
+                    trailingIcon = if (query.isNotEmpty()) {
+                        {
+                            IconButton(
+                                onClick = { query = "" },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Clear search",
+                                    tint = c.muted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = c.text,
@@ -268,87 +594,85 @@ fun AppRulesScreen(
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
-
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(AppRuleFilter.entries) { option ->
-                        val selected = filter == option
-                        val count = when (option) {
-                            AppRuleFilter.ALL -> apps?.size ?: 0
-                            AppRuleFilter.HIDE -> hideCount
-                            AppRuleFilter.SHOW -> showCount
-                            AppRuleFilter.NONE -> (apps?.size ?: 0) - hideCount - showCount
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) c.accent else c.surface2)
-                                .border(1.dp, if (selected) c.accent else c.line, RoundedCornerShape(10.dp))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    doVibrate(context)
-                                    filter = option
-                                }
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = "${option.label} $count",
-                                color = if (selected) c.onAccent else c.muted,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
             }
 
             val currentApps = apps
-            if (currentApps == null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = c.accent, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
-                }
-            } else if (filtered.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 20.dp),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    Text(
-                        text = if (query.isBlank()) "No apps found" else "No apps match \"$query\"",
-                        color = c.muted,
-                        fontSize = 13.sp
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)
-                ) {
-                    items(filtered, key = { it.packageName }) { app ->
-                        AppRuleRow(
-                            app = app,
-                            mode = rules[app.packageName],
-                            cardBg = cardBg,
-                            onToggle = { mode -> toggleRule(app, mode) }
+            when {
+                currentApps == null -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            color = c.accent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(28.dp)
                         )
+                    }
+                }
+                selectedFiltered.isEmpty() && otherFiltered.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(horizontal = 20.dp, vertical = 20.dp),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Text(
+                            text = if (query.isBlank()) "No apps found" else "No apps match \"$query\"",
+                            color = c.muted,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .alpha(if (rulesEnabled) 1f else 0.55f)
+                            .padding(horizontal = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 28.dp)
+                    ) {
+                        if (selectedFiltered.isNotEmpty()) {
+                            item(key = "header_selected") {
+                                CleanBarSectionTitle(title = "Selected (${selectedFiltered.size})")
+                            }
+                            items(selectedFiltered, key = { "sel_${it.packageName}" }) { app ->
+                                AppRuleRow(
+                                    app = app,
+                                    selected = true,
+                                    mode = globalMode,
+                                    rulesEnabled = rulesEnabled,
+                                    cardBg = cardBg,
+                                    onCheckedChange = { checked -> toggleAppSelected(app, checked) }
+                                )
+                            }
+                        }
+
+                        if (otherFiltered.isNotEmpty()) {
+                            item(key = "header_other") {
+                                if (selectedFiltered.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                }
+                                CleanBarSectionTitle(
+                                    title = if (selectedFiltered.isNotEmpty()) "Other Apps" else "Apps"
+                                )
+                            }
+                            items(otherFiltered, key = { "other_${it.packageName}" }) { app ->
+                                AppRuleRow(
+                                    app = app,
+                                    selected = false,
+                                    mode = globalMode,
+                                    rulesEnabled = rulesEnabled,
+                                    cardBg = cardBg,
+                                    onCheckedChange = { checked -> toggleAppSelected(app, checked) }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -364,11 +688,43 @@ fun AppRulesScreen(
 }
 
 @Composable
+private fun ModeSegmentChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = AppThemePalette
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (selected) c.accent else Color.Transparent)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) c.onAccent else c.muted,
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 private fun AppRuleRow(
     app: InstalledApp,
-    mode: AppRuleMode?,
+    selected: Boolean,
+    mode: AppRulesGlobalMode,
+    rulesEnabled: Boolean,
     cardBg: Color,
-    onToggle: (AppRuleMode) -> Unit
+    onCheckedChange: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val c = AppThemePalette
@@ -387,12 +743,29 @@ private fun AppRuleRow(
         }
     }
 
+    val activeColor = if (mode == AppRulesGlobalMode.SELECTED_ONLY) c.coral else c.mint
+    val stateText = when (mode) {
+        AppRulesGlobalMode.SELECTED_ONLY -> if (selected) "Hidden in this app" else "Visible"
+        AppRulesGlobalMode.ALL_EXCEPT -> if (selected) "Visible in this app" else "Hidden"
+    }
+    val stateColor = when {
+        !rulesEnabled -> c.muted
+        selected -> activeColor
+        else -> c.muted
+    }
+    val borderColor = if (selected && rulesEnabled) activeColor.copy(alpha = 0.4f) else c.line
+    val thumbOnColor = if (activeColor.luminance() > 0.55f) Color(0xFF191919) else Color.White
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(cardBg)
-            .border(1.dp, c.line, RoundedCornerShape(16.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onCheckedChange(!selected) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -431,57 +804,27 @@ private fun AppRuleRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = app.packageName,
-                color = c.muted,
-                fontSize = 11.sp,
+                text = stateText,
+                color = stateColor,
+                fontSize = 11.5.sp,
+                fontWeight = if (selected && rulesEnabled) FontWeight.Medium else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(10.dp))
 
-        RuleChip(
-            label = "Hide",
-            selected = mode == AppRuleMode.HIDE,
-            selectedColor = c.coral,
-            onClick = { onToggle(AppRuleMode.HIDE) }
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        RuleChip(
-            label = "Show",
-            selected = mode == AppRuleMode.SHOW,
-            selectedColor = c.mint,
-            onClick = { onToggle(AppRuleMode.SHOW) }
-        )
-    }
-}
-
-@Composable
-private fun RuleChip(
-    label: String,
-    selected: Boolean,
-    selectedColor: Color,
-    onClick: () -> Unit
-) {
-    val c = AppThemePalette
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) selectedColor else c.surface2)
-            .border(1.dp, if (selected) selectedColor else c.line, RoundedCornerShape(10.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onClick() }
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            color = if (selected) Color.White else c.muted,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Bold
+        Switch(
+            checked = selected,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = thumbOnColor,
+                checkedTrackColor = activeColor,
+                uncheckedThumbColor = c.muted,
+                uncheckedTrackColor = c.surface2,
+                uncheckedBorderColor = c.line
+            )
         )
     }
 }

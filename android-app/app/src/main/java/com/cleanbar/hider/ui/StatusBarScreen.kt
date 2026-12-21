@@ -219,7 +219,7 @@ fun StatusBarScreen(
                             }
                             if (announce) showToast("Status bar hidden")
                         } else {
-                            KeepAliveService.stop(context, markVisible = true)
+                            KeepAliveService.stopIfNotNeeded(context, markVisible = true)
                             showToast("Status bar visible")
                         }
                     } else {
@@ -230,7 +230,7 @@ fun StatusBarScreen(
                     PreferencesHelper.setTargetHidden(context, false)
                     val res = ImmersiveController.resetToDefault(context)
                     if (res.isSuccess) {
-                        KeepAliveService.stop(context, markVisible = true)
+                        KeepAliveService.stopIfNotNeeded(context, markVisible = true)
                         isHidden = false
                         showToast("Status bar visible")
                     } else {
@@ -443,12 +443,12 @@ fun StatusBarScreen(
                     PreferencesHelper.setPersistentModeEnabled(context, enabled)
                     if (enabled) {
                         onRequestNotificationPermission()
-                        if (PreferencesHelper.isTargetHidden(context)) {
+                        if (PreferencesHelper.shouldKeepAlive(context)) {
                             KeepAliveService.start(context, skipInitialReapply = true)
                         }
                         showToast("Auto-Reapply enabled")
                     } else {
-                        KeepAliveService.stop(context, markVisible = false)
+                        KeepAliveService.stopIfNotNeeded(context, markVisible = false)
                         showToast("Auto-Reapply disabled")
                     }
                 }

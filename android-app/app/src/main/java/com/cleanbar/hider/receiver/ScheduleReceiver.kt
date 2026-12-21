@@ -95,7 +95,7 @@ class ScheduleReceiver : BroadcastReceiver() {
                         val res = ImmersiveController.resetToDefault(context)
                         if (res.isSuccess) {
                             PreferencesHelper.setTargetHidden(context, false)
-                            KeepAliveService.stop(context, markVisible = true)
+                            KeepAliveService.stopIfNotNeeded(context, markVisible = true)
                         } else {
                             // Roll back so stored state matches the still-hidden bar
                             PreferencesHelper.setTargetHidden(context, true)
@@ -103,7 +103,7 @@ class ScheduleReceiver : BroadcastReceiver() {
                         }
                     } else {
                         PreferencesHelper.setTargetHidden(context, false)
-                        KeepAliveService.stop(context, markVisible = true)
+                        KeepAliveService.stopIfNotNeeded(context, markVisible = true)
                         AppLogger.w("ScheduleReceiver", "Shizuku permission missing for scheduled show")
                     }
                 }

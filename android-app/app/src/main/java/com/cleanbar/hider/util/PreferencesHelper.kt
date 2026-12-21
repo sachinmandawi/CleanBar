@@ -11,6 +11,10 @@ import java.util.Locale
 
 enum class AppRuleMode { HIDE, SHOW }
 
+enum class AppRulesGlobalMode { SELECTED_ONLY, ALL_EXCEPT }
+
+enum class AppRuleDecision { HIDE, SHOW, DEFAULT }
+
 object PreferencesHelper {
 
     private const val PREFS_NAME = "cleanbar_prefs"
@@ -40,6 +44,8 @@ object PreferencesHelper {
 
     // Per-app rules: entries are "package|HIDE" / "package|SHOW"
     private const val KEY_APP_RULES = "key_app_rules"
+    private const val KEY_APP_RULES_ENABLED = "key_app_rules_enabled"
+    private const val KEY_APP_RULES_MODE = "key_app_rules_mode"
     private const val KEY_LAST_UPDATE_CHECK_MS = "key_last_update_check_ms"
     private const val KEY_LAST_SEEN_WHATS_NEW = "key_last_seen_whats_new_version"
 
@@ -316,6 +322,75 @@ object PreferencesHelper {
         return rules.entries.map { "${it.key}|${it.value.name}" }.toSet()
     }
 
+    internal fun inferGlobalMode(
+        rules: Map<String, AppRuleMode>,
+        targetHidden: Boolean
+    ): AppRulesGlobalMode {
+        val hasHide = rules.values.any { it == AppRuleMode.HIDE }
+        val hasShow = rules.values.any { it == AppRuleMode.SHOW }
+        return when {
+            hasShow && !hasHide -> AppRulesGlobalMode.ALL_EXCEPT
+            hasHide && !hasShow -> AppRulesGlobalMode.SELECTED_ONLY
+            hasHide && hasShow -> if (targetHidden) AppRulesGlobalMode.ALL_EXCEPT else AppRulesGlobalMode.SELECTED_ONLY
+            else -> AppRulesGlobalMode.SELECTED_ONLY
+        }
+    }
+
+    internal fun hasMixedLegacyRules(rules: Map<String, AppRuleMode>): Boolean =
+        rules.values.any { it == AppRuleMode.HIDE } && rules.values.any { it == AppRuleMode.SHOW }
+
+    internal fun getSelectedPackagesForMode(
+        rules: Map<String, AppRuleMode>,
+        mode: AppRulesGlobalMode,
+        hasExplicitMode: Boolean
+    ): Set<String> {
+        if (!hasExplicitMode && hasMixedLegacyRules(rules)) {
+            val wanted = if (mode == AppRulesGlobalMode.SELECTED_ONLY) AppRuleMode.HIDE else AppRuleMode.SHOW
+            return rules.filterValues { it == wanted }.keys.toSet()
+        }
+        return rules.keys.toSet()
+    }
+
+    internal fun evaluateAppRule(
+        pkg: String,
+        rulesEnabled: Boolean,
+        mode: AppRulesGlobalMode,
+        selectedPackages: Set<String>
+    ): AppRuleDecision {
+        if (!rulesEnabled || selectedPackages.isEmpty()) return AppRuleDecision.DEFAULT
+        return when (mode) {
+            AppRulesGlobalMode.SELECTED_ONLY ->
+                if (pkg in selectedPackages) AppRuleDecision.HIDE else AppRuleDecision.DEFAULT
+            AppRulesGlobalMode.ALL_EXCEPT ->
+                if (pkg in selectedPackages) AppRuleDecision.SHOW else AppRuleDecision.HIDE
+        }
+    }
+
+    internal fun evaluateAppRuleDecision(
+        pkg: String,
+        rulesEnabled: Boolean,
+        mode: AppRulesGlobalMode,
+        hasExplicitMode: Boolean,
+        rules: Map<String, AppRuleMode>
+    ): AppRuleDecision {
+        if (!rulesEnabled || rules.isEmpty()) return AppRuleDecision.DEFAULT
+        if (!hasExplicitMode && hasMixedLegacyRules(rules)) {
+            return when (rules[pkg]) {
+                AppRuleMode.HIDE -> AppRuleDecision.HIDE
+                AppRuleMode.SHOW -> AppRuleDecision.SHOW
+                null -> AppRuleDecision.DEFAULT
+            }
+        }
+        return evaluateAppRule(pkg, rulesEnabled, mode, rules.keys)
+    }
+
+    internal fun shouldKeepAlive(
+        persistentMode: Boolean,
+        targetHidden: Boolean,
+        appRulesEnabled: Boolean,
+        hasRules: Boolean
+    ): Boolean = (persistentMode && targetHidden) || (appRulesEnabled && hasRules)
+
     fun getAppRules(context: Context): Map<String, AppRuleMode> {
         val stored = getPrefs(context).getStringSet(KEY_APP_RULES, emptySet()) ?: emptySet()
         return parseAppRules(stored)
@@ -327,7 +402,54 @@ object PreferencesHelper {
         getPrefs(context).edit().putStringSet(KEY_APP_RULES, serializeAppRules(rules)).apply()
     }
 
+    fun isAppRulesEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_APP_RULES_ENABLED, true)
+
+    fun setAppRulesEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_APP_RULES_ENABLED, enabled).apply()
+    }
+
+    fun hasExplicitAppRulesMode(context: Context): Boolean =
+        getPrefs(context).contains(KEY_APP_RULES_MODE)
+
+    fun getAppRulesGlobalMode(context: Context): AppRulesGlobalMode {
+        val stored = getPrefs(context).getString(KEY_APP_RULES_MODE, null)
+        val parsed = stored?.let { runCatching { AppRulesGlobalMode.valueOf(it) }.getOrNull() }
+        if (parsed != null) return parsed
+        return inferGlobalMode(getAppRules(context), isTargetHidden(context))
+    }
+
+    fun getSelectedAppPackages(context: Context): Set<String> {
+        val rules = getAppRules(context)
+        val explicit = hasExplicitAppRulesMode(context)
+        val mode = getAppRulesGlobalMode(context)
+        return getSelectedPackagesForMode(rules, mode, explicit)
+    }
+
+    fun setAppRulesSelection(
+        context: Context,
+        mode: AppRulesGlobalMode,
+        packages: Set<String>
+    ) {
+        val ruleMode = if (mode == AppRulesGlobalMode.SELECTED_ONLY) AppRuleMode.HIDE else AppRuleMode.SHOW
+        val map = packages.filter { it.isNotBlank() }.associateWith { ruleMode }
+        getPrefs(context).edit()
+            .putString(KEY_APP_RULES_MODE, mode.name)
+            .putStringSet(KEY_APP_RULES, serializeAppRules(map))
+            .apply()
+    }
+
     fun hasAnyAppRules(context: Context): Boolean = getAppRules(context).isNotEmpty()
+
+    fun isAppRulesActive(context: Context): Boolean =
+        isAppRulesEnabled(context) && hasAnyAppRules(context)
+
+    fun shouldKeepAlive(context: Context): Boolean = shouldKeepAlive(
+        persistentMode = isPersistentModeEnabled(context),
+        targetHidden = isTargetHidden(context),
+        appRulesEnabled = isAppRulesEnabled(context),
+        hasRules = hasAnyAppRules(context)
+    )
 
     /* ── Update check cooldown ── */
 
@@ -376,6 +498,8 @@ object PreferencesHelper {
             root.put("animTransition", t.toDouble())
             root.put("animAnimator", a.toDouble())
         }
+        root.put("appRulesEnabled", isAppRulesEnabled(context))
+        root.put("appRulesMode", getAppRulesGlobalMode(context).name)
         val rules = JSONArray()
         serializeAppRules(getAppRules(context)).sorted().forEach { rules.put(it) }
         root.put("appRules", rules)
@@ -419,6 +543,14 @@ object PreferencesHelper {
                 e.putFloat(KEY_ANIM_TRANSITION, root.optDouble("animTransition", 1.0).toFloat())
                 e.putFloat(KEY_ANIM_ANIMATOR, root.optDouble("animAnimator", 1.0).toFloat())
             }
+            if (root.has("appRulesEnabled")) {
+                e.putBoolean(KEY_APP_RULES_ENABLED, root.optBoolean("appRulesEnabled", true))
+            }
+            if (root.has("appRulesMode")) {
+                runCatching { AppRulesGlobalMode.valueOf(root.optString("appRulesMode")) }
+                    .getOrNull()
+                    ?.let { e.putString(KEY_APP_RULES_MODE, it.name) }
+            }
             root.optJSONArray("appRules")?.let { arr ->
                 val entries = mutableSetOf<String>()
                 for (i in 0 until arr.length()) entries.add(arr.optString(i))
@@ -453,6 +585,8 @@ object PreferencesHelper {
             .remove(KEY_ANIM_TRANSITION)
             .remove(KEY_ANIM_ANIMATOR)
             .remove(KEY_APP_RULES)
+            .remove(KEY_APP_RULES_ENABLED)
+            .remove(KEY_APP_RULES_MODE)
             .remove(KEY_LAST_UPDATE_CHECK_MS)
             .remove(KEY_LAST_SEEN_WHATS_NEW)
             .apply()

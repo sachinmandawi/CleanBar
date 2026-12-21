@@ -144,6 +144,9 @@ object AppLogger {
         sb.append("Reveal Clock in Shade: ").append(PreferencesHelper.isRevealInShadeEnabled(context)).append("\n")
         sb.append("OEM Clock Guard (auto): ").append(PreferencesHelper.isOemClockGuardEnabled(context)).append("\n")
         sb.append("Daily Schedule Enabled: ").append(PreferencesHelper.isScheduleEnabled(context)).append("\n")
+        sb.append("App Rules Enabled: ").append(PreferencesHelper.isAppRulesEnabled(context)).append("\n")
+        sb.append("App Rules Mode: ").append(PreferencesHelper.getAppRulesGlobalMode(context).name).append("\n")
+        sb.append("App Rules Count: ").append(PreferencesHelper.getSelectedAppPackages(context).size).append("\n")
         val resetAt = PreferencesHelper.getBatteryResetAtMillis(context)
         sb.append("Battery Spoof Pref: ").append(PreferencesHelper.isBatterySpoofEnabled(context)).append("\n")
         sb.append("Battery Auto-Reset: ").append(

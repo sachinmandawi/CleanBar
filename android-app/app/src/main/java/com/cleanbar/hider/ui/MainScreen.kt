@@ -63,6 +63,7 @@ import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.shizuku.SystemTweaksController
+import com.cleanbar.hider.util.AppRulesGlobalMode
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleLogic
 import com.cleanbar.hider.util.UpdateChecker
@@ -132,7 +133,9 @@ fun MainScreen(
         mutableStateOf(SystemTweaksController.readCachedAnimationScales(context)?.badgeLabelOrNull())
     }
 
-    var rulesCount by remember { mutableIntStateOf(PreferencesHelper.getAppRules(context).size) }
+    var rulesCount by remember { mutableIntStateOf(PreferencesHelper.getSelectedAppPackages(context).size) }
+    var rulesEnabled by remember { mutableStateOf(PreferencesHelper.isAppRulesEnabled(context)) }
+    var rulesMode by remember { mutableStateOf(PreferencesHelper.getAppRulesGlobalMode(context)) }
 
     var updateDialogState by remember { mutableStateOf<UpdateDialogState>(UpdateDialogState.Hidden) }
     var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
@@ -249,14 +252,19 @@ fun MainScreen(
             if (animBadge != nextBadge) animBadge = nextBadge
         }
 
-        val rulesNow = PreferencesHelper.getAppRules(context).size
+        val rulesNow = PreferencesHelper.getSelectedAppPackages(context).size
+        val rulesEnabledNow = PreferencesHelper.isAppRulesEnabled(context)
+        val rulesModeNow = PreferencesHelper.getAppRulesGlobalMode(context)
         if (rulesCount != rulesNow) rulesCount = rulesNow
+        if (rulesEnabled != rulesEnabledNow) rulesEnabled = rulesEnabledNow
+        if (rulesMode != rulesModeNow) rulesMode = rulesModeNow
 
-        if (ShizukuManager.hasPermission() &&
-            PreferencesHelper.isPersistentModeEnabled(context) &&
-            PreferencesHelper.isTargetHidden(context)
-        ) {
-            KeepAliveService.start(context, skipInitialReapply = true)
+        if (ShizukuManager.hasPermission() && PreferencesHelper.shouldKeepAlive(context)) {
+            KeepAliveService.start(
+                context,
+                skipInitialReapply = true,
+                syncAppRules = PreferencesHelper.isAppRulesActive(context)
+            )
         }
     }
 
@@ -456,9 +464,18 @@ fun MainScreen(
                     HomeCategoryCard(
                         icon = Icons.Default.Apps,
                         title = "App Rules",
-                        subtitle = if (rulesCount > 0) "$rulesCount rule${if (rulesCount == 1) "" else "s"} active" else null,
-                        activeBadgeText = if (rulesCount > 0) rulesCount.toString() else null,
-                        activeAccent = c.accent,
+                        subtitle = when {
+                            rulesCount == 0 -> null
+                            !rulesEnabled -> "$rulesCount saved"
+                            rulesMode == AppRulesGlobalMode.ALL_EXCEPT -> "All except $rulesCount"
+                            else -> "Selected only"
+                        },
+                        activeBadgeText = when {
+                            rulesCount == 0 -> null
+                            !rulesEnabled -> "Paused"
+                            else -> rulesCount.toString()
+                        },
+                        activeAccent = if (rulesEnabled) c.accent else c.muted,
                         onClick = {
                             performButtonFeedback(context, haptic)
                             onNavigateToAppRules()

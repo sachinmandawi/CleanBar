@@ -68,11 +68,11 @@ class BootReceiver : BroadcastReceiver() {
 
         val needsShowRestore = !shouldBeHidden && wasHidden
 
-        val isPersistent = PreferencesHelper.isPersistentModeEnabled(context)
-        if (shouldBeHidden && isPersistent) {
-            KeepAliveService.start(context, skipInitialReapply = true)
+        val appRulesActive = PreferencesHelper.isAppRulesActive(context)
+        if (PreferencesHelper.shouldKeepAlive(context)) {
+            KeepAliveService.start(context, skipInitialReapply = true, syncAppRules = appRulesActive)
         } else if (needsShowRestore) {
-            KeepAliveService.stop(context, markVisible = true)
+            KeepAliveService.stopIfNotNeeded(context, markVisible = true)
         }
 
         if ((shouldBeHidden || needsShowRestore || batteryResetExpired) && ShizukuManager.hasPermission()) {

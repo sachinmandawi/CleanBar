@@ -219,11 +219,14 @@ fun AboutScreen(
                             ScheduleHelper.cancelDaily(context)
                         }
 
-                        val needsService = PreferencesHelper.isPersistentModeEnabled(context) ||
-                            PreferencesHelper.isTargetHidden(context) ||
-                            PreferencesHelper.hasAnyAppRules(context)
-                        if (needsService) {
-                            KeepAliveService.start(context, skipInitialReapply = true)
+                        if (PreferencesHelper.shouldKeepAlive(context)) {
+                            KeepAliveService.start(
+                                context,
+                                skipInitialReapply = true,
+                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                            )
+                        } else if (KeepAliveService.isRunning) {
+                            KeepAliveService.syncAppRules(context)
                         } else {
                             KeepAliveService.stop(context, markVisible = false)
                         }

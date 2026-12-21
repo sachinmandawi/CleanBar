@@ -56,7 +56,7 @@ class StatusBarTileService : TileService() {
                     PreferencesHelper.setTargetHidden(this@StatusBarTileService, false)
                     val res = ImmersiveController.resetToDefault(this@StatusBarTileService)
                     if (res.isSuccess) {
-                        KeepAliveService.stop(this@StatusBarTileService, markVisible = true)
+                        KeepAliveService.stopIfNotNeeded(this@StatusBarTileService, markVisible = true)
                         tile.state = Tile.STATE_INACTIVE
                         tile.label = "CleanBar"
                         setTileSubtitle(tile, "Visible")

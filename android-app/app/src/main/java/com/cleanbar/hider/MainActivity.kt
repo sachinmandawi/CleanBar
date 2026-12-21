@@ -227,6 +227,11 @@ class MainActivity : ComponentActivity() {
                             }
                             AppScreen.APP_RULES -> {
                                 AppRulesScreen(
+                                    onRequestPermission = {
+                                        ShizukuManager.requestPermission(requestPermissionResultListener)
+                                    },
+                                    onRefreshStatus = { checkShizukuStatus() },
+                                    onRequestNotificationPermission = { requestNotificationPermission() },
                                     onBack = { currentScreen = AppScreen.MAIN }
                                 )
                             }

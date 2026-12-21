@@ -21,7 +21,8 @@ import com.cleanbar.hider.R
 import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.util.AppLogger
-import com.cleanbar.hider.util.AppRuleMode
+import com.cleanbar.hider.util.AppRuleDecision
+import com.cleanbar.hider.util.AppRulesGlobalMode
 import com.cleanbar.hider.util.PreferencesHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,7 @@ class KeepAliveService : Service() {
         private const val CHANNEL_ID = "cleanbar_persistent"
         private const val NOTIFICATION_ID = 1001
         const val EXTRA_SKIP_INITIAL_REAPPLY = "extra_skip_initial_reapply"
+        const val EXTRA_SYNC_APP_RULES = "extra_sync_app_rules"
 
         private const val SHADE_POLL_INTERVAL_MS = 1200L
         private const val APP_RULE_POLL_INTERVAL_MS = 1500L
@@ -51,9 +53,18 @@ class KeepAliveService : Service() {
         private const val RULE_HIDDEN = 1
         private const val RULE_SHOWN = 2
 
-        fun start(context: Context, skipInitialReapply: Boolean = false) {
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        fun start(
+            context: Context,
+            skipInitialReapply: Boolean = false,
+            syncAppRules: Boolean = false
+        ) {
             val intent = Intent(context, KeepAliveService::class.java).apply {
                 putExtra(EXTRA_SKIP_INITIAL_REAPPLY, skipInitialReapply)
+                putExtra(EXTRA_SYNC_APP_RULES, syncAppRules)
             }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -63,6 +74,32 @@ class KeepAliveService : Service() {
                 }
             } catch (e: Throwable) {
                 AppLogger.w("KeepAliveService", "Failed to start service", e)
+            }
+        }
+
+        /**
+         * Ensures KeepAliveService reflects the latest App Rules state immediately:
+         * starts or wakes the service if needed, or restores any rule override and
+         * stops cleanly if nothing needs the service anymore.
+         */
+        fun syncAppRules(context: Context) {
+            if (PreferencesHelper.shouldKeepAlive(context) || isRunning) {
+                start(context, skipInitialReapply = true, syncAppRules = true)
+            }
+        }
+
+        /**
+         * Stops KeepAliveService only when no active App Rules require it.
+         * Always sets targetHidden=false when [markVisible] is true.
+         */
+        fun stopIfNotNeeded(context: Context, markVisible: Boolean = false) {
+            if (markVisible) {
+                PreferencesHelper.setTargetHidden(context, false)
+            }
+            if (PreferencesHelper.shouldKeepAlive(context)) {
+                start(context, skipInitialReapply = true, syncAppRules = true)
+            } else {
+                stop(context, markVisible = false)
             }
         }
 
@@ -114,23 +151,30 @@ class KeepAliveService : Service() {
                 Intent.ACTION_USER_PRESENT -> {
                     AppLogger.i("KeepAliveService", "Broadcast: ACTION_USER_PRESENT")
                     startShadeWatcher()
-                    triggerUnlockReapply(reason = "user_present")
+                    startAppRuleWatcher(immediate = true)
+                    if (!shouldDeferUnlockToAppRules()) {
+                        triggerUnlockReapply(reason = "user_present")
+                    }
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     AppLogger.i("KeepAliveService", "Broadcast: ACTION_SCREEN_ON")
                     val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
                     if (km?.isKeyguardLocked == false) {
                         startShadeWatcher()
-                        if (PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)) {
-                            triggerUnlockReapply(reason = "screen_on_unlocked")
-                        } else {
-                            triggerQuietCheck(reason = "screen_on_unlocked")
+                        startAppRuleWatcher(immediate = true)
+                        if (!shouldDeferUnlockToAppRules()) {
+                            if (PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)) {
+                                triggerUnlockReapply(reason = "screen_on_unlocked")
+                            } else {
+                                triggerQuietCheck(reason = "screen_on_unlocked")
+                            }
                         }
                     }
                 }
                 Intent.ACTION_SCREEN_OFF -> {
                     wasShadeOpen = false
                     shadeWatcherJob?.cancel()
+                    appRuleJob?.cancel()
                     reapplyJob?.cancel()
                 }
                 Intent.ACTION_CLOSE_SYSTEM_DIALOGS -> {
@@ -150,6 +194,7 @@ class KeepAliveService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         AppLogger.i("KeepAliveService", "Service created, starting in foreground...")
         startInForeground()
         registerScreenReceiver()
@@ -162,9 +207,16 @@ class KeepAliveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground()
         val skipInitial = intent?.getBooleanExtra(EXTRA_SKIP_INITIAL_REAPPLY, false) ?: false
-        AppLogger.d("KeepAliveService", "onStartCommand (skipInitial=$skipInitial)")
+        val syncAppRules = intent?.getBooleanExtra(EXTRA_SYNC_APP_RULES, false) ?: false
+        AppLogger.d("KeepAliveService", "onStartCommand (skipInitial=$skipInitial, syncAppRules=$syncAppRules)")
         if (shadeWatcherJob?.isActive != true) {
             startShadeWatcher()
+        }
+        if (syncAppRules) {
+            lastFgPackage = null
+            startAppRuleWatcher(immediate = true)
+        } else if (appRuleJob?.isActive != true) {
+            startAppRuleWatcher()
         }
         if (!skipInitial && canActNow()) {
             triggerQuietCheck(reason = "service_start")
@@ -176,6 +228,7 @@ class KeepAliveService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        isRunning = false
         AppLogger.i("KeepAliveService", "Service destroyed")
         reapplyJob?.cancel()
         shadeWatcherJob?.cancel()
@@ -186,12 +239,18 @@ class KeepAliveService : Service() {
         serviceScope.cancel()
     }
 
+    private fun shouldDeferUnlockToAppRules(): Boolean =
+        PreferencesHelper.isAppRulesActive(this) && !PreferencesHelper.isTargetHidden(this)
+
     private fun canActNow(): Boolean {
-        return PreferencesHelper.isPersistentModeEnabled(this) &&
-            PreferencesHelper.isTargetHidden(this) &&
-            // A per-app SHOW rule wins over everything while its app is foreground
-            ruleOverride != RULE_SHOWN &&
-            ShizukuManager.hasPermission()
+        if (!ShizukuManager.hasPermission()) return false
+        // A per-app SHOW / excepted rule wins over everything while its app is foreground
+        if (ruleOverride == RULE_SHOWN) return false
+        val persistentGlobal = PreferencesHelper.isPersistentModeEnabled(this) &&
+            PreferencesHelper.isTargetHidden(this)
+        val ruleForcedHidden = PreferencesHelper.isAppRulesActive(this) &&
+            ruleOverride == RULE_HIDDEN
+        return persistentGlobal || ruleForcedHidden
     }
 
     private fun startInForeground() {
@@ -207,13 +266,15 @@ class KeepAliveService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val hasRules = PreferencesHelper.hasAnyAppRules(this)
+        val appRulesActive = PreferencesHelper.isAppRulesActive(this)
+        val rulesMode = PreferencesHelper.getAppRulesGlobalMode(this)
         val persistent = PreferencesHelper.isPersistentModeEnabled(this) &&
             PreferencesHelper.isTargetHidden(this)
         val text = when {
-            persistent && hasRules -> "Auto-reapply active • App rules active"
+            persistent && appRulesActive -> "Auto-reapply active • App rules active"
             persistent -> "Status bar hidden • Auto-reapply active"
-            hasRules -> "App rules active"
+            appRulesActive && rulesMode == AppRulesGlobalMode.ALL_EXCEPT -> "App rules active (All except)"
+            appRulesActive -> "App rules active (Selected only)"
             else -> "CleanBar service active"
         }
 
@@ -524,21 +585,25 @@ class KeepAliveService : Service() {
     }
 
     /**
-     * Per-app rules watcher: polls the foreground package and applies the
-     * matching rule on transitions only. HIDE applies the user's configured
-     * icon groups quietly; SHOW forces the bar visible (and suppresses the
-     * persistent re-apply paths via canActNow) until the app loses focus,
-     * after which the pre-rule state is restored.
+     * Per-app rules watcher: polls the foreground package while the screen is on
+     * and unlocked, applying rule decisions on transitions only.
+     * - SELECTED_ONLY: hides only while selected apps are open.
+     * - ALL_EXCEPT: hides everywhere except while selected apps are open.
+     * Stops itself cleanly after restoring rule overrides when disabled/empty.
      */
-    private fun startAppRuleWatcher() {
+    private fun startAppRuleWatcher(immediate: Boolean = false) {
         appRuleJob?.cancel()
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         appRuleJob = serviceScope.launch(Dispatchers.IO) {
+            var firstIteration = true
             while (isActive) {
-                delay(APP_RULE_POLL_INTERVAL_MS)
+                if (!firstIteration || !immediate) {
+                    delay(APP_RULE_POLL_INTERVAL_MS)
+                }
+                firstIteration = false
                 try {
-                    if (!PreferencesHelper.hasAnyAppRules(this@KeepAliveService)) {
+                    if (!PreferencesHelper.isAppRulesActive(this@KeepAliveService)) {
                         if (ruleOverride != RULE_NONE) {
                             val wasHidden = ruleOverride == RULE_HIDDEN
                             val wasShown = ruleOverride == RULE_SHOWN
@@ -556,17 +621,15 @@ class KeepAliveService : Service() {
                         } else {
                             lastFgPackage = null
                         }
-                        // No rules left and nothing else needs the service -> stop.
-                        val needsService = PreferencesHelper.isPersistentModeEnabled(this@KeepAliveService) ||
-                            PreferencesHelper.isTargetHidden(this@KeepAliveService)
-                        if (!needsService) {
-                            AppLogger.i("KeepAliveService", "No app rules and no persistent hide -> stopping")
+                        if (!PreferencesHelper.shouldKeepAlive(this@KeepAliveService)) {
+                            AppLogger.i("KeepAliveService", "No active app rules or persistent hide -> stopping")
                             stopSelf()
                             break
                         }
                         continue
                     }
-                    if (pm?.isInteractive != true || km?.isKeyguardLocked == true) continue
+                    if (pm?.isInteractive != true) break
+                    if (km?.isKeyguardLocked == true) continue
                     if (!ShizukuManager.hasPermission()) continue
 
                     val fg = ImmersiveController.currentForegroundPackage() ?: continue
@@ -585,11 +648,21 @@ class KeepAliveService : Service() {
 
     private suspend fun applyRuleForPackage(pkg: String) {
         val rules = PreferencesHelper.getAppRules(this)
+        val rulesEnabled = PreferencesHelper.isAppRulesEnabled(this)
+        val mode = PreferencesHelper.getAppRulesGlobalMode(this)
+        val hasExplicitMode = PreferencesHelper.hasExplicitAppRulesMode(this)
         val targetHidden = PreferencesHelper.isTargetHidden(this)
-        when (rules[pkg]) {
-            AppRuleMode.HIDE -> {
+        val decision = PreferencesHelper.evaluateAppRuleDecision(
+            pkg = pkg,
+            rulesEnabled = rulesEnabled,
+            mode = mode,
+            hasExplicitMode = hasExplicitMode,
+            rules = rules
+        )
+        when (decision) {
+            AppRuleDecision.HIDE -> {
                 if (ruleOverride != RULE_HIDDEN) {
-                    AppLogger.i("KeepAliveService", "App rule HIDE: $pkg")
+                    AppLogger.i("KeepAliveService", "App rule HIDE ($mode): $pkg")
                     ImmersiveController.applyQuietHide(
                         context = this,
                         refreshPolicy = false
@@ -597,16 +670,16 @@ class KeepAliveService : Service() {
                     ruleOverride = RULE_HIDDEN
                 }
             }
-            AppRuleMode.SHOW -> {
+            AppRuleDecision.SHOW -> {
                 if (ruleOverride != RULE_SHOWN) {
-                    AppLogger.i("KeepAliveService", "App rule SHOW: $pkg")
+                    AppLogger.i("KeepAliveService", "App rule SHOW ($mode): $pkg")
                     if (ImmersiveController.isCurrentlyHidden(this)) {
                         ImmersiveController.resetToDefault(this)
                     }
                     ruleOverride = RULE_SHOWN
                 }
             }
-            null -> {
+            AppRuleDecision.DEFAULT -> {
                 when (ruleOverride) {
                     RULE_HIDDEN -> {
                         ruleOverride = RULE_NONE
