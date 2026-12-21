@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
@@ -67,6 +68,7 @@ import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.service.StatusBarTileService
 import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
+import com.cleanbar.hider.util.AppRulesGlobalMode
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleHelper
 import com.cleanbar.hider.util.ScheduleLogic
@@ -83,6 +85,7 @@ fun StatusBarScreen(
     onRequestPermission: () -> Unit,
     onRefreshStatus: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    onOpenAppRules: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -104,6 +107,10 @@ fun StatusBarScreen(
     var showHour by remember { mutableIntStateOf(PreferencesHelper.getScheduleShowHour(context)) }
     var showMinute by remember { mutableIntStateOf(PreferencesHelper.getScheduleShowMinute(context)) }
     var selectedDays by remember { mutableStateOf(PreferencesHelper.getScheduleDays(context)) }
+
+    var rulesCount by remember { mutableIntStateOf(PreferencesHelper.getSelectedAppPackages(context).size) }
+    var rulesEnabled by remember { mutableStateOf(PreferencesHelper.isAppRulesEnabled(context)) }
+    var rulesMode by remember { mutableStateOf(PreferencesHelper.getAppRulesGlobalMode(context)) }
 
     var editingTimeTarget by remember { mutableStateOf<String?>(null) } // "hide" | "show" | null
     var toastMessage by remember { mutableStateOf<String?>(null) }
@@ -254,7 +261,11 @@ fun StatusBarScreen(
 
     LaunchedEffect(hasShizukuPermission, isShizukuActive) {
         if (!isProcessing) {
-            val liveHidden = ImmersiveController.isCurrentlyHidden(context)
+            val liveHidden = if (PreferencesHelper.isAppRulesActive(context)) {
+                PreferencesHelper.isTargetHidden(context)
+            } else {
+                ImmersiveController.isCurrentlyHidden(context)
+            }
             if (!isProcessing && isHidden != liveHidden) isHidden = liveHidden
         }
     }
@@ -264,9 +275,16 @@ fun StatusBarScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 onRefreshStatus()
+                rulesCount = PreferencesHelper.getSelectedAppPackages(context).size
+                rulesEnabled = PreferencesHelper.isAppRulesEnabled(context)
+                rulesMode = PreferencesHelper.getAppRulesGlobalMode(context)
                 coroutineScope.launch {
                     if (!isProcessing) {
-                        val liveHidden = ImmersiveController.isCurrentlyHidden(context)
+                        val liveHidden = if (PreferencesHelper.isAppRulesActive(context)) {
+                            PreferencesHelper.isTargetHidden(context)
+                        } else {
+                            ImmersiveController.isCurrentlyHidden(context)
+                        }
                         if (!isProcessing && isHidden != liveHidden) isHidden = liveHidden
                     }
                 }
@@ -571,6 +589,34 @@ fun StatusBarScreen(
                     }
                 }
             }
+
+            CleanBarGroupDivider(startPadding = if (schedEnabled) 14.dp else 62.dp)
+
+            val rulesSubtitle = when {
+                rulesCount == 0 -> null
+                !rulesEnabled -> "$rulesCount saved"
+                rulesMode == AppRulesGlobalMode.ALL_EXCEPT -> "All except $rulesCount"
+                else -> "Selected only"
+            }
+            val rulesBadge = when {
+                rulesCount == 0 -> null
+                !rulesEnabled -> "Paused"
+                else -> rulesCount.toString()
+            }
+            CleanBarActionRow(
+                icon = Icons.Default.Apps,
+                iconBg = if (rulesCount > 0 && rulesEnabled) iconTintBg(c.accent, c.isDark) else c.surface2,
+                iconTint = if (rulesCount > 0 && rulesEnabled) c.accent else c.muted,
+                title = "App Rules",
+                subtitle = rulesSubtitle,
+                badgeText = rulesBadge,
+                badgeTint = if (rulesEnabled) c.accent else c.muted,
+                showChevron = true,
+                onClick = {
+                    doVibrate(context)
+                    onOpenAppRules()
+                }
+            )
         }
     }
 }

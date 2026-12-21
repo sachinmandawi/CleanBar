@@ -187,7 +187,6 @@ class MainActivity : ComponentActivity() {
                                     onNavigateToStatusBar = { currentScreen = AppScreen.STATUS_BAR },
                                     onNavigateToBattery = { currentScreen = AppScreen.BATTERY },
                                     onNavigateToAnimation = { currentScreen = AppScreen.ANIMATION },
-                                    onNavigateToAppRules = { currentScreen = AppScreen.APP_RULES },
                                     onNavigateToAbout = { currentScreen = AppScreen.ABOUT }
                                 )
                             }
@@ -200,6 +199,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onRefreshStatus = { checkShizukuStatus() },
                                     onRequestNotificationPermission = { requestNotificationPermission() },
+                                    onOpenAppRules = { currentScreen = AppScreen.APP_RULES },
                                     onBack = { currentScreen = AppScreen.MAIN }
                                 )
                             }
@@ -232,7 +232,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onRefreshStatus = { checkShizukuStatus() },
                                     onRequestNotificationPermission = { requestNotificationPermission() },
-                                    onBack = { currentScreen = AppScreen.MAIN }
+                                    onBack = { currentScreen = AppScreen.STATUS_BAR }
                                 )
                             }
                             AppScreen.ABOUT -> {

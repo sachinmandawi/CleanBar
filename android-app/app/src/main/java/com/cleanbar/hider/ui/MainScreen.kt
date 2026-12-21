@@ -26,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryStd
-import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.MoreVert
@@ -63,7 +62,6 @@ import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.shizuku.SystemTweaksController
-import com.cleanbar.hider.util.AppRulesGlobalMode
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleLogic
 import com.cleanbar.hider.util.UpdateChecker
@@ -89,7 +87,6 @@ fun MainScreen(
     onNavigateToStatusBar: () -> Unit,
     onNavigateToBattery: () -> Unit,
     onNavigateToAnimation: () -> Unit,
-    onNavigateToAppRules: () -> Unit,
     onNavigateToAbout: () -> Unit
 ) {
     val context = LocalContext.current
@@ -132,10 +129,6 @@ fun MainScreen(
     var animBadge by remember {
         mutableStateOf(SystemTweaksController.readCachedAnimationScales(context)?.badgeLabelOrNull())
     }
-
-    var rulesCount by remember { mutableIntStateOf(PreferencesHelper.getSelectedAppPackages(context).size) }
-    var rulesEnabled by remember { mutableStateOf(PreferencesHelper.isAppRulesEnabled(context)) }
-    var rulesMode by remember { mutableStateOf(PreferencesHelper.getAppRulesGlobalMode(context)) }
 
     var updateDialogState by remember { mutableStateOf<UpdateDialogState>(UpdateDialogState.Hidden) }
     var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
@@ -234,7 +227,13 @@ fun MainScreen(
         if (scheduleEnabled != schedOn) scheduleEnabled = schedOn
         if (scheduleText != newSchedText) scheduleText = newSchedText
 
-        val hiddenNow = ImmersiveController.isCurrentlyHidden(context)
+        // While App Rules are active, reflect the global target state instead of a
+        // transient OS hide state from the app the user just switched away from.
+        val hiddenNow = if (PreferencesHelper.isAppRulesActive(context)) {
+            PreferencesHelper.isTargetHidden(context)
+        } else {
+            ImmersiveController.isCurrentlyHidden(context)
+        }
         if (isHidden != hiddenNow) isHidden = hiddenNow
 
         val bat = SystemTweaksController.readBatteryState(context)
@@ -252,17 +251,9 @@ fun MainScreen(
             if (animBadge != nextBadge) animBadge = nextBadge
         }
 
-        val rulesNow = PreferencesHelper.getSelectedAppPackages(context).size
-        val rulesEnabledNow = PreferencesHelper.isAppRulesEnabled(context)
-        val rulesModeNow = PreferencesHelper.getAppRulesGlobalMode(context)
-        if (rulesCount != rulesNow) rulesCount = rulesNow
-        if (rulesEnabled != rulesEnabledNow) rulesEnabled = rulesEnabledNow
-        if (rulesMode != rulesModeNow) rulesMode = rulesModeNow
-
         if (ShizukuManager.hasPermission() && PreferencesHelper.shouldKeepAlive(context)) {
-            KeepAliveService.start(
+            KeepAliveService.ensureStarted(
                 context,
-                skipInitialReapply = true,
                 syncAppRules = PreferencesHelper.isAppRulesActive(context)
             )
         }
@@ -458,27 +449,6 @@ fun MainScreen(
                         onClick = {
                             performButtonFeedback(context, haptic)
                             onNavigateToAnimation()
-                        }
-                    )
-
-                    HomeCategoryCard(
-                        icon = Icons.Default.Apps,
-                        title = "App Rules",
-                        subtitle = when {
-                            rulesCount == 0 -> null
-                            !rulesEnabled -> "$rulesCount saved"
-                            rulesMode == AppRulesGlobalMode.ALL_EXCEPT -> "All except $rulesCount"
-                            else -> "Selected only"
-                        },
-                        activeBadgeText = when {
-                            rulesCount == 0 -> null
-                            !rulesEnabled -> "Paused"
-                            else -> rulesCount.toString()
-                        },
-                        activeAccent = if (rulesEnabled) c.accent else c.muted,
-                        onClick = {
-                            performButtonFeedback(context, haptic)
-                            onNavigateToAppRules()
                         }
                     )
                 }

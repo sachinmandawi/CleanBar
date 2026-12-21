@@ -57,6 +57,21 @@ class KeepAliveService : Service() {
         var isRunning: Boolean = false
             private set
 
+        @Volatile
+        private var lastAutoStartAtMs: Long = 0L
+
+        /**
+         * Starts KeepAliveService only if it is not already running (debounced so
+         * back-to-back resume callbacks do not send duplicate sync commands).
+         */
+        fun ensureStarted(context: Context, syncAppRules: Boolean = false) {
+            if (isRunning) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastAutoStartAtMs < 1500L) return
+            lastAutoStartAtMs = now
+            start(context, skipInitialReapply = true, syncAppRules = syncAppRules)
+        }
+
         fun start(
             context: Context,
             skipInitialReapply: Boolean = false,
@@ -108,6 +123,7 @@ class KeepAliveService : Service() {
          * so disabling "Auto-Reapply on Unlock" preserves the current hidden state (#3, #4).
          */
         fun stop(context: Context, markVisible: Boolean = false) {
+            lastAutoStartAtMs = 0L
             if (markVisible) {
                 PreferencesHelper.setTargetHidden(context, false)
             }
@@ -229,6 +245,7 @@ class KeepAliveService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         isRunning = false
+        lastAutoStartAtMs = 0L
         AppLogger.i("KeepAliveService", "Service destroyed")
         reapplyJob?.cancel()
         shadeWatcherJob?.cancel()
