@@ -256,7 +256,7 @@ fun CleanBarSubpageScaffold(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 16.dp),
+                        .padding(bottom = 18.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CleanBarCircleBackButton(onBack = onBack)
@@ -281,7 +281,7 @@ fun CleanBarSubpageScaffold(
             message = toastMessage,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = if (embedded) 12.dp else 24.dp)
+                .padding(bottom = if (embedded) 14.dp else 24.dp)
         )
     }
 }
@@ -308,7 +308,7 @@ fun CleanBarGroupCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(cardBg),
         content = content
     )
@@ -316,8 +316,8 @@ fun CleanBarGroupCard(
 
 @Composable
 fun CleanBarGroupDivider(
-    startPadding: androidx.compose.ui.unit.Dp = 16.dp,
-    endPadding: androidx.compose.ui.unit.Dp = 16.dp
+    startPadding: androidx.compose.ui.unit.Dp = 62.dp,
+    endPadding: androidx.compose.ui.unit.Dp = 14.dp
 ) {
     HorizontalDivider(
         color = AppThemePalette.lineSoft,
@@ -334,14 +334,14 @@ fun CleanBarBadge(
     val c = AppThemePalette
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(RoundedCornerShape(9.dp))
             .background(iconTintBg(tint, c.isDark))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = 9.dp, vertical = 4.dp)
     ) {
         Text(
             text = text,
             color = tint,
-            fontSize = 10.2.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
@@ -350,9 +350,9 @@ fun CleanBarBadge(
 
 @Composable
 fun CleanBarSwitchRow(
-    icon: ImageVector? = null,
-    iconBg: Color = Color.Transparent,
-    iconTint: Color = Color.Unspecified,
+    icon: ImageVector,
+    iconBg: Color,
+    iconTint: Color,
     title: String,
     subtitle: String? = null,
     checked: Boolean,
@@ -367,7 +367,7 @@ fun CleanBarSwitchRow(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) { onCheckedChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -375,30 +375,28 @@ fun CleanBarSwitchRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            if (icon != null) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(iconBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp)
+                )
             }
+
+            Spacer(modifier = Modifier.width(12.dp))
 
             Column {
                 Text(
                     text = title,
                     color = c.text,
-                    fontSize = 13.6.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -407,8 +405,8 @@ fun CleanBarSwitchRow(
                     Text(
                         text = subtitle,
                         color = c.muted,
-                        fontSize = 10.8.sp,
-                        lineHeight = 13.5.sp,
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -421,7 +419,6 @@ fun CleanBarSwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            modifier = Modifier.scale(0.86f),
             colors = SwitchDefaults.colors(
                 checkedThumbColor = c.onAccent,
                 checkedTrackColor = activeTrackColor,
@@ -437,7 +434,7 @@ fun CleanBarSwitchRow(
 fun CleanBarActionRow(
     icon: ImageVector? = null,
     drawableId: Int? = null,
-    iconBg: Color = Color.Transparent,
+    iconBg: Color,
     iconTint: Color = Color.Unspecified,
     useRawDrawable: Boolean = false,
     title: String,
@@ -449,7 +446,6 @@ fun CleanBarActionRow(
     onClick: () -> Unit
 ) {
     val c = AppThemePalette
-    val hasLeading = icon != null || drawableId != null
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -458,7 +454,7 @@ fun CleanBarActionRow(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -466,47 +462,45 @@ fun CleanBarActionRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            if (hasLeading) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(iconBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (drawableId != null) {
-                        if (useRawDrawable) {
-                            Image(
-                                painter = painterResource(id = drawableId),
-                                contentDescription = null,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        } else {
-                            Icon(
-                                painter = painterResource(id = drawableId),
-                                contentDescription = null,
-                                tint = iconTint,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                    } else if (icon != null) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                if (drawableId != null) {
+                    if (useRawDrawable) {
+                        Image(
+                            painter = painterResource(id = drawableId),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
                         Icon(
-                            imageVector = icon,
+                            painter = painterResource(id = drawableId),
                             contentDescription = null,
                             tint = iconTint,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
+                } else if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
-
-                Spacer(modifier = Modifier.width(12.dp))
             }
+
+            Spacer(modifier = Modifier.width(12.dp))
 
             Column {
                 Text(
                     text = title,
                     color = c.text,
-                    fontSize = 13.6.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -515,8 +509,8 @@ fun CleanBarActionRow(
                     Text(
                         text = subtitle,
                         color = c.muted,
-                        fontSize = 10.8.sp,
-                        lineHeight = 13.5.sp,
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -528,7 +522,7 @@ fun CleanBarActionRow(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (!badgeText.isNullOrBlank()) {
                 CleanBarBadge(text = badgeText, tint = badgeTint)
@@ -540,7 +534,7 @@ fun CleanBarActionRow(
                     imageVector = Icons.Default.ChevronRight,
                     contentDescription = null,
                     tint = c.muted,
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

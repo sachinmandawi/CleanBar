@@ -154,7 +154,7 @@ fun AnimationScreen(
                 }
             )
 
-            CleanBarGroupDivider()
+            CleanBarGroupDivider(startPadding = 14.dp)
 
             ScaleSelectorRow(
                 title = "Transition",
@@ -170,7 +170,7 @@ fun AnimationScreen(
                 }
             )
 
-            CleanBarGroupDivider()
+            CleanBarGroupDivider(startPadding = 14.dp)
 
             ScaleSelectorRow(
                 title = "Animator",
@@ -201,23 +201,23 @@ private fun ScaleSelectorRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
         Text(
             text = title,
             color = c.text,
-            fontSize = 13.sp,
+            fontSize = 14.5.sp,
             fontWeight = FontWeight.SemiBold
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(13.dp))
                 .background(c.surface2)
-                .padding(3.dp)
+                .padding(4.dp)
         ) {
             ScaleOptionRow(values = values, currentScale = currentScale, onSelect = onSelect)
         }
@@ -240,20 +240,20 @@ private fun ScaleOptionRow(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(if (selected) c.accent else Color.Transparent)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) { onSelect(value) }
-                    .padding(vertical = 7.dp),
+                    .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = SystemTweaksController.formatScaleLabel(value),
                     color = if (selected) c.onAccent else c.muted,
-                    fontSize = 12.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }

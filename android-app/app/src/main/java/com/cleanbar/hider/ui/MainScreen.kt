@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -288,7 +289,7 @@ fun CleanBarMainShell(
                         withStyle(SpanStyle(color = c.text)) { append("Clean") }
                         withStyle(SpanStyle(color = c.accent)) { append("Bar") }
                     },
-                    fontSize = 20.5.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = (-0.45).sp
                 )
@@ -362,17 +363,18 @@ private fun CleanBarBottomNav(
     val barBg = if (AppThemeMeta.hasArt) c.surface.copy(alpha = 0.94f) else c.surface
     val pillBg = c.accent.copy(alpha = if (c.isDark) 0.16f else 0.11f)
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(barBg)
             .navigationBarsPadding()
-            .height(61.dp)
-            .padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center
     ) {
+        HorizontalDivider(color = c.lineSoft, thickness = 0.8.dp)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(66.dp)
+                .padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -391,8 +393,8 @@ private fun CleanBarBottomNav(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(44.dp)
-                            .height(26.dp)
+                            .width(48.dp)
+                            .height(28.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(if (selected) pillBg else androidx.compose.ui.graphics.Color.Transparent),
                         contentAlignment = Alignment.Center
@@ -401,15 +403,15 @@ private fun CleanBarBottomNav(
                             imageVector = tab.icon,
                             contentDescription = tab.label,
                             tint = if (selected) c.accent else c.muted,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.height(2.5.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = tab.label,
                         color = if (selected) c.text else c.muted,
-                        fontSize = 10.2.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 10.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1
                     )
                 }
