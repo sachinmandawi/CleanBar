@@ -544,22 +544,27 @@ class ImmersiveControllerTest {
     fun buildForceRemoveSlotCommand_removesOnlyRequestedSlot() {
         // External (QuickStar) slot "vpn" is taken over explicitly: it is
         // removed even though CleanBar never tracked it, while other user
-        // slots and remaining single choices stay.
+        // slots and remaining single-icon choices stay.
         val cmd = ImmersiveController.buildForceRemoveSlotCommand(
             existingBlacklists = mapOf(
                 "secure" to "vpn,nfc,user_only_slot",
                 "system" to "vpn",
-                "global" to "null"
+                "global" to "vpn"
             ),
             previousOwnedByNamespace = emptyMap(),
             singleIconSlots = setOf("nfc"),
             slotToRemove = "vpn"
         )
+        // vpn removed everywhere; nfc (still-selected single choice) and
+        // unrelated user slot preserved.
+        assertFalse(cmd.contains("\"vpn\""))
+        assertFalse(cmd.contains(",vpn"))
+        assertFalse(cmd.contains("vpn,"))
         assertTrue(cmd.contains("user_only_slot"))
-        assertTrue(cmd.contains("settings put secure icon_blacklist"))
         assertTrue(cmd.contains("nfc"))
-        assertFalse(cmd.contains("vpn"))
-        assertTrue(cmd.contains("settings delete system icon_blacklist"))
+        // system/global had only vpn + nfc remains => set to nfc, not delete.
+        assertTrue(cmd.contains("settings put system icon_blacklist \"nfc\""))
+        assertTrue(cmd.contains("settings put global icon_blacklist \"nfc\""))
     }
 
     @Test
