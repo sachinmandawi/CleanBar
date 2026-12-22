@@ -260,6 +260,34 @@ object ImmersiveController {
         return parts.joinToString("; ")
     }
 
+    /**
+     * Like [buildSingleIconCommand] but additionally removes [slotToRemove]
+     * even when another app (e.g. QuickStar) put it there. Only used after
+     * the user explicitly confirms "Take control" for that one icon.
+     */
+    internal fun buildForceRemoveSlotCommand(
+        existingBlacklists: Map<String, String>,
+        previousOwnedByNamespace: Map<String, Set<String>>,
+        singleIconSlots: Set<String>,
+        slotToRemove: String
+    ): String {
+        val parts = mutableListOf<String>()
+        for (ns in listOf("secure", "system", "global")) {
+            val raw = existingBlacklists[ns] ?: continue
+            val ownedPrev = resolveOwnedBlacklistSlotsForNamespace(
+                previousOwnedByNamespace[ns] ?: emptySet(), raw
+            )
+            val target = (mergedBlacklistSlots(raw, ownedPrev, emptySet()) +
+                singleIconSlots - slotToRemove)
+            if (target.isEmpty()) {
+                parts.add("settings delete $ns icon_blacklist >/dev/null 2>&1 || true")
+            } else {
+                parts.add("settings put $ns icon_blacklist \"${buildBlacklistString(target)}\"")
+            }
+        }
+        return parts.joinToString("; ")
+    }
+
     internal fun parseDisabledMask(dumpsysOutput: String): Int {
         var mask = 0
         for (match in DISABLED1_REGEX.findAll(dumpsysOutput)) {
@@ -518,6 +546,54 @@ object ImmersiveController {
             AppLogger.i("ImmersiveController", "Single-icon blacklist applied: $singleSlots")
         } else {
             AppLogger.w("ImmersiveController", "Single-icon apply failed: ${res.exceptionOrNull()?.message}")
+        }
+        return res
+    }
+
+    /**
+     * Union of slots currently in `icon_blacklist` across namespaces, or
+     * null when unreadable. Used for auto-sync: slots hidden by other apps
+     * (e.g. QuickStar) show as hidden in CleanBar's individual list too.
+     */
+    suspend fun currentBlacklistSlots(): Set<String>? {
+        val existing = readBlacklists() ?: return null
+        return existing.values.flatMap { parseBlacklistSlots(it) }.toSet()
+    }
+
+    /**
+     * Explicit one-icon takeover: removes [slot] from the blacklist even
+     * when another app put it there. Only called after the user confirms
+     * "Take control" for that icon in the UI dialog.
+     */
+    suspend fun forceRemoveBlacklistSlot(context: Context, slot: String): Result<String> {
+        if (!ShizukuManager.hasPermission()) {
+            return Result.failure(IllegalStateException("Shizuku permission not granted"))
+        }
+        val existing = readBlacklists()
+            ?: return Result.failure(IllegalStateException("Could not read icon_blacklist; left unchanged"))
+        val namespaces = listOf("secure", "system", "global")
+        val previousOwned = namespaces.associateWith {
+            PreferencesHelper.getAppliedBlacklistSlots(context, it)
+        }
+        val singleSlots = PreferencesHelper.getSingleIconHidden(context) - slot
+        val cmd = buildForceRemoveSlotCommand(existing, previousOwned, singleSlots, slot)
+        if (cmd.isBlank()) {
+            return Result.failure(IllegalStateException("Nothing to apply"))
+        }
+        val res = visibilityMutex.withLock { ShizukuManager.executeCommand(cmd) }
+        if (res.isSuccess) {
+            for (ns in namespaces) {
+                val raw = existing[ns] ?: continue
+                PreferencesHelper.setAppliedBlacklistSlots(
+                    context, ns,
+                    newlyOwnedBlacklistSlotsForNamespace(
+                        existingRaw = raw,
+                        previousOwnedForNamespace = previousOwned[ns] ?: emptySet(),
+                        ownedNow = singleSlots
+                    )
+                )
+            }
+            AppLogger.i("ImmersiveController", "Force-removed blacklist slot (user takeover): $slot")
         }
         return res
     }

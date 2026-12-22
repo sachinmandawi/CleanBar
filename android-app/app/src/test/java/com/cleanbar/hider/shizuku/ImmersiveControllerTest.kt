@@ -541,6 +541,28 @@ class ImmersiveControllerTest {
     }
 
     @Test
+    fun buildForceRemoveSlotCommand_removesOnlyRequestedSlot() {
+        // External (QuickStar) slot "vpn" is taken over explicitly: it is
+        // removed even though CleanBar never tracked it, while other user
+        // slots and remaining single choices stay.
+        val cmd = ImmersiveController.buildForceRemoveSlotCommand(
+            existingBlacklists = mapOf(
+                "secure" to "vpn,nfc,user_only_slot",
+                "system" to "vpn",
+                "global" to "null"
+            ),
+            previousOwnedByNamespace = emptyMap(),
+            singleIconSlots = setOf("nfc"),
+            slotToRemove = "vpn"
+        )
+        assertTrue(cmd.contains("user_only_slot"))
+        assertTrue(cmd.contains("settings put secure icon_blacklist"))
+        assertTrue(cmd.contains("nfc"))
+        assertFalse(cmd.contains("vpn"))
+        assertTrue(cmd.contains("settings delete system icon_blacklist"))
+    }
+
+    @Test
     fun singleIconSupport_detectsRomFamilies() {
         // HyperOS / MIUI family: unsupported (verified on device).
         assertFalse(

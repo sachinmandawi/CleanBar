@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -62,6 +63,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -167,6 +169,17 @@ fun StatusBarScreen(
     var singleHidden by remember { mutableStateOf(PreferencesHelper.getSingleIconHidden(context)) }
     var singleExpanded by remember { mutableStateOf(PreferencesHelper.isSingleIconExpanded(context)) }
     val singleSupported = remember { PreferencesHelper.isSingleIconHideSupported() }
+    // Slots hidden by other apps/settings (e.g. QuickStar): auto-synced from
+    // the real blacklist so the UI reflects the actual hidden state.
+    var externalHidden by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var externalDialogItem by remember { mutableStateOf<SingleIconItem?>(null) }
+
+    fun refreshExternalHidden() {
+        if (!singleSupported || !ShizukuManager.hasPermission()) return
+        coroutineScope.launch {
+            ImmersiveController.currentBlacklistSlots()?.let { externalHidden = it - singleHidden }
+        }
+    }
 
     var schedEnabled by remember { mutableStateOf(PreferencesHelper.isScheduleEnabled(context)) }
     var hideHour by remember { mutableIntStateOf(PreferencesHelper.getScheduleHideHour(context)) }
@@ -361,6 +374,13 @@ fun StatusBarScreen(
 
     fun onSingleIconToggled(item: SingleIconItem, hide: Boolean) {
         if (!singleSupported) return
+        // Trying to SHOW an icon another app hid: CleanBar must not silently
+        // fail. Ask via dialog (Open that app / Take control for this icon).
+        if (!hide && item.slot in externalHidden && item.slot !in singleHidden) {
+            doVibrate(context)
+            externalDialogItem = item
+            return
+        }
         doVibrate(context)
         PreferencesHelper.setSingleIconHiddenSlot(context, item.slot, hide)
         singleHidden = PreferencesHelper.getSingleIconHidden(context)
@@ -376,6 +396,7 @@ fun StatusBarScreen(
             } else {
                 showToast(if (hide) "${item.title} hidden" else "${item.title} visible")
             }
+            refreshExternalHidden()
         }
     }
 
@@ -404,6 +425,7 @@ fun StatusBarScreen(
             }
             if (!isProcessing && isHidden != liveHidden) isHidden = liveHidden
         }
+        refreshExternalHidden()
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -411,6 +433,7 @@ fun StatusBarScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 onRefreshStatus()
+                refreshExternalHidden()
                 rulesCount = PreferencesHelper.getSelectedAppPackages(context).size
                 rulesEnabled = PreferencesHelper.isAppRulesEnabled(context)
                 rulesMode = PreferencesHelper.getAppRulesGlobalMode(context)
@@ -459,6 +482,82 @@ fun StatusBarScreen(
                 }
                 persistSchedule(true)
                 editingTimeTarget = null
+            }
+        )
+    }
+
+    // External-hide dialog: the icon is hidden by another app/setting, and
+    // the blacklist carries no owner info, so wording stays generic. The
+    // Good Lock shortcut only appears when that app is actually installed.
+    val extItem = externalDialogItem
+    if (extItem != null) {
+        val goodLockIntent = remember(extItem) {
+            try {
+                context.packageManager.getLaunchIntentForPackage("com.samsung.android.goodlock")
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        val takeControl: () -> Unit = {
+            externalDialogItem = null
+            coroutineScope.launch {
+                val res = ImmersiveController.forceRemoveBlacklistSlot(context, extItem.slot)
+                if (res.isSuccess) {
+                    showToast("${extItem.title} visible")
+                } else {
+                    showToast(res.exceptionOrNull()?.message ?: "Failed to show ${extItem.title}")
+                }
+                refreshExternalHidden()
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { externalDialogItem = null },
+            containerColor = c.surface,
+            title = {
+                Text(
+                    text = "${extItem.title} is hidden by another app",
+                    color = c.text,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Text(
+                    text = "CleanBar didn't hide this icon — another app or system setting did (for example QuickStar), and Android doesn't record which one. CleanBar won't change another app's setting on its own.\n\nOpen that app to change it there, or take control of just this icon in CleanBar.",
+                    color = c.muted,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+            },
+            confirmButton = {
+                if (goodLockIntent != null) {
+                    TextButton(onClick = {
+                        externalDialogItem = null
+                        try {
+                            context.startActivity(goodLockIntent)
+                        } catch (_: Throwable) {
+                            showToast("Could not open Good Lock")
+                        }
+                    }) {
+                        Text("Open Good Lock")
+                    }
+                } else {
+                    TextButton(onClick = takeControl) {
+                        Text("Take control")
+                    }
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { externalDialogItem = null }) {
+                        Text("Cancel")
+                    }
+                    if (goodLockIntent != null) {
+                        TextButton(onClick = takeControl) {
+                            Text("Take control")
+                        }
+                    }
+                }
             }
         )
     }
@@ -706,13 +805,15 @@ fun StatusBarScreen(
                                 modifier = Modifier.padding(start = 42.dp)
                             )
                         }
-                        val hidden = item.slot in singleHidden
+                        val ownHidden = item.slot in singleHidden
+                        val extHidden = item.slot in externalHidden && !ownHidden
+                        val hidden = ownHidden || extHidden
                         NestedIconGroupRow(
                             icon = item.icon,
                             iconBg = if (hidden) iconTintBg(c.coral, c.isDark) else c.surface,
                             iconTint = if (hidden) c.coral else c.muted,
                             title = item.title,
-                            subtitle = item.subtitle,
+                            subtitle = if (extHidden) "Hidden by another app" else item.subtitle,
                             checked = hidden,
                             onCheckedChange = { enabled ->
                                 onSingleIconToggled(item, enabled)
