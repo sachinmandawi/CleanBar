@@ -107,6 +107,25 @@ object ImmersiveController {
         parseBlacklistSlots(existingRaw) - ownedToRemove
 
     /**
+     * Slots a hide actually adds on top of what the user already had.
+     * Used as the tracked ownership set: a slot the user/QuickStar had
+     * already hidden before CleanBar ran (e.g. "vpn") is never tracked
+     * as CleanBar-owned, so restore can never unhide it.
+     */
+    internal fun newlyOwnedBlacklistSlots(
+        existingRaws: Collection<String>,
+        previousOwned: Set<String>,
+        ownedNow: Set<String>
+    ): Set<String> {
+        val prevResolved = resolveOwnedBlacklistSlots(
+            previousOwned,
+            *existingRaws.toTypedArray()
+        )
+        val userBefore = existingRaws.flatMap { parseBlacklistSlots(it) }.toSet() - prevResolved
+        return ownedNow - userBefore
+    }
+
+    /**
      * Builds a single atomic shell script so `none -> disable-flags` runs in the same shell
      * process (eliminating the visible 50–150ms blink gap between separate Shizuku calls).
      */
@@ -329,7 +348,11 @@ object ImmersiveController {
             if (existing != null) {
                 PreferencesHelper.setAppliedBlacklistSlots(
                     context,
-                    ownedBlacklistSlotsForHide(hideClock, keepIconsInShade)
+                    newlyOwnedBlacklistSlots(
+                        existingRaws = existing.values,
+                        previousOwned = previousOwned,
+                        ownedNow = ownedBlacklistSlotsForHide(hideClock, keepIconsInShade)
+                    )
                 )
             }
             AppLogger.i("ImmersiveController", "✓ Status bar hidden ($modeDesc)")

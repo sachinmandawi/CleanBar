@@ -315,7 +315,10 @@ class ImmersiveControllerTest {
         val previousOwned = ImmersiveController.ownedBlacklistSlotsForHide(
             hideClock = true, keepIconsInShade = false
         )
-        val existing = (previousOwned + "vpn").let { ImmersiveController.buildBlacklistString(it) }
+        // "user_only_slot" stands in for a user/QuickStar slot CleanBar never writes.
+        val existing = (previousOwned + "user_only_slot").let {
+            ImmersiveController.buildBlacklistString(it)
+        }
         val cmd = ImmersiveController.buildHideCommand(
             hideClock = false,
             keepIconsInShade = true,
@@ -323,8 +326,8 @@ class ImmersiveControllerTest {
             existingBlacklists = mapOf("secure" to existing, "system" to existing, "global" to existing),
             previousOwnedBlacklist = previousOwned
         )
-        // Stale CleanBar slots (incl. clock) removed, user VPN kept.
-        assertTrue(cmd.contains("settings put secure icon_blacklist \"vpn\""))
+        // Stale CleanBar slots (incl. clock) removed, user slot kept.
+        assertTrue(cmd.contains("settings put secure icon_blacklist \"user_only_slot\""))
         assertFalse(cmd.contains("wifi"))
         assertFalse(cmd.contains("clock"))
     }
@@ -334,15 +337,39 @@ class ImmersiveControllerTest {
         val owned = ImmersiveController.ownedBlacklistSlotsForHide(
             hideClock = true, keepIconsInShade = false
         )
-        val existing = ImmersiveController.buildBlacklistString(owned + "vpn")
+        val existing = ImmersiveController.buildBlacklistString(owned + "user_only_slot")
         val cmd = ImmersiveController.buildResetCommand(
             existingBlacklists = mapOf("secure" to existing, "system" to existing, "global" to existing),
             ownedSlots = owned
         )
-        assertTrue(cmd.contains("settings put secure icon_blacklist \"vpn\""))
+        assertTrue(cmd.contains("settings put secure icon_blacklist \"user_only_slot\""))
         assertFalse(cmd.contains("settings delete secure icon_blacklist"))
         assertFalse(cmd.contains("wifi"))
         assertTrue(cmd.contains("cmd statusbar send-disable-flag none"))
+    }
+
+    @Test
+    fun newlyOwnedBlacklistSlots_neverClaimsPreExistingUserSlots() {
+        val ownedNow = ImmersiveController.ownedBlacklistSlotsForHide(
+            hideClock = false, keepIconsInShade = false
+        )
+        // QuickStar hid VPN before CleanBar ever ran: VPN must not become
+        // CleanBar-owned, otherwise a later restore would unhide it.
+        val newly = ImmersiveController.newlyOwnedBlacklistSlots(
+            existingRaws = listOf("vpn"),
+            previousOwned = emptySet(),
+            ownedNow = ownedNow
+        )
+        assertFalse(newly.contains("vpn"))
+        assertTrue(newly.contains("wifi"))
+
+        // Re-hide after a tracked hide: previously added slots stay owned.
+        val reHide = ImmersiveController.newlyOwnedBlacklistSlots(
+            existingRaws = listOf(ImmersiveController.buildBlacklistString(ownedNow)),
+            previousOwned = newly,
+            ownedNow = ownedNow
+        )
+        assertEquals(newly, reHide)
     }
 
     @Test
