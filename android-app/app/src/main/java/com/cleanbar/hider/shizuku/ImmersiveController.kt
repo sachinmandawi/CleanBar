@@ -3,8 +3,15 @@ package com.cleanbar.hider.shizuku
 import android.content.Context
 import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 object ImmersiveController {
+
+    // Serializes visibility-changing shell commands (hide/reset/reveal/
+    // policy refresh) so overlapping watchers/reconcile cannot interleave
+    // a hide after a later restore. Probes stay outside the lock.
+    private val visibilityMutex = Mutex()
 
     private const val ALL_ICON_SLOTS_WITH_CLOCK =
         "battery,clock,time,wifi,mobile,phone_signal,data_connection,vpn,airplane,hotspot,alarm_clock,volume,headset,wireless_headset,bluetooth_handsfree_battery,bluetooth,location,gps,zen,cast,nfc,micphone,call_record,privacy_mode,sync_failing,sync_active,camera,mute,managed_profile"
@@ -327,7 +334,7 @@ object ImmersiveController {
             existingBlacklists = existing,
             previousOwnedBlacklists = previousOwned
         )
-        val res = ShizukuManager.executeCommand(cmd)
+        val res = visibilityMutex.withLock { ShizukuManager.executeCommand(cmd) }
         return if (res.isSuccess) {
             if (existing != null) {
                 val ownedNow = ownedBlacklistSlotsForHide(hideClock, keepIconsInShade)
@@ -370,7 +377,9 @@ object ImmersiveController {
         if (!ShizukuManager.hasPermission()) {
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
-        return ShizukuManager.executeCommand("cmd statusbar send-disable-flag none")
+        return visibilityMutex.withLock {
+            ShizukuManager.executeCommand("cmd statusbar send-disable-flag none")
+        }
     }
 
     /**
@@ -382,7 +391,7 @@ object ImmersiveController {
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
         AppLogger.d("ImmersiveController", "Refreshing immersive policy only (no disable-flag reset)")
-        return ShizukuManager.executeCommand(buildPolicyRefreshOnlyCommand())
+        return visibilityMutex.withLock { ShizukuManager.executeCommand(buildPolicyRefreshOnlyCommand()) }
     }
 
     /**
@@ -402,15 +411,19 @@ object ImmersiveController {
                 PreferencesHelper.getAppliedBlacklistSlots(ctx, it)
             }
         } ?: emptyMap()
-        val res = ShizukuManager.executeCommand(
-            buildResetCommand(existingBlacklists = existing, ownedSlotsByNamespace = trackedOwned)
-        )
+        val res = visibilityMutex.withLock {
+            ShizukuManager.executeCommand(
+                buildResetCommand(existingBlacklists = existing, ownedSlotsByNamespace = trackedOwned)
+            )
+        }
         return if (res.isSuccess) {
             if (context != null && existing != null) {
-                // Only namespaces actually merged above are cleared; an
-                // unreadable namespace was left untouched (fail-closed), so
-                // its tracked ownership must survive for a later restore.
-                PreferencesHelper.clearAppliedBlacklistSlots(context)
+                // Clear tracked ownership only for namespaces actually
+                // merged above; an unreadable namespace was left untouched
+                // (fail-closed), so its ownership must survive for later.
+                for (ns in existing.keys) {
+                    PreferencesHelper.setAppliedBlacklistSlots(context, ns, emptySet())
+                }
             }
             AppLogger.i("ImmersiveController", "✓ Factory restore completed")
             Result.success("Status bar restored to default")
@@ -425,6 +438,24 @@ object ImmersiveController {
      * hide/restore can merge-remove CleanBar slots instead of wiping user
      * entries (e.g. QuickStar). Returns null when unreadable (legacy fallback).
      */
+    /**
+     * Pure parser for [readBlacklists] output. Requires all three markers
+     * in order and a non-empty section per namespace (`settings get`
+     * prints "null" when unset, so an empty section means truncation).
+     * Returns null on any malformation so callers fail closed.
+     */
+    internal fun parseBlacklistsOutput(raw: String): Map<String, String>? {
+        val sIdx = raw.indexOf("===S===")
+        val yIdx = raw.indexOf("===Y===")
+        val gIdx = raw.indexOf("===G===")
+        if (sIdx < 0 || yIdx <= sIdx || gIdx <= yIdx) return null
+        val secure = raw.substringAfter("===S===", "").substringBefore("===Y===").trim()
+        val system = raw.substringAfter("===Y===", "").substringBefore("===G===").trim()
+        val global = raw.substringAfter("===G===", "").trim()
+        if (secure.isEmpty() || system.isEmpty() || global.isEmpty()) return null
+        return mapOf("secure" to secure, "system" to system, "global" to global)
+    }
+
     suspend fun readBlacklists(): Map<String, String>? {
         if (!ShizukuManager.hasPermission()) return null
         val script = "echo \"===S===\"; settings get secure icon_blacklist 2>/dev/null; " +
@@ -436,14 +467,7 @@ object ImmersiveController {
         // mistaking a missing namespace for an empty user list.
         val res = ShizukuManager.executeCommand(script, timeoutSeconds = 2L)
         val raw = res.getOrNull() ?: return null
-        val sIdx = raw.indexOf("===S===")
-        val yIdx = raw.indexOf("===Y===")
-        val gIdx = raw.indexOf("===G===")
-        if (sIdx < 0 || yIdx <= sIdx || gIdx <= yIdx) return null
-        val secure = raw.substringAfter("===S===", "").substringBefore("===Y===").trim()
-        val system = raw.substringAfter("===Y===", "").substringBefore("===G===").trim()
-        val global = raw.substringAfter("===G===", "").trim()
-        return mapOf("secure" to secure, "system" to system, "global" to global)
+        return parseBlacklistsOutput(raw)
     }
 
     /**

@@ -74,16 +74,31 @@ class BootReceiver : BroadcastReceiver() {
         // it on start / Shizuku reconnect / periodic tick — including the
         // was-visible -> desired-hidden case where shouldKeepAlive(old) is
         // false and no service would otherwise exist to retry.
+        // Equal-state case: an opposite stale pending (from an earlier
+        // deferred transition the recomputed window no longer wants) is
+        // dropped instead of applying outside its window.
         if (shouldBeHidden != wasHidden) {
             PreferencesHelper.setPendingTargetHidden(context, shouldBeHidden)
+        } else {
+            val stalePending = PreferencesHelper.getPendingTargetHidden(context)
+            if (stalePending != null && stalePending != shouldBeHidden) {
+                PreferencesHelper.setPendingTargetHidden(context, null)
+            }
         }
 
         val appRulesActive = PreferencesHelper.isAppRulesActive(context)
         // Synchronous keep-alive decision uses the OLD persisted state so the
         // retry path stays available even while a change is deferred.
         // A pending transition alone also warrants a start (reconcile target).
-        if (PreferencesHelper.shouldKeepAlive(context) ||
-            PreferencesHelper.getPendingTargetHidden(context) != null
+        // Exception: when the async apply below is about to run, don't ALSO
+        // start the service now — its start-reconcile would race Boot's own
+        // apply. The async paths start/stop the service after applying
+        // (and start it on failure so reconcile can retry).
+        val willAsyncApply = ShizukuManager.hasPermission() &&
+            (shouldBeHidden || needsShowRestore || batteryResetExpired)
+        if (!willAsyncApply &&
+            (PreferencesHelper.shouldKeepAlive(context) ||
+                PreferencesHelper.getPendingTargetHidden(context) != null)
         ) {
             if (!KeepAliveService.startWithRetry(context, skipInitialReapply = true, syncAppRules = appRulesActive)) {
                 AppLogger.w("BootReceiver", "KeepAliveService start failed at boot; pending=${PreferencesHelper.getPendingTargetHidden(context)} kept for next start")
@@ -120,6 +135,11 @@ class BootReceiver : BroadcastReceiver() {
                                 }
                             } else {
                                 PreferencesHelper.setPendingTargetHidden(context, true)
+                                KeepAliveService.startWithRetry(
+                                    context,
+                                    skipInitialReapply = true,
+                                    syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                                )
                                 AppLogger.w(
                                     "BootReceiver",
                                     "Boot hide reapply failed, keeping persisted hidden=$wasHidden: ${res.exceptionOrNull()?.message}"
@@ -132,11 +152,27 @@ class BootReceiver : BroadcastReceiver() {
                                 KeepAliveService.stopIfNotNeeded(context, markVisible = true)
                             } else {
                                 PreferencesHelper.setPendingTargetHidden(context, false)
+                                KeepAliveService.startWithRetry(
+                                    context,
+                                    skipInitialReapply = true,
+                                    syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                                )
                                 AppLogger.w(
                                     "BootReceiver",
                                     "Boot show restore failed, keeping persisted hidden=$wasHidden: ${res.exceptionOrNull()?.message}"
                                 )
                             }
+                        }
+                        if (!shouldBeHidden && !needsShowRestore &&
+                            PreferencesHelper.shouldKeepAlive(context)
+                        ) {
+                            // Battery-only path: keep-alive was skipped above
+                            // to avoid racing this apply; start it now.
+                            KeepAliveService.startWithRetry(
+                                context,
+                                skipInitialReapply = true,
+                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                            )
                         }
                     } catch (e: Throwable) {
                         AppLogger.e("BootReceiver", "Failed to process $action", e)

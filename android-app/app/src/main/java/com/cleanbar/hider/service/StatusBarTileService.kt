@@ -64,6 +64,11 @@ class StatusBarTileService : TileService() {
                     } else {
                         PreferencesHelper.setTargetHidden(this@StatusBarTileService, true)
                         PreferencesHelper.setPendingTargetHidden(this@StatusBarTileService, false)
+                        KeepAliveService.startWithRetry(
+                            this@StatusBarTileService,
+                            skipInitialReapply = true,
+                            syncAppRules = PreferencesHelper.isAppRulesActive(this@StatusBarTileService)
+                        )
                     }
                 } else {
                     PreferencesHelper.setTargetHidden(this@StatusBarTileService, true)
@@ -90,6 +95,11 @@ class StatusBarTileService : TileService() {
                     } else {
                         PreferencesHelper.setTargetHidden(this@StatusBarTileService, false)
                         PreferencesHelper.setPendingTargetHidden(this@StatusBarTileService, true)
+                        KeepAliveService.startWithRetry(
+                            this@StatusBarTileService,
+                            skipInitialReapply = true,
+                            syncAppRules = PreferencesHelper.isAppRulesActive(this@StatusBarTileService)
+                        )
                     }
                 }
                 tile.icon = Icon.createWithResource(this@StatusBarTileService, R.drawable.ic_cleanbar_logo_vector)

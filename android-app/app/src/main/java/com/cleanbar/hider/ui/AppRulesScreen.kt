@@ -207,11 +207,18 @@ fun AppRulesScreen(
                 val res = ImmersiveController.resetToDefault(context)
                 if (res.isSuccess) {
                     PreferencesHelper.setTargetHidden(context, false)
+                    PreferencesHelper.setPendingTargetHidden(context, null)
                     isGlobalHidden = false
                     updateQsTile()
                     KeepAliveService.syncAppRules(context)
                     showToast("Global Hide turned off")
                 } else {
+                    PreferencesHelper.setPendingTargetHidden(context, false)
+                    KeepAliveService.startWithRetry(
+                        context,
+                        skipInitialReapply = true,
+                        syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                    )
                     showToast(res.exceptionOrNull()?.message ?: "Failed to restore status bar")
                 }
             } finally {

@@ -91,24 +91,29 @@ class ScheduleReceiver : BroadcastReceiver() {
                             }
                         } else {
                             // Roll back to the pre-alarm state (not a hardcoded
-                            // visible), and keep the desired hide pending.
+                            // visible), keep the desired hide pending, and
+                            // start the service so reconcile retries it.
                             PreferencesHelper.setTargetHidden(context, prevHidden)
                             PreferencesHelper.setPendingTargetHidden(context, true)
-                            AppLogger.w("ScheduleReceiver", "Scheduled hide failed: ${res.exceptionOrNull()?.message}")
-                        }
-                    } else {
-                        AppLogger.w("ScheduleReceiver", "Shizuku permission missing for scheduled hide")
-                        PreferencesHelper.setPendingTargetHidden(context, true)
-                        if (PreferencesHelper.shouldKeepAlive(context) &&
                             KeepAliveService.startWithRetry(
                                 context,
                                 skipInitialReapply = true,
                                 syncAppRules = PreferencesHelper.isAppRulesActive(context)
                             )
-                        ) {
-                            // Service is alive to retry via binder/periodic reconcile.
-                            PreferencesHelper.setTargetHidden(context, true)
+                            AppLogger.w("ScheduleReceiver", "Scheduled hide failed: ${res.exceptionOrNull()?.message}")
                         }
+                    } else {
+                        AppLogger.w("ScheduleReceiver", "Shizuku permission missing for scheduled hide")
+                        // Pending alone warrants a service start (mirrors Boot):
+                        // binder reconnect / periodic reconcile will apply the
+                        // hide once Shizuku is back. targetHidden is NOT
+                        // written before the hide actually applies.
+                        PreferencesHelper.setPendingTargetHidden(context, true)
+                        KeepAliveService.startWithRetry(
+                            context,
+                            skipInitialReapply = true,
+                            syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                        )
                     }
                 } else {
                     if (ShizukuManager.hasPermission()) {
@@ -119,14 +124,25 @@ class ScheduleReceiver : BroadcastReceiver() {
                         } else {
                             PreferencesHelper.setTargetHidden(context, prevHidden)
                             PreferencesHelper.setPendingTargetHidden(context, false)
+                            KeepAliveService.startWithRetry(
+                                context,
+                                skipInitialReapply = true,
+                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                            )
                             AppLogger.w("ScheduleReceiver", "Scheduled show failed: ${res.exceptionOrNull()?.message}")
                         }
                     } else {
                         // Restore never ran, so the bar may still be hidden:
                         // do not mark visible or stop keep-alive on a lie.
-                        // The pending show reconciles on next service start /
-                        // Shizuku reconnect; UI/tile live-check meanwhile.
+                        // Pending alone warrants a service start (mirrors Boot
+                        // hide) so binder/periodic reconcile applies the show
+                        // once Shizuku returns; UI/tile live-check meanwhile.
                         PreferencesHelper.setPendingTargetHidden(context, false)
+                        KeepAliveService.startWithRetry(
+                            context,
+                            skipInitialReapply = true,
+                            syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                        )
                         AppLogger.w("ScheduleReceiver", "Shizuku permission missing for scheduled show (pending show kept)")
                     }
                 }

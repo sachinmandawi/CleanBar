@@ -162,6 +162,9 @@ fun StatusBarScreen(
         if (enabled) {
             ScheduleHelper.scheduleDaily(context)
         } else {
+            // A deferred schedule transition must not survive disabling the
+            // schedule and fire later outside its window.
+            PreferencesHelper.setPendingTargetHidden(context, null)
             ScheduleHelper.cancelDaily(context)
         }
     }
@@ -212,6 +215,11 @@ fun StatusBarScreen(
                 } else {
                     PreferencesHelper.setTargetHidden(context, prevHidden)
                     PreferencesHelper.setPendingTargetHidden(context, true)
+                    KeepAliveService.startWithRetry(
+                        context,
+                        skipInitialReapply = true,
+                        syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                    )
                 }
             } finally {
                 isProcessing = false
@@ -265,6 +273,11 @@ fun StatusBarScreen(
                     } else {
                         PreferencesHelper.setTargetHidden(context, prevHidden)
                         PreferencesHelper.setPendingTargetHidden(context, true)
+                        KeepAliveService.startWithRetry(
+                            context,
+                            skipInitialReapply = true,
+                            syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                        )
                         showToast(res.exceptionOrNull()?.message ?: "Failed to hide")
                     }
                 } else {
@@ -278,6 +291,11 @@ fun StatusBarScreen(
                     } else {
                         PreferencesHelper.setTargetHidden(context, prevHidden)
                         PreferencesHelper.setPendingTargetHidden(context, false)
+                        KeepAliveService.startWithRetry(
+                            context,
+                            skipInitialReapply = true,
+                            syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                        )
                         showToast(res.exceptionOrNull()?.message ?: "Failed to restore")
                     }
                 }

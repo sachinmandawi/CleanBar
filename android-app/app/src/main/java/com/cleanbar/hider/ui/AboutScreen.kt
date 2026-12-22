@@ -220,8 +220,27 @@ fun AboutScreen(
                             ScheduleHelper.cancelDaily(context)
                         }
 
-                        if (PreferencesHelper.shouldKeepAlive(context)) {
-                            KeepAliveService.start(
+                        // Apply the imported visibility FIRST (starting the
+                        // service first would let its start-reconcile race
+                        // this apply). Clear any stale pending up front; a
+                        // failed apply records the desired state as pending
+                        // for reconcile to retry.
+                        PreferencesHelper.setPendingTargetHidden(context, null)
+                        val applyRes = if (PreferencesHelper.isTargetHidden(context)) {
+                            ImmersiveController.applyQuietHide(context, refreshPolicy = true)
+                        } else {
+                            ImmersiveController.resetToDefault(context)
+                        }
+                        if (applyRes.isFailure) {
+                            PreferencesHelper.setPendingTargetHidden(
+                                context, PreferencesHelper.isTargetHidden(context)
+                            )
+                        }
+
+                        if (PreferencesHelper.shouldKeepAlive(context) ||
+                            PreferencesHelper.getPendingTargetHidden(context) != null
+                        ) {
+                            KeepAliveService.startWithRetry(
                                 context,
                                 skipInitialReapply = true,
                                 syncAppRules = PreferencesHelper.isAppRulesActive(context)
@@ -230,12 +249,6 @@ fun AboutScreen(
                             KeepAliveService.syncAppRules(context)
                         } else {
                             KeepAliveService.stop(context, markVisible = false)
-                        }
-
-                        if (PreferencesHelper.isTargetHidden(context)) {
-                            ImmersiveController.applyQuietHide(context, refreshPolicy = true)
-                        } else {
-                            ImmersiveController.resetToDefault(context)
                         }
                     }
                 }
@@ -404,7 +417,19 @@ fun AboutScreen(
                                         PreferencesHelper.resetAllSettings(context)
                                         ScheduleHelper.cancelDaily(context)
                                         ScheduleHelper.cancelBatteryResetTimer(context)
-                                        KeepAliveService.stop(context, markVisible = true)
+                                        if (barRes.isSuccess) {
+                                            KeepAliveService.stop(context, markVisible = true)
+                                        } else {
+                                            // Bar reset never ran (e.g. no Shizuku): the
+                                            // bar may still be hidden while prefs claim
+                                            // defaults. Keep a pending SHOW and a live
+                                            // watcher so reconcile retries the restore
+                                            // instead of stopping unrecoverably.
+                                            PreferencesHelper.setPendingTargetHidden(context, false)
+                                            KeepAliveService.startWithRetry(
+                                                context, skipInitialReapply = true
+                                            )
+                                        }
 
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                                             try {

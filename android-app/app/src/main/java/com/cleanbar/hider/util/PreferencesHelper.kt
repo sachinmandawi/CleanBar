@@ -60,7 +60,11 @@ object PreferencesHelper {
     // Desired hidden state deferred because Shizuku was unavailable when a
     // schedule/boot transition fired. Reconciled on service start, Shizuku
     // (re)connect, and the periodic watcher. Absent = nothing pending.
+    // Expires after 48h so a forgotten transition can never apply forever
+    // outside its window (next schedule alarm / manual toggle supersedes).
     private const val KEY_PENDING_TARGET_HIDDEN = "key_pending_target_hidden"
+    private const val KEY_PENDING_SET_AT_MS = "key_pending_target_hidden_set_at_ms"
+    private const val PENDING_EXPIRY_MS = 48L * 60L * 60L * 1000L
 
     private val BLACKLIST_NAMESPACES = listOf("secure", "system", "global")
 
@@ -484,9 +488,14 @@ object PreferencesHelper {
 
     /* ── Applied icon_blacklist ownership (CleanBar-written slots only) ── */
 
-    fun getAppliedBlacklistSlots(context: Context, namespace: String): Set<String> =
-        getPrefs(context).getStringSet(KEY_APPLIED_BLACKLIST_PREFIX + namespace, emptySet())
-            ?: emptySet()
+    fun getAppliedBlacklistSlots(context: Context, namespace: String): Set<String> {
+        val prefs = getPrefs(context)
+        val perNamespace = prefs.getStringSet(KEY_APPLIED_BLACKLIST_PREFIX + namespace, emptySet())
+        if (!perNamespace.isNullOrEmpty()) return perNamespace
+        // Legacy single-set installs wrote the same list to every namespace;
+        // seed per-namespace ownership from it once.
+        return prefs.getStringSet(KEY_APPLIED_BLACKLIST_SLOTS, emptySet()) ?: emptySet()
+    }
 
     fun setAppliedBlacklistSlots(context: Context, namespace: String, slots: Set<String>) {
         val editor = getPrefs(context).edit()
@@ -506,17 +515,23 @@ object PreferencesHelper {
 
     fun getPendingTargetHidden(context: Context): Boolean? {
         val prefs = getPrefs(context)
-        return if (prefs.contains(KEY_PENDING_TARGET_HIDDEN)) {
-            prefs.getBoolean(KEY_PENDING_TARGET_HIDDEN, false)
-        } else {
-            null
+        if (!prefs.contains(KEY_PENDING_TARGET_HIDDEN)) return null
+        val setAt = prefs.getLong(KEY_PENDING_SET_AT_MS, 0L)
+        if (setAt > 0L && System.currentTimeMillis() - setAt > PENDING_EXPIRY_MS) {
+            setPendingTargetHidden(context, null)
+            return null
         }
+        return prefs.getBoolean(KEY_PENDING_TARGET_HIDDEN, false)
     }
 
     fun setPendingTargetHidden(context: Context, hidden: Boolean?) {
         val editor = getPrefs(context).edit()
-        if (hidden == null) editor.remove(KEY_PENDING_TARGET_HIDDEN)
-        else editor.putBoolean(KEY_PENDING_TARGET_HIDDEN, hidden)
+        if (hidden == null) {
+            editor.remove(KEY_PENDING_TARGET_HIDDEN).remove(KEY_PENDING_SET_AT_MS)
+        } else {
+            editor.putBoolean(KEY_PENDING_TARGET_HIDDEN, hidden)
+                .putLong(KEY_PENDING_SET_AT_MS, System.currentTimeMillis())
+        }
         editor.apply()
     }
 
@@ -643,6 +658,7 @@ object PreferencesHelper {
             .remove(KEY_LAST_UPDATE_CHECK_MS)
             .remove(KEY_LAST_SEEN_WHATS_NEW)
             .remove(KEY_PENDING_TARGET_HIDDEN)
+            .remove(KEY_PENDING_SET_AT_MS)
             .remove(KEY_APPLIED_BLACKLIST_SLOTS)
             .remove(KEY_APPLIED_BLACKLIST_PREFIX + "secure")
             .remove(KEY_APPLIED_BLACKLIST_PREFIX + "system")

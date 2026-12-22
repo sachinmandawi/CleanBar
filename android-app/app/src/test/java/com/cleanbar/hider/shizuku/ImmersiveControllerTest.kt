@@ -433,13 +433,59 @@ class ImmersiveControllerTest {
         )
         // Mixed namespaces (B4): a legacy full list in system must not
         // make secure's partial user list "owned" — resolution is per ns.
-        assertEquals(
-            emptySet<String>(),
-            ImmersiveController.resolveOwnedBlacklistSlotsForNamespace(emptySet(), "vpn")
+        // End-to-end command proof: secure (user "vpn") is preserved while
+        // system's legacy CleanBar list is fully removed on restore.
+        val mixedCmd = ImmersiveController.buildResetCommand(
+            existingBlacklists = mapOf(
+                "secure" to "vpn",
+                "system" to rawWithClock,
+                "global" to "null"
+            ),
+            ownedSlotsByNamespace = emptyMap()
         )
-        assertEquals(
-            withClock,
-            ImmersiveController.resolveOwnedBlacklistSlotsForNamespace(emptySet(), rawWithClock)
+        assertTrue(mixedCmd.contains("settings put secure icon_blacklist \"vpn\""))
+        assertTrue(mixedCmd.contains("settings delete system icon_blacklist"))
+        assertTrue(mixedCmd.contains("settings delete global icon_blacklist"))
+    }
+
+    @Test
+    fun parseBlacklistsOutput_requiresAllSectionsPresentAndNonEmpty() {
+        val ok = ImmersiveController.parseBlacklistsOutput(
+            "===S===\nvpn\n===Y===\nnull\n===G===\nclock"
         )
+        assertEquals(mapOf("secure" to "vpn", "system" to "null", "global" to "clock"), ok)
+        // Missing marker
+        assertNull(ImmersiveController.parseBlacklistsOutput("===S===\nvpn\n===G===\nclock"))
+        // Out-of-order markers
+        assertNull(
+            ImmersiveController.parseBlacklistsOutput("===Y===\nnull\n===S===\nvpn\n===G===\nclock")
+        )
+        // Truncated final section (empty) must not read as an empty user list
+        assertNull(
+            ImmersiveController.parseBlacklistsOutput("===S===\nvpn\n===Y===\nnull\n===G===\n")
+        )
+        assertNull(ImmersiveController.parseBlacklistsOutput(""))
+    }
+
+    @Test
+    fun buildCommands_skipAbsentNamespaceKeys() {
+        // A namespace absent from the read map is unreadable: omit it
+        // entirely (fail-closed) instead of deleting/overwriting it.
+        val resetCmd = ImmersiveController.buildResetCommand(
+            existingBlacklists = mapOf("secure" to "vpn")
+        )
+        assertTrue(resetCmd.contains("settings put secure icon_blacklist \"vpn\""))
+        assertFalse(resetCmd.contains("system icon_blacklist"))
+        assertFalse(resetCmd.contains("global icon_blacklist"))
+
+        val hideCmd = ImmersiveController.buildHideCommand(
+            hideClock = true,
+            keepIconsInShade = true,
+            resetFirst = false,
+            existingBlacklists = mapOf("secure" to "vpn")
+        )
+        assertTrue(hideCmd.contains("settings put secure icon_blacklist \"vpn\""))
+        assertFalse(hideCmd.contains("system icon_blacklist"))
+        assertFalse(hideCmd.contains("global icon_blacklist"))
     }
 }
