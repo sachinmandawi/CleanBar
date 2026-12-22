@@ -26,13 +26,33 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.BluetoothAudio
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.DataUsage
+import androidx.compose.material.icons.filled.DoNotDisturb
+import androidx.compose.material.icons.filled.Flight
+import androidx.compose.material.icons.filled.Headset
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Nfc
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.SwipeDown
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -91,6 +111,35 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
 
+private data class SingleIconItem(
+    val slot: String,
+    val icon: ImageVector,
+    val title: String,
+    val subtitle: String
+)
+
+private val SINGLE_ICON_ITEMS = listOf(
+    SingleIconItem("battery", Icons.Default.BatteryStd, "Battery", "Battery icon"),
+    SingleIconItem("clock", Icons.Default.AccessTime, "Clock", "Status bar clock"),
+    SingleIconItem("wifi", Icons.Default.Wifi, "Wi-Fi", "Wi-Fi icon"),
+    SingleIconItem("mobile", Icons.Default.SignalCellularAlt, "Mobile Signal", "Cellular signal icon"),
+    SingleIconItem("vpn", Icons.Default.VpnKey, "VPN", "VPN connection icon"),
+    SingleIconItem("airplane", Icons.Default.Flight, "Airplane Mode", "Airplane mode icon"),
+    SingleIconItem("hotspot", Icons.Default.WifiTethering, "Hotspot", "Mobile hotspot icon"),
+    SingleIconItem("bluetooth", Icons.Default.Bluetooth, "Bluetooth", "Bluetooth icon"),
+    SingleIconItem("nfc", Icons.Default.Nfc, "NFC", "NFC icon"),
+    SingleIconItem("cast", Icons.Default.Cast, "Cast", "Cast / screen share icon"),
+    SingleIconItem("headset", Icons.Default.Headset, "Headset", "Wired headset icon"),
+    SingleIconItem("wireless_headset", Icons.Default.BluetoothAudio, "Wireless Headset", "Wireless headset icon"),
+    SingleIconItem("location", Icons.Default.LocationOn, "Location", "Location services icon"),
+    SingleIconItem("zen", Icons.Default.DoNotDisturb, "Do Not Disturb", "Do Not Disturb icon"),
+    SingleIconItem("alarm_clock", Icons.Default.Alarm, "Alarm", "Alarm clock icon"),
+    SingleIconItem("volume", Icons.Default.VolumeUp, "Volume", "Volume / mute icon"),
+    SingleIconItem("camera", Icons.Default.PhotoCamera, "Camera in Use", "Camera privacy icon"),
+    SingleIconItem("micphone", Icons.Default.Mic, "Microphone in Use", "Microphone privacy icon"),
+    SingleIconItem("data_saver", Icons.Default.DataUsage, "Data Saver", "Data Saver icon")
+)
+
 @Composable
 fun StatusBarScreen(
     isShizukuActive: Boolean,
@@ -114,6 +163,10 @@ fun StatusBarScreen(
     var hideClockGroup by remember { mutableStateOf(PreferencesHelper.isHideClockGroup(context)) }
     var hideSystemIcons by remember { mutableStateOf(PreferencesHelper.isHideSystemIcons(context)) }
     var hideNotificationIcons by remember { mutableStateOf(PreferencesHelper.isHideNotificationIcons(context)) }
+
+    var singleHidden by remember { mutableStateOf(PreferencesHelper.getSingleIconHidden(context)) }
+    var singleExpanded by remember { mutableStateOf(PreferencesHelper.isSingleIconExpanded(context)) }
+    val singleSupported = remember { PreferencesHelper.isSingleIconHideSupported() }
 
     var schedEnabled by remember { mutableStateOf(PreferencesHelper.isScheduleEnabled(context)) }
     var hideHour by remember { mutableIntStateOf(PreferencesHelper.getScheduleHideHour(context)) }
@@ -302,6 +355,26 @@ fun StatusBarScreen(
                 updateQsTile()
             } finally {
                 isProcessing = false
+            }
+        }
+    }
+
+    fun onSingleIconToggled(item: SingleIconItem, hide: Boolean) {
+        if (!singleSupported) return
+        doVibrate(context)
+        PreferencesHelper.setSingleIconHiddenSlot(context, item.slot, hide)
+        singleHidden = PreferencesHelper.getSingleIconHidden(context)
+        if (!ShizukuManager.hasPermission()) {
+            if (!ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
+                return
+            }
+        }
+        coroutineScope.launch {
+            val res = ImmersiveController.applySingleIconBlacklist(context)
+            if (res.isFailure) {
+                showToast(res.exceptionOrNull()?.message ?: "Failed to apply icon setting")
+            } else {
+                showToast(if (hide) "${item.title} hidden" else "${item.title} visible")
             }
         }
     }
@@ -540,6 +613,115 @@ fun StatusBarScreen(
                     showToast(if (enabled) "Clock reveal enabled" else "Clock reveal disabled")
                 }
             )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Individual Icons card (separate card below Global Hide; rows reuse
+        // NestedIconGroupRow so they look identical to the group toggles above)
+        CleanBarGroupCard {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        doVibrate(context)
+                        singleExpanded = !singleExpanded
+                        PreferencesHelper.setSingleIconExpanded(context, singleExpanded)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (singleHidden.isNotEmpty()) iconTintBg(c.coral, c.isDark) else c.surface2
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Apps,
+                        contentDescription = null,
+                        tint = if (singleHidden.isNotEmpty()) c.coral else c.muted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Individual Icons",
+                        color = c.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (!singleSupported) {
+                            "Not supported on this ROM"
+                        } else {
+                            "${singleHidden.size} of ${SINGLE_ICON_ITEMS.size} hidden"
+                        },
+                        color = if (!singleSupported) c.amber else c.muted,
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = if (singleExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (singleExpanded) "Collapse" else "Expand",
+                    tint = c.muted,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            if (!singleSupported) {
+                Text(
+                    text = "Single-icon hide uses Android's icon blacklist, which this ROM ignores. It works on Samsung (One UI) and Pixel.",
+                    color = c.muted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    modifier = Modifier.padding(start = 62.dp, end = 14.dp, bottom = 12.dp)
+                )
+            }
+
+            if (singleExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
+                        .alpha(if (singleSupported) 1f else 0.48f)
+                ) {
+                    SINGLE_ICON_ITEMS.forEachIndexed { index, item ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                color = c.lineSoft,
+                                thickness = 0.7.dp,
+                                modifier = Modifier.padding(start = 42.dp)
+                            )
+                        }
+                        val hidden = item.slot in singleHidden
+                        NestedIconGroupRow(
+                            icon = item.icon,
+                            iconBg = if (hidden) iconTintBg(c.coral, c.isDark) else c.surface,
+                            iconTint = if (hidden) c.coral else c.muted,
+                            title = item.title,
+                            subtitle = item.subtitle,
+                            checked = hidden,
+                            onCheckedChange = { enabled ->
+                                onSingleIconToggled(item, enabled)
+                            }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))

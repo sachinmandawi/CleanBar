@@ -66,6 +66,11 @@ object PreferencesHelper {
     private const val KEY_PENDING_SET_AT_MS = "key_pending_target_hidden_set_at_ms"
     private const val PENDING_EXPIRY_MS = 48L * 60L * 60L * 1000L
 
+    // Per-icon hide choices (slot names hidden individually, QuickStar-style).
+    // Applied via icon_blacklist merge; preserved across global hide/restore.
+    private const val KEY_SINGLE_ICON_HIDDEN = "key_single_icon_hidden"
+    private const val KEY_SINGLE_ICON_EXPANDED = "key_single_icon_expanded"
+
     private val BLACKLIST_NAMESPACES = listOf("secure", "system", "global")
 
     // Cached animation scales (prevents 1x -> actual flash when opening Animation page)
@@ -535,6 +540,53 @@ object PreferencesHelper {
         editor.apply()
     }
 
+    /* ── Single-icon hide (per-slot choices + ROM support detection) ── */
+
+    fun getSingleIconHidden(context: Context): Set<String> =
+        getPrefs(context).getStringSet(KEY_SINGLE_ICON_HIDDEN, emptySet()) ?: emptySet()
+
+    fun setSingleIconHiddenSlot(context: Context, slot: String, hidden: Boolean) {
+        val updated = getSingleIconHidden(context).toMutableSet()
+        if (hidden) updated.add(slot) else updated.remove(slot)
+        val editor = getPrefs(context).edit()
+        if (updated.isEmpty()) editor.remove(KEY_SINGLE_ICON_HIDDEN)
+        else editor.putStringSet(KEY_SINGLE_ICON_HIDDEN, updated)
+        editor.apply()
+    }
+
+    fun isSingleIconExpanded(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_SINGLE_ICON_EXPANDED, true)
+
+    fun setSingleIconExpanded(context: Context, expanded: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_SINGLE_ICON_EXPANDED, expanded).apply()
+    }
+
+    /**
+     * ROMs whose SystemUI ignores `icon_blacklist` (verified on HyperOS;
+     * also reported for OriginOS). Samsung One UI, Pixel and AOSP honour
+     * it. Unknown devices default to supported.
+     */
+    internal fun isSingleIconHideSupported(
+        manufacturer: String?,
+        brand: String?,
+        fingerprint: String?
+    ): Boolean {
+        val haystack = listOf(manufacturer.orEmpty(), brand.orEmpty(), fingerprint.orEmpty())
+            .joinToString(" ")
+            .lowercase(Locale.ROOT)
+        val unsupportedMarkers = listOf(
+            "xiaomi", "redmi", "poco", "miui", "hyperos",
+            "vivo", "iqoo", "originos", "funtouch",
+            "oppo", "oneplus", "realme", "coloros",
+            "honor", "huawei"
+        )
+        return unsupportedMarkers.none { haystack.contains(it) }
+    }
+
+    fun isSingleIconHideSupported(): Boolean = isSingleIconHideSupported(
+        Build.MANUFACTURER, Build.BRAND, Build.FINGERPRINT
+    )
+
     /* ── Settings export / import (JSON) ──
        Runtime state (target hidden, battery reset deadline) is deliberately
        excluded: it is device/session specific and self-heals on sync. */
@@ -571,6 +623,10 @@ object PreferencesHelper {
         val rules = JSONArray()
         serializeAppRules(getAppRules(context)).sorted().forEach { rules.put(it) }
         root.put("appRules", rules)
+        val singleHidden = JSONArray()
+        getSingleIconHidden(context).sorted().forEach { singleHidden.put(it) }
+        root.put("singleIconHidden", singleHidden)
+        root.put("singleIconExpanded", isSingleIconExpanded(context))
         return root.toString(2)
     }
 
@@ -624,6 +680,18 @@ object PreferencesHelper {
                 for (i in 0 until arr.length()) entries.add(arr.optString(i))
                 e.putStringSet(KEY_APP_RULES, serializeAppRules(parseAppRules(entries)))
             }
+            root.optJSONArray("singleIconHidden")?.let { arr ->
+                val slots = mutableSetOf<String>()
+                for (i in 0 until arr.length()) {
+                    val slot = arr.optString(i).trim()
+                    if (slot.isNotEmpty()) slots.add(slot)
+                }
+                if (slots.isEmpty()) e.remove(KEY_SINGLE_ICON_HIDDEN)
+                else e.putStringSet(KEY_SINGLE_ICON_HIDDEN, slots)
+            }
+            if (root.has("singleIconExpanded")) {
+                e.putBoolean(KEY_SINGLE_ICON_EXPANDED, root.optBoolean("singleIconExpanded", true))
+            }
             e.apply()
             Result.success(Unit)
         } catch (t: Throwable) {
@@ -655,6 +723,8 @@ object PreferencesHelper {
             .remove(KEY_APP_RULES)
             .remove(KEY_APP_RULES_ENABLED)
             .remove(KEY_APP_RULES_MODE)
+            .remove(KEY_SINGLE_ICON_HIDDEN)
+            .remove(KEY_SINGLE_ICON_EXPANDED)
             .remove(KEY_LAST_UPDATE_CHECK_MS)
             .remove(KEY_LAST_SEEN_WHATS_NEW)
             .remove(KEY_PENDING_TARGET_HIDDEN)

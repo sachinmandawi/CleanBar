@@ -1,5 +1,6 @@
 package com.cleanbar.hider.shizuku
 
+import com.cleanbar.hider.util.PreferencesHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -487,5 +488,87 @@ class ImmersiveControllerTest {
         assertTrue(hideCmd.contains("settings put secure icon_blacklist \"vpn\""))
         assertFalse(hideCmd.contains("system icon_blacklist"))
         assertFalse(hideCmd.contains("global icon_blacklist"))
+    }
+
+    @Test
+    fun buildSingleIconCommand_mergesUserChoicesPerNamespace() {
+        val cmd = ImmersiveController.buildSingleIconCommand(
+            existingBlacklists = mapOf(
+                "secure" to "user_only_slot",
+                "system" to "null",
+                "global" to "vpn"
+            ),
+            previousOwnedByNamespace = emptyMap(),
+            singleIconSlots = setOf("vpn", "nfc")
+        )
+        // secure: existing user slot kept, single choices added.
+        assertTrue(cmd.contains("user_only_slot"))
+        assertTrue(cmd.contains("vpn"))
+        assertTrue(cmd.contains("nfc"))
+        // system: was empty, now carries the single choices.
+        assertTrue(cmd.contains("settings put system icon_blacklist"))
+        assertFalse(cmd.contains("settings delete system icon_blacklist"))
+    }
+
+    @Test
+    fun buildHideAndReset_preserveSingleIconChoices() {
+        val hideCmd = ImmersiveController.buildHideCommand(
+            hideClock = true,
+            keepIconsInShade = true,
+            resetFirst = false,
+            existingBlacklists = mapOf(
+                "secure" to "null", "system" to "null", "global" to "null"
+            ),
+            singleIconSlots = setOf("vpn")
+        )
+        assertTrue(hideCmd.contains("settings put secure icon_blacklist \"vpn\""))
+
+        val owned = ImmersiveController.ownedBlacklistSlotsForHide(true, false)
+        val existing = ImmersiveController.buildBlacklistString(owned + "user_only_slot")
+        val resetCmd = ImmersiveController.buildResetCommand(
+            existingBlacklists = mapOf(
+                "secure" to existing, "system" to existing, "global" to existing
+            ),
+            ownedSlotsByNamespace = mapOf(
+                "secure" to owned, "system" to owned, "global" to owned
+            ),
+            singleIconSlots = setOf("vpn")
+        )
+        // Group slots removed; user slot + single choice (vpn) remain.
+        assertTrue(resetCmd.contains("user_only_slot"))
+        assertTrue(resetCmd.contains("vpn"))
+        assertFalse(resetCmd.contains("wifi"))
+    }
+
+    @Test
+    fun singleIconSupport_detectsRomFamilies() {
+        // HyperOS / MIUI family: unsupported (verified on device).
+        assertFalse(
+            PreferencesHelper.isSingleIconHideSupported(
+                "Xiaomi", "Xiaomi", "xiaomi/nuwa/nuwa:15/AQ3A/noneng"
+            )
+        )
+        assertFalse(
+            PreferencesHelper.isSingleIconHideSupported(null, null, "redmi/hyperos-user")
+        )
+        // OriginOS family reported the same ignore behaviour.
+        assertFalse(
+            PreferencesHelper.isSingleIconHideSupported(
+                "vivo", "vivo", "vivo/PD2304/PD2304:15/AP3A"
+            )
+        )
+        // Samsung and Pixel honour icon_blacklist.
+        assertTrue(
+            PreferencesHelper.isSingleIconHideSupported(
+                "samsung", "samsung", "samsung/z3sx/z3s:15/AP3A"
+            )
+        )
+        assertTrue(
+            PreferencesHelper.isSingleIconHideSupported(
+                "Google", "google", "google/panther/panther:15/AP3A"
+            )
+        )
+        // Unknown/AOSP defaults to supported.
+        assertTrue(PreferencesHelper.isSingleIconHideSupported(null, null, "aosp/generic"))
     }
 }
