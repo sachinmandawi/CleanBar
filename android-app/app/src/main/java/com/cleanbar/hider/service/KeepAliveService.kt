@@ -77,31 +77,36 @@ class KeepAliveService : Service() {
          * Starts KeepAliveService only if it is not already running (debounced so
          * back-to-back resume callbacks do not send duplicate sync commands).
          */
-        fun ensureStarted(context: Context, syncAppRules: Boolean = false) {
-            if (isRunning) return
+        fun ensureStarted(context: Context, syncAppRules: Boolean = false): Boolean {
+            if (isRunning) return true
             val now = android.os.SystemClock.elapsedRealtime()
-            if (now - lastAutoStartAtMs < 1500L) return
+            if (now - lastAutoStartAtMs < 1500L) return isRunning
             lastAutoStartAtMs = now
-            start(context, skipInitialReapply = true, syncAppRules = syncAppRules)
+            return start(context, skipInitialReapply = true, syncAppRules = syncAppRules)
         }
 
         fun start(
             context: Context,
             skipInitialReapply: Boolean = false,
             syncAppRules: Boolean = false
-        ) {
+        ): Boolean {
             val intent = Intent(context, KeepAliveService::class.java).apply {
                 putExtra(EXTRA_SKIP_INITIAL_REAPPLY, skipInitialReapply)
                 putExtra(EXTRA_SYNC_APP_RULES, syncAppRules)
             }
-            try {
+            return try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
                 } else {
                     context.startService(intent)
                 }
+                true
             } catch (e: Throwable) {
-                AppLogger.w("KeepAliveService", "Failed to start service", e)
+                // Background/FGS restrictions (Android 12+/OEM) must not fail
+                // silently: callers and diagnostics need to see the watcher
+                // never started. Log at error level with the failure type.
+                AppLogger.e("KeepAliveService", "FGS start failed (${e.javaClass.simpleName})", e)
+                false
             }
         }
 
@@ -275,15 +280,19 @@ class KeepAliveService : Service() {
                         AppLogger.i("KeepAliveService", "Notification action: Show bar")
                         PreferencesHelper.setTargetHidden(this@KeepAliveService, false)
                         ruleOverride = RULE_NONE
+                        // "Show" exits the global hide only; app rules keep
+                        // applying normally (Pause is the suspend-rules action).
+                        // Clear the cached foreground + evaluate immediately so
+                        // the current app's rule is not left stale until switch.
+                        lastFgPackage = null
                         ImmersiveController.resetToDefault(this@KeepAliveService)
                         refreshQsTile()
                         if (PreferencesHelper.shouldKeepAlive(this@KeepAliveService)) {
-                            // Keep lastFgPackage so the current app stays visible until the next app switch
                             withContext(Dispatchers.Main) {
                                 startInForeground()
                                 startShadeWatcher()
                                 startPeriodicWatcher()
-                                startAppRuleWatcher()
+                                startAppRuleWatcher(immediate = true)
                             }
                         } else {
                             stopSelf()

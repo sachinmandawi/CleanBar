@@ -270,4 +270,95 @@ class ImmersiveControllerTest {
         assertEquals(0, ImmersiveController.parseDisabledMask("mDisabled1=0x12F0"))
         assertEquals(0, ImmersiveController.parseDisabledMask(""))
     }
+
+    @Test
+    fun buildHideCommand_keepShadePreservesQuickStarSlots() {
+        // QuickStar hid only VPN. A keep-shade hide must not wipe it.
+        val cmd = ImmersiveController.buildHideCommand(
+            hideClock = true,
+            keepIconsInShade = true,
+            resetFirst = false,
+            existingBlacklists = mapOf(
+                "secure" to "vpn",
+                "system" to "vpn",
+                "global" to "null"
+            )
+        )
+        assertTrue(cmd.contains("settings put secure icon_blacklist \"vpn\""))
+        assertTrue(cmd.contains("settings put system icon_blacklist \"vpn\""))
+        assertFalse(cmd.contains("settings delete secure icon_blacklist"))
+        assertFalse(cmd.contains("settings delete system icon_blacklist"))
+        assertTrue(cmd.contains("settings delete global icon_blacklist"))
+    }
+
+    @Test
+    fun buildHideCommand_mergesUserSlotsWithCleanBarSlots() {
+        val cmd = ImmersiveController.buildHideCommand(
+            hideClock = false,
+            keepIconsInShade = false,
+            resetFirst = false,
+            existingBlacklists = mapOf(
+                "secure" to "vpn,nfc",
+                "system" to "vpn,nfc",
+                "global" to "vpn,nfc"
+            )
+        )
+        assertTrue(cmd.contains("vpn"))
+        assertTrue(cmd.contains("nfc"))
+        assertTrue(cmd.contains("wifi"))
+        assertTrue(cmd.contains("bluetooth"))
+        assertFalse(cmd.contains("settings delete secure icon_blacklist"))
+    }
+
+    @Test
+    fun buildHideCommand_previousOwnedSlotsAreReplacedNotDuplicated() {
+        val previousOwned = ImmersiveController.ownedBlacklistSlotsForHide(
+            hideClock = true, keepIconsInShade = false
+        )
+        val existing = (previousOwned + "vpn").let { ImmersiveController.buildBlacklistString(it) }
+        val cmd = ImmersiveController.buildHideCommand(
+            hideClock = false,
+            keepIconsInShade = true,
+            resetFirst = false,
+            existingBlacklists = mapOf("secure" to existing, "system" to existing, "global" to existing),
+            previousOwnedBlacklist = previousOwned
+        )
+        // Stale CleanBar slots (incl. clock) removed, user VPN kept.
+        assertTrue(cmd.contains("settings put secure icon_blacklist \"vpn\""))
+        assertFalse(cmd.contains("wifi"))
+        assertFalse(cmd.contains("clock"))
+    }
+
+    @Test
+    fun buildResetCommand_removesOnlyCleanBarSlotsPreservingQuickStar() {
+        val owned = ImmersiveController.ownedBlacklistSlotsForHide(
+            hideClock = true, keepIconsInShade = false
+        )
+        val existing = ImmersiveController.buildBlacklistString(owned + "vpn")
+        val cmd = ImmersiveController.buildResetCommand(
+            existingBlacklists = mapOf("secure" to existing, "system" to existing, "global" to existing),
+            ownedSlots = owned
+        )
+        assertTrue(cmd.contains("settings put secure icon_blacklist \"vpn\""))
+        assertFalse(cmd.contains("settings delete secure icon_blacklist"))
+        assertFalse(cmd.contains("wifi"))
+        assertTrue(cmd.contains("cmd statusbar send-disable-flag none"))
+    }
+
+    @Test
+    fun resolveOwnedBlacklistSlots_detectsLegacyFullListButNotPartialUserList() {
+        val withClock = ImmersiveController.ownedBlacklistSlotsForHide(true, false)
+        val rawWithClock = ImmersiveController.buildBlacklistString(withClock)
+        assertEquals(withClock, ImmersiveController.resolveOwnedBlacklistSlots(emptySet(), rawWithClock))
+        // QuickStar-style partial list must never resolve as CleanBar-owned.
+        assertEquals(
+            emptySet<String>(),
+            ImmersiveController.resolveOwnedBlacklistSlots(emptySet(), "vpn")
+        )
+        // Tracked set always wins.
+        assertEquals(
+            setOf("vpn"),
+            ImmersiveController.resolveOwnedBlacklistSlots(setOf("vpn"), rawWithClock)
+        )
+    }
 }

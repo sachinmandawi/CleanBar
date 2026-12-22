@@ -151,8 +151,10 @@ fun CleanBarMainShell(
         val last = PreferencesHelper.getLastUpdateCheckMs(context)
         if (now - last < 24L * 60L * 60L * 1000L) return@LaunchedEffect
         val res = UpdateChecker.checkForUpdates(UpdateChecker.CURRENT_VERSION)
-        PreferencesHelper.setLastUpdateCheckMs(context, System.currentTimeMillis())
+        // Only start the 24h cooldown on a successful check; a transient
+        // offline/GitHub failure must retry on the next launch.
         res.onSuccess { update ->
+            PreferencesHelper.setLastUpdateCheckMs(context, System.currentTimeMillis())
             if (update.hasUpdate) {
                 updateDialogState = UpdateDialogState.Available(
                     UpdateCardInfo(
@@ -174,8 +176,10 @@ fun CleanBarMainShell(
 
         val rawNotes = UpdateChecker.getReleaseNotes(current).getOrNull()?.trim().orEmpty()
         val bullets = extractReleaseBullets(rawNotes)
-        PreferencesHelper.setLastSeenWhatsNewVersion(context, current)
+        // Mark seen only when notes actually loaded; otherwise retry on the
+        // next launch instead of permanently skipping What's New.
         if (bullets.isNotEmpty()) {
+            PreferencesHelper.setLastSeenWhatsNewVersion(context, current)
             whatsNewBullets = bullets
         }
     }

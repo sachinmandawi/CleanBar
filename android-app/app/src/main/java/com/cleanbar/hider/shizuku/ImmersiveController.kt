@@ -52,6 +52,60 @@ object ImmersiveController {
         return if (hideClock) ALL_ICON_SLOTS_WITH_CLOCK else ALL_ICON_SLOTS_NO_CLOCK
     }
 
+    /** Slots CleanBar writes itself for a hide (empty when keeping shade icons). */
+    internal fun ownedBlacklistSlotsForHide(hideClock: Boolean, keepIconsInShade: Boolean): Set<String> {
+        if (keepIconsInShade) return emptySet()
+        return if (hideClock) {
+            parseBlacklistSlots(ALL_ICON_SLOTS_WITH_CLOCK)
+        } else {
+            parseBlacklistSlots(ALL_ICON_SLOTS_NO_CLOCK)
+        }
+    }
+
+    internal fun parseBlacklistSlots(raw: String?): Set<String> {
+        val value = raw?.trim().orEmpty()
+        if (value.isEmpty() || value.equals("null", ignoreCase = true)) return emptySet()
+        return value.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    internal fun buildBlacklistString(slots: Set<String>): String {
+        val order = ALL_ICON_SLOTS_WITH_CLOCK.split(",")
+        val rank = order.withIndex().associate { (index, slot) -> slot to index }
+        return slots.sortedWith(compareBy({ rank[it] ?: Int.MAX_VALUE }, { it })).joinToString(",")
+    }
+
+    /**
+     * Slots to remove on restore/hide-transition. Uses the tracked
+     * CleanBar-applied set when available; falls back to exact-match
+     * detection of a legacy full CleanBar list (pre-tracking installs).
+     * A partial user list (e.g. QuickStar's "vpn") never matches, so it
+     * is always preserved.
+     */
+    internal fun resolveOwnedBlacklistSlots(
+        tracked: Set<String>,
+        vararg currentRaws: String?
+    ): Set<String> {
+        if (tracked.isNotEmpty()) return tracked
+        val known = listOf(
+            parseBlacklistSlots(ALL_ICON_SLOTS_WITH_CLOCK),
+            parseBlacklistSlots(ALL_ICON_SLOTS_NO_CLOCK)
+        )
+        for (raw in currentRaws) {
+            val slots = parseBlacklistSlots(raw)
+            if (slots.isNotEmpty() && slots in known) return slots
+        }
+        return emptySet()
+    }
+
+    internal fun mergedBlacklistSlots(
+        existingRaw: String?,
+        previousOwned: Set<String>,
+        newOwned: Set<String>
+    ): Set<String> = (parseBlacklistSlots(existingRaw) - previousOwned) + newOwned
+
+    internal fun remainingBlacklistSlots(existingRaw: String?, ownedToRemove: Set<String>): Set<String> =
+        parseBlacklistSlots(existingRaw) - ownedToRemove
+
     /**
      * Builds a single atomic shell script so `none -> disable-flags` runs in the same shell
      * process (eliminating the visible 50–150ms blink gap between separate Shizuku calls).
@@ -63,7 +117,9 @@ object ImmersiveController {
         refreshPolicy: Boolean = false,
         exitDemo: Boolean = false,
         hideSystemIcons: Boolean = true,
-        hideNotificationIcons: Boolean = true
+        hideNotificationIcons: Boolean = true,
+        existingBlacklists: Map<String, String>? = null,
+        previousOwnedBlacklist: Set<String> = emptySet()
     ): String {
         val parts = mutableListOf<String>()
 
@@ -92,34 +148,79 @@ object ImmersiveController {
         }
 
         val blacklist = buildIconBlacklist(hideClock, keepIconsInShade)
-        if (blacklist == null) {
-            // Keep Wi-Fi, Bluetooth, battery and clock visible inside the expanded QS/notification shade
-            parts.add("settings delete secure icon_blacklist >/dev/null 2>&1 || true")
-            parts.add("settings delete system icon_blacklist >/dev/null 2>&1 || true")
-            parts.add("settings delete global icon_blacklist >/dev/null 2>&1 || true")
+        if (existingBlacklists == null) {
+            // Fallback only when the current blacklist could not be read:
+            // legacy behaviour (overwrite / delete).
+            if (blacklist == null) {
+                // Keep Wi-Fi, Bluetooth, battery and clock visible inside the expanded QS/notification shade
+                parts.add("settings delete secure icon_blacklist >/dev/null 2>&1 || true")
+                parts.add("settings delete system icon_blacklist >/dev/null 2>&1 || true")
+                parts.add("settings delete global icon_blacklist >/dev/null 2>&1 || true")
+            } else {
+                parts.add("settings put secure icon_blacklist \"$blacklist\"")
+                parts.add("settings put system icon_blacklist \"$blacklist\"")
+                parts.add("settings put global icon_blacklist \"$blacklist\"")
+            }
         } else {
-            parts.add("settings put secure icon_blacklist \"$blacklist\"")
-            parts.add("settings put system icon_blacklist \"$blacklist\"")
-            parts.add("settings put global icon_blacklist \"$blacklist\"")
+            // Merge-remove: preserve user/QuickStar slots, drop only slots
+            // CleanBar applied on a previous hide, then add this hide's slots.
+            val ownedNow = ownedBlacklistSlotsForHide(hideClock, keepIconsInShade)
+            val ownedPrev = resolveOwnedBlacklistSlots(
+                previousOwnedBlacklist,
+                existingBlacklists["secure"],
+                existingBlacklists["system"],
+                existingBlacklists["global"]
+            )
+            for (ns in listOf("secure", "system", "global")) {
+                val target = mergedBlacklistSlots(existingBlacklists[ns], ownedPrev, ownedNow)
+                if (target.isEmpty()) {
+                    parts.add("settings delete $ns icon_blacklist >/dev/null 2>&1 || true")
+                } else {
+                    parts.add("settings put $ns icon_blacklist \"${buildBlacklistString(target)}\"")
+                }
+            }
         }
 
         return parts.joinToString("; ")
     }
 
-    internal fun buildResetCommand(): String {
-        return listOf(
+    internal fun buildResetCommand(
+        existingBlacklists: Map<String, String>? = null,
+        ownedSlots: Set<String> = emptySet()
+    ): String {
+        val parts = mutableListOf(
             "settings put global policy_control \"\" >/dev/null 2>&1 || true",
-            "settings delete global policy_control >/dev/null 2>&1 || true",
-            "settings put secure icon_blacklist \"\" >/dev/null 2>&1 || true",
-            "settings put system icon_blacklist \"\" >/dev/null 2>&1 || true",
-            "settings put global icon_blacklist \"\" >/dev/null 2>&1 || true",
-            "settings delete secure icon_blacklist >/dev/null 2>&1 || true",
-            "settings delete system icon_blacklist >/dev/null 2>&1 || true",
-            "settings delete global icon_blacklist >/dev/null 2>&1 || true",
-            "cmd statusbar send-disable-flag none",
-            "cmd statusbar send-disable-flag-2 none >/dev/null 2>&1 || true",
-            "am broadcast -a com.android.systemui.demo -e command exit >/dev/null 2>&1 || true"
-        ).joinToString("; ")
+            "settings delete global policy_control >/dev/null 2>&1 || true"
+        )
+        if (existingBlacklists == null) {
+            // Fallback only when the current blacklist could not be read.
+            parts.add("settings put secure icon_blacklist \"\" >/dev/null 2>&1 || true")
+            parts.add("settings put system icon_blacklist \"\" >/dev/null 2>&1 || true")
+            parts.add("settings put global icon_blacklist \"\" >/dev/null 2>&1 || true")
+            parts.add("settings delete secure icon_blacklist >/dev/null 2>&1 || true")
+            parts.add("settings delete system icon_blacklist >/dev/null 2>&1 || true")
+            parts.add("settings delete global icon_blacklist >/dev/null 2>&1 || true")
+        } else {
+            // Remove only CleanBar-owned slots; user/QuickStar entries stay.
+            val owned = resolveOwnedBlacklistSlots(
+                ownedSlots,
+                existingBlacklists["secure"],
+                existingBlacklists["system"],
+                existingBlacklists["global"]
+            )
+            for (ns in listOf("secure", "system", "global")) {
+                val remaining = remainingBlacklistSlots(existingBlacklists[ns], owned)
+                if (remaining.isEmpty()) {
+                    parts.add("settings delete $ns icon_blacklist >/dev/null 2>&1 || true")
+                } else {
+                    parts.add("settings put $ns icon_blacklist \"${buildBlacklistString(remaining)}\"")
+                }
+            }
+        }
+        parts.add("cmd statusbar send-disable-flag none")
+        parts.add("cmd statusbar send-disable-flag-2 none >/dev/null 2>&1 || true")
+        parts.add("am broadcast -a com.android.systemui.demo -e command exit >/dev/null 2>&1 || true")
+        return parts.joinToString("; ")
     }
 
     internal fun parseDisabledMask(dumpsysOutput: String): Int {
@@ -210,6 +311,8 @@ object ImmersiveController {
         }
         AppLogger.i("ImmersiveController", "Applying hide sequence ($modeDesc)")
 
+        val existing = readBlacklists()
+        val previousOwned = PreferencesHelper.getAppliedBlacklistSlots(context)
         val cmd = buildHideCommand(
             hideClock = hideClock,
             keepIconsInShade = keepIconsInShade,
@@ -217,10 +320,18 @@ object ImmersiveController {
             refreshPolicy = refreshPolicy,
             exitDemo = exitDemo,
             hideSystemIcons = hideSystemIcons,
-            hideNotificationIcons = hideNotificationIcons
+            hideNotificationIcons = hideNotificationIcons,
+            existingBlacklists = existing,
+            previousOwnedBlacklist = previousOwned
         )
         val res = ShizukuManager.executeCommand(cmd)
         return if (res.isSuccess) {
+            if (existing != null) {
+                PreferencesHelper.setAppliedBlacklistSlots(
+                    context,
+                    ownedBlacklistSlotsForHide(hideClock, keepIconsInShade)
+                )
+            }
             AppLogger.i("ImmersiveController", "✓ Status bar hidden ($modeDesc)")
             Result.success("Status bar hidden")
         } else {
@@ -274,14 +385,40 @@ object ImmersiveController {
         }
 
         AppLogger.i("ImmersiveController", "Executing 100% factory restore sequence...")
-        val res = ShizukuManager.executeCommand(buildResetCommand())
+        val existing = if (context != null) readBlacklists() else null
+        val trackedOwned = context?.let { PreferencesHelper.getAppliedBlacklistSlots(it) } ?: emptySet()
+        val res = ShizukuManager.executeCommand(
+            buildResetCommand(existingBlacklists = existing, ownedSlots = trackedOwned)
+        )
         return if (res.isSuccess) {
+            if (context != null && existing != null) {
+                PreferencesHelper.setAppliedBlacklistSlots(context, emptySet())
+            }
             AppLogger.i("ImmersiveController", "✓ Factory restore completed")
             Result.success("Status bar restored to default")
         } else {
             AppLogger.w("ImmersiveController", "Factory restore warning: ${res.exceptionOrNull()?.message}")
             res
         }
+    }
+
+    /**
+     * Reads icon_blacklist from all three namespaces in one shell call so
+     * hide/restore can merge-remove CleanBar slots instead of wiping user
+     * entries (e.g. QuickStar). Returns null when unreadable (legacy fallback).
+     */
+    suspend fun readBlacklists(): Map<String, String>? {
+        if (!ShizukuManager.hasPermission()) return null
+        val script = "echo \"===S===\"; settings get secure icon_blacklist 2>/dev/null; " +
+            "echo \"===Y===\"; settings get system icon_blacklist 2>/dev/null; " +
+            "echo \"===G===\"; settings get global icon_blacklist 2>/dev/null"
+        val res = ShizukuManager.executeCommand(script, timeoutSeconds = 4L)
+        val raw = res.getOrNull() ?: return null
+        if (!raw.contains("===S===")) return null
+        val secure = raw.substringAfter("===S===", "").substringBefore("===Y===").trim()
+        val system = raw.substringAfter("===Y===", "").substringBefore("===G===").trim()
+        val global = raw.substringAfter("===G===", "").trim()
+        return mapOf("secure" to secure, "system" to system, "global" to global)
     }
 
     /**

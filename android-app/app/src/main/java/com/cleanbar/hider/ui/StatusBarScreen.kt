@@ -195,9 +195,13 @@ fun StatusBarScreen(
                 )
                 if (res.isSuccess) {
                     isHidden = true
-                    if (PreferencesHelper.isPersistentModeEnabled(context)) {
+                    if (PreferencesHelper.shouldKeepAlive(context)) {
                         onRequestNotificationPermission()
-                        KeepAliveService.start(context, skipInitialReapply = true)
+                        KeepAliveService.start(
+                            context,
+                            skipInitialReapply = true,
+                            syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                        )
                     }
                     updateQsTile()
                 } else {
@@ -234,9 +238,13 @@ fun StatusBarScreen(
                         isHidden = anyGroup
                         PreferencesHelper.setTargetHidden(context, anyGroup)
                         if (anyGroup) {
-                            if (PreferencesHelper.isPersistentModeEnabled(context)) {
+                            if (PreferencesHelper.shouldKeepAlive(context)) {
                                 onRequestNotificationPermission()
-                                KeepAliveService.start(context, skipInitialReapply = true)
+                                KeepAliveService.start(
+                                    context,
+                                    skipInitialReapply = true,
+                                    syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                                )
                             }
                             if (announce) showToast("Status bar hidden")
                         } else {
@@ -484,8 +492,12 @@ fun StatusBarScreen(
                         isPersistentMode = true
                         PreferencesHelper.setPersistentModeEnabled(context, true)
                         onRequestNotificationPermission()
-                        if (PreferencesHelper.isTargetHidden(context)) {
-                            KeepAliveService.start(context, skipInitialReapply = true)
+                        if (PreferencesHelper.shouldKeepAlive(context)) {
+                            KeepAliveService.start(
+                                context,
+                                skipInitialReapply = true,
+                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                            )
                         }
                     }
                     showToast(if (enabled) "Clock reveal enabled" else "Clock reveal disabled")
@@ -511,7 +523,11 @@ fun StatusBarScreen(
                     if (enabled) {
                         onRequestNotificationPermission()
                         if (PreferencesHelper.shouldKeepAlive(context)) {
-                            KeepAliveService.start(context, skipInitialReapply = true)
+                            KeepAliveService.start(
+                                context,
+                                skipInitialReapply = true,
+                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                            )
                         }
                         showToast("Auto-Reapply enabled")
                     } else {

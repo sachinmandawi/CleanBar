@@ -70,8 +70,12 @@ class StatusBarTileService : TileService() {
                         resetFirst = PreferencesHelper.isOemClockGuardEnabled(this@StatusBarTileService)
                     )
                     if (res.isSuccess) {
-                        if (PreferencesHelper.isPersistentModeEnabled(this@StatusBarTileService)) {
-                            KeepAliveService.start(this@StatusBarTileService, skipInitialReapply = true)
+                        if (PreferencesHelper.shouldKeepAlive(this@StatusBarTileService)) {
+                            KeepAliveService.start(
+                                this@StatusBarTileService,
+                                skipInitialReapply = true,
+                                syncAppRules = PreferencesHelper.isAppRulesActive(this@StatusBarTileService)
+                            )
                         }
                         tile.state = Tile.STATE_ACTIVE
                         tile.label = "CleanBar"

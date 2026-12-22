@@ -53,6 +53,9 @@ class BootReceiver : BroadcastReceiver() {
         // If a daily schedule is enabled, enforce its current window after reboot/time change.
         // Outside the window the bar must be restored too (e.g. show alarm was missed while
         // the device was off) — previously a stale hidden state survived reboots indefinitely.
+        // NOTE: the desired state is NOT persisted yet. It is only written after a
+        // successful apply below, so stored state never claims hidden/visible
+        // when Shizuku was unavailable and nothing was actually applied.
         if (PreferencesHelper.isScheduleEnabled(context)) {
             val inHideWindow = ScheduleLogic.isWithinHideWindow(
                 hideHour = PreferencesHelper.getScheduleHideHour(context),
@@ -63,36 +66,68 @@ class BootReceiver : BroadcastReceiver() {
                 nowMillis = System.currentTimeMillis()
             )
             shouldBeHidden = inHideWindow
-            PreferencesHelper.setTargetHidden(context, inHideWindow)
         }
 
         val needsShowRestore = !shouldBeHidden && wasHidden
 
         val appRulesActive = PreferencesHelper.isAppRulesActive(context)
+        // Synchronous keep-alive decision uses the OLD persisted state so the
+        // retry path (Shizuku binder reconnect -> reapply) stays available
+        // even while a desired-state change is deferred.
         if (PreferencesHelper.shouldKeepAlive(context)) {
             KeepAliveService.start(context, skipInitialReapply = true, syncAppRules = appRulesActive)
-        } else if (needsShowRestore) {
-            KeepAliveService.stopIfNotNeeded(context, markVisible = true)
         }
 
-        if ((shouldBeHidden || needsShowRestore || batteryResetExpired) && ShizukuManager.hasPermission()) {
-            val pendingResult = goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    if (batteryResetExpired) {
-                        SystemTweaksController.resetBattery(context)
+        if (ShizukuManager.hasPermission()) {
+            if (shouldBeHidden || needsShowRestore || batteryResetExpired) {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        if (batteryResetExpired) {
+                            SystemTweaksController.resetBattery(context)
+                        }
+                        if (shouldBeHidden) {
+                            val res = ImmersiveController.hideStatusBar(
+                                context, resetFirst = true, refreshPolicy = true
+                            )
+                            if (res.isSuccess) {
+                                PreferencesHelper.setTargetHidden(context, true)
+                                if (PreferencesHelper.shouldKeepAlive(context)) {
+                                    KeepAliveService.start(
+                                        context,
+                                        skipInitialReapply = true,
+                                        syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                                    )
+                                }
+                            } else {
+                                AppLogger.w(
+                                    "BootReceiver",
+                                    "Boot hide reapply failed, keeping persisted hidden=$wasHidden: ${res.exceptionOrNull()?.message}"
+                                )
+                            }
+                        } else if (needsShowRestore) {
+                            val res = ImmersiveController.resetToDefault(context)
+                            if (res.isSuccess) {
+                                KeepAliveService.stopIfNotNeeded(context, markVisible = true)
+                            } else {
+                                AppLogger.w(
+                                    "BootReceiver",
+                                    "Boot show restore failed, keeping persisted hidden=$wasHidden: ${res.exceptionOrNull()?.message}"
+                                )
+                            }
+                        }
+                    } catch (e: Throwable) {
+                        AppLogger.e("BootReceiver", "Failed to process $action", e)
+                    } finally {
+                        pendingResult.finish()
                     }
-                    if (shouldBeHidden) {
-                        ImmersiveController.hideStatusBar(context, resetFirst = true, refreshPolicy = true)
-                    } else if (needsShowRestore) {
-                        ImmersiveController.resetToDefault(context)
-                    }
-                } catch (e: Throwable) {
-                    AppLogger.e("BootReceiver", "Failed to process $action", e)
-                } finally {
-                    pendingResult.finish()
                 }
             }
+        } else if (shouldBeHidden != wasHidden) {
+            AppLogger.w(
+                "BootReceiver",
+                "Shizuku unavailable: deferring desired hidden=$shouldBeHidden, keeping persisted hidden=$wasHidden"
+            )
         }
     }
 }

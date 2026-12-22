@@ -49,6 +49,11 @@ object PreferencesHelper {
     private const val KEY_LAST_UPDATE_CHECK_MS = "key_last_update_check_ms"
     private const val KEY_LAST_SEEN_WHATS_NEW = "key_last_seen_whats_new_version"
 
+    // Icon slots CleanBar itself wrote into icon_blacklist on the last hide.
+    // Restore removes only these, preserving user/QuickStar entries (e.g. a
+    // QuickStar-hidden VPN icon must stay hidden after CleanBar exits a hide).
+    private const val KEY_APPLIED_BLACKLIST_SLOTS = "key_applied_blacklist_slots"
+
     // Cached animation scales (prevents 1x -> actual flash when opening Animation page)
     private const val KEY_ANIM_WINDOW = "key_anim_window"
     private const val KEY_ANIM_TRANSITION = "key_anim_transition"
@@ -465,6 +470,18 @@ object PreferencesHelper {
 
     fun setLastSeenWhatsNewVersion(context: Context, version: String) {
         getPrefs(context).edit().putString(KEY_LAST_SEEN_WHATS_NEW, version).apply()
+    }
+
+    /* ── Applied icon_blacklist ownership (CleanBar-written slots only) ── */
+
+    fun getAppliedBlacklistSlots(context: Context): Set<String> =
+        getPrefs(context).getStringSet(KEY_APPLIED_BLACKLIST_SLOTS, emptySet()) ?: emptySet()
+
+    fun setAppliedBlacklistSlots(context: Context, slots: Set<String>) {
+        val editor = getPrefs(context).edit()
+        if (slots.isEmpty()) editor.remove(KEY_APPLIED_BLACKLIST_SLOTS)
+        else editor.putStringSet(KEY_APPLIED_BLACKLIST_SLOTS, slots)
+        editor.apply()
     }
 
     /* ── Settings export / import (JSON) ──
