@@ -52,7 +52,8 @@ class ImmersiveControllerTest {
         assertFalse(cmd.contains("com.android.systemui.demo"))
         assertTrue(cmd.contains("cmd statusbar send-disable-flag system-icons clock notification-icons"))
         assertTrue(cmd.contains("settings put global policy_control immersive.status=*"))
-        assertTrue(cmd.contains("settings delete secure icon_blacklist"))
+        // Fail-closed: unreadable blacklist (null existing) -> untouched.
+        assertFalse(cmd.contains("icon_blacklist"))
     }
 
     @Test
@@ -77,7 +78,10 @@ class ImmersiveControllerTest {
         val cmd = ImmersiveController.buildHideCommand(
             hideClock = true,
             keepIconsInShade = false,
-            resetFirst = false
+            resetFirst = false,
+            existingBlacklists = mapOf(
+                "secure" to "null", "system" to "null", "global" to "null"
+            )
         )
         assertTrue(cmd.contains("settings put secure icon_blacklist"))
         assertTrue(cmd.contains("wifi"))
@@ -86,14 +90,24 @@ class ImmersiveControllerTest {
 
     @Test
     fun buildResetCommand_clearsPolicyBlacklistAndFlags() {
+        // No existing lists supplied (unreadable): policy + flags reset,
+        // blacklist left untouched (fail-closed, never wipe blind).
         val cmd = ImmersiveController.buildResetCommand()
         assertTrue(cmd.contains("settings delete global policy_control"))
-        assertTrue(cmd.contains("settings delete secure icon_blacklist"))
-        assertTrue(cmd.contains("settings delete system icon_blacklist"))
-        assertTrue(cmd.contains("settings delete global icon_blacklist"))
+        assertFalse(cmd.contains("icon_blacklist"))
         assertTrue(cmd.contains("cmd statusbar send-disable-flag none"))
         assertTrue(cmd.contains("cmd statusbar send-disable-flag-2 none"))
         assertTrue(cmd.contains("com.android.systemui.demo"))
+
+        // Readable empty lists: namespaces are deleted as before.
+        val cmd2 = ImmersiveController.buildResetCommand(
+            existingBlacklists = mapOf(
+                "secure" to "null", "system" to "null", "global" to "null"
+            )
+        )
+        assertTrue(cmd2.contains("settings delete secure icon_blacklist"))
+        assertTrue(cmd2.contains("settings delete system icon_blacklist"))
+        assertTrue(cmd2.contains("settings delete global icon_blacklist"))
     }
 
     @Test
@@ -324,7 +338,9 @@ class ImmersiveControllerTest {
             keepIconsInShade = true,
             resetFirst = false,
             existingBlacklists = mapOf("secure" to existing, "system" to existing, "global" to existing),
-            previousOwnedBlacklist = previousOwned
+            previousOwnedBlacklists = mapOf(
+                "secure" to previousOwned, "system" to previousOwned, "global" to previousOwned
+            )
         )
         // Stale CleanBar slots (incl. clock) removed, user slot kept.
         assertTrue(cmd.contains("settings put secure icon_blacklist \"user_only_slot\""))
@@ -340,7 +356,9 @@ class ImmersiveControllerTest {
         val existing = ImmersiveController.buildBlacklistString(owned + "user_only_slot")
         val cmd = ImmersiveController.buildResetCommand(
             existingBlacklists = mapOf("secure" to existing, "system" to existing, "global" to existing),
-            ownedSlots = owned
+            ownedSlotsByNamespace = mapOf(
+                "secure" to owned, "system" to owned, "global" to owned
+            )
         )
         assertTrue(cmd.contains("settings put secure icon_blacklist \"user_only_slot\""))
         assertFalse(cmd.contains("settings delete secure icon_blacklist"))
@@ -355,37 +373,73 @@ class ImmersiveControllerTest {
         )
         // QuickStar hid VPN before CleanBar ever ran: VPN must not become
         // CleanBar-owned, otherwise a later restore would unhide it.
-        val newly = ImmersiveController.newlyOwnedBlacklistSlots(
-            existingRaws = listOf("vpn"),
-            previousOwned = emptySet(),
+        val newly = ImmersiveController.newlyOwnedBlacklistSlotsForNamespace(
+            existingRaw = "vpn",
+            previousOwnedForNamespace = emptySet(),
             ownedNow = ownedNow
         )
         assertFalse(newly.contains("vpn"))
         assertTrue(newly.contains("wifi"))
 
         // Re-hide after a tracked hide: previously added slots stay owned.
-        val reHide = ImmersiveController.newlyOwnedBlacklistSlots(
-            existingRaws = listOf(ImmersiveController.buildBlacklistString(ownedNow)),
-            previousOwned = newly,
+        val reHide = ImmersiveController.newlyOwnedBlacklistSlotsForNamespace(
+            existingRaw = ImmersiveController.buildBlacklistString(ownedNow),
+            previousOwnedForNamespace = newly,
             ownedNow = ownedNow
         )
         assertEquals(newly, reHide)
+
+        // Asymmetric namespaces (B5): VPN pre-existing in secure only.
+        // Secure must not claim it, but system/global (where CleanBar
+        // newly writes it) DO own it there — and restore must then put
+        // VPN back only in secure, deleting it from the others.
+        val systemNewly = ImmersiveController.newlyOwnedBlacklistSlotsForNamespace(
+            existingRaw = "null",
+            previousOwnedForNamespace = emptySet(),
+            ownedNow = ownedNow
+        )
+        assertTrue(systemNewly.contains("vpn"))
+        val mergedRaw = ImmersiveController.buildBlacklistString(ownedNow)
+        val resetCmd = ImmersiveController.buildResetCommand(
+            existingBlacklists = mapOf(
+                "secure" to mergedRaw, "system" to mergedRaw, "global" to mergedRaw
+            ),
+            ownedSlotsByNamespace = mapOf(
+                "secure" to newly, "system" to systemNewly, "global" to systemNewly
+            )
+        )
+        assertTrue(resetCmd.contains("settings put secure icon_blacklist \"vpn\""))
+        assertTrue(resetCmd.contains("settings delete system icon_blacklist"))
+        assertTrue(resetCmd.contains("settings delete global icon_blacklist"))
     }
 
     @Test
     fun resolveOwnedBlacklistSlots_detectsLegacyFullListButNotPartialUserList() {
         val withClock = ImmersiveController.ownedBlacklistSlotsForHide(true, false)
         val rawWithClock = ImmersiveController.buildBlacklistString(withClock)
-        assertEquals(withClock, ImmersiveController.resolveOwnedBlacklistSlots(emptySet(), rawWithClock))
+        assertEquals(
+            withClock,
+            ImmersiveController.resolveOwnedBlacklistSlotsForNamespace(emptySet(), rawWithClock)
+        )
         // QuickStar-style partial list must never resolve as CleanBar-owned.
         assertEquals(
             emptySet<String>(),
-            ImmersiveController.resolveOwnedBlacklistSlots(emptySet(), "vpn")
+            ImmersiveController.resolveOwnedBlacklistSlotsForNamespace(emptySet(), "vpn")
         )
         // Tracked set always wins.
         assertEquals(
             setOf("vpn"),
-            ImmersiveController.resolveOwnedBlacklistSlots(setOf("vpn"), rawWithClock)
+            ImmersiveController.resolveOwnedBlacklistSlotsForNamespace(setOf("vpn"), rawWithClock)
+        )
+        // Mixed namespaces (B4): a legacy full list in system must not
+        // make secure's partial user list "owned" — resolution is per ns.
+        assertEquals(
+            emptySet<String>(),
+            ImmersiveController.resolveOwnedBlacklistSlotsForNamespace(emptySet(), "vpn")
+        )
+        assertEquals(
+            withClock,
+            ImmersiveController.resolveOwnedBlacklistSlotsForNamespace(emptySet(), rawWithClock)
         )
     }
 }

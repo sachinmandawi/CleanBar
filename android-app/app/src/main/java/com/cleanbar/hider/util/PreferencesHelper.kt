@@ -52,7 +52,17 @@ object PreferencesHelper {
     // Icon slots CleanBar itself wrote into icon_blacklist on the last hide.
     // Restore removes only these, preserving user/QuickStar entries (e.g. a
     // QuickStar-hidden VPN icon must stay hidden after CleanBar exits a hide).
+    // Tracked per namespace (secure/system/global): ownership in one
+    // namespace must never leak into another.
     private const val KEY_APPLIED_BLACKLIST_SLOTS = "key_applied_blacklist_slots"
+    private const val KEY_APPLIED_BLACKLIST_PREFIX = "key_applied_blacklist_"
+
+    // Desired hidden state deferred because Shizuku was unavailable when a
+    // schedule/boot transition fired. Reconciled on service start, Shizuku
+    // (re)connect, and the periodic watcher. Absent = nothing pending.
+    private const val KEY_PENDING_TARGET_HIDDEN = "key_pending_target_hidden"
+
+    private val BLACKLIST_NAMESPACES = listOf("secure", "system", "global")
 
     // Cached animation scales (prevents 1x -> actual flash when opening Animation page)
     private const val KEY_ANIM_WINDOW = "key_anim_window"
@@ -474,13 +484,39 @@ object PreferencesHelper {
 
     /* ── Applied icon_blacklist ownership (CleanBar-written slots only) ── */
 
-    fun getAppliedBlacklistSlots(context: Context): Set<String> =
-        getPrefs(context).getStringSet(KEY_APPLIED_BLACKLIST_SLOTS, emptySet()) ?: emptySet()
+    fun getAppliedBlacklistSlots(context: Context, namespace: String): Set<String> =
+        getPrefs(context).getStringSet(KEY_APPLIED_BLACKLIST_PREFIX + namespace, emptySet())
+            ?: emptySet()
 
-    fun setAppliedBlacklistSlots(context: Context, slots: Set<String>) {
+    fun setAppliedBlacklistSlots(context: Context, namespace: String, slots: Set<String>) {
         val editor = getPrefs(context).edit()
-        if (slots.isEmpty()) editor.remove(KEY_APPLIED_BLACKLIST_SLOTS)
-        else editor.putStringSet(KEY_APPLIED_BLACKLIST_SLOTS, slots)
+        val key = KEY_APPLIED_BLACKLIST_PREFIX + namespace
+        if (slots.isEmpty()) editor.remove(key) else editor.putStringSet(key, slots)
+        editor.apply()
+    }
+
+    fun clearAppliedBlacklistSlots(context: Context) {
+        val editor = getPrefs(context).edit()
+        editor.remove(KEY_APPLIED_BLACKLIST_SLOTS)
+        BLACKLIST_NAMESPACES.forEach { editor.remove(KEY_APPLIED_BLACKLIST_PREFIX + it) }
+        editor.apply()
+    }
+
+    /* ── Deferred desired visibility (pending schedule/boot transition) ── */
+
+    fun getPendingTargetHidden(context: Context): Boolean? {
+        val prefs = getPrefs(context)
+        return if (prefs.contains(KEY_PENDING_TARGET_HIDDEN)) {
+            prefs.getBoolean(KEY_PENDING_TARGET_HIDDEN, false)
+        } else {
+            null
+        }
+    }
+
+    fun setPendingTargetHidden(context: Context, hidden: Boolean?) {
+        val editor = getPrefs(context).edit()
+        if (hidden == null) editor.remove(KEY_PENDING_TARGET_HIDDEN)
+        else editor.putBoolean(KEY_PENDING_TARGET_HIDDEN, hidden)
         editor.apply()
     }
 
@@ -606,6 +642,11 @@ object PreferencesHelper {
             .remove(KEY_APP_RULES_MODE)
             .remove(KEY_LAST_UPDATE_CHECK_MS)
             .remove(KEY_LAST_SEEN_WHATS_NEW)
+            .remove(KEY_PENDING_TARGET_HIDDEN)
+            .remove(KEY_APPLIED_BLACKLIST_SLOTS)
+            .remove(KEY_APPLIED_BLACKLIST_PREFIX + "secure")
+            .remove(KEY_APPLIED_BLACKLIST_PREFIX + "system")
+            .remove(KEY_APPLIED_BLACKLIST_PREFIX + "global")
             .apply()
     }
 }

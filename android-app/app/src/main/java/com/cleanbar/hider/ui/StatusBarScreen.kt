@@ -188,6 +188,7 @@ fun StatusBarScreen(
         isProcessing = true
         coroutineScope.launch {
             try {
+                val prevHidden = PreferencesHelper.isTargetHidden(context)
                 PreferencesHelper.setTargetHidden(context, true)
                 val res = ImmersiveController.hideStatusBar(
                     context = context,
@@ -195,17 +196,22 @@ fun StatusBarScreen(
                 )
                 if (res.isSuccess) {
                     isHidden = true
+                    PreferencesHelper.setPendingTargetHidden(context, null)
                     if (PreferencesHelper.shouldKeepAlive(context)) {
                         onRequestNotificationPermission()
-                        KeepAliveService.start(
-                            context,
-                            skipInitialReapply = true,
-                            syncAppRules = PreferencesHelper.isAppRulesActive(context)
-                        )
+                        if (!KeepAliveService.startWithRetry(
+                                context,
+                                skipInitialReapply = true,
+                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                            )
+                        ) {
+                            PreferencesHelper.setPendingTargetHidden(context, true)
+                        }
                     }
                     updateQsTile()
                 } else {
-                    PreferencesHelper.setTargetHidden(context, false)
+                    PreferencesHelper.setTargetHidden(context, prevHidden)
+                    PreferencesHelper.setPendingTargetHidden(context, true)
                 }
             } finally {
                 isProcessing = false
@@ -225,6 +231,7 @@ fun StatusBarScreen(
         isProcessing = true
         coroutineScope.launch {
             try {
+                val prevHidden = PreferencesHelper.isTargetHidden(context)
                 if (wantHidden) {
                     PreferencesHelper.setTargetHidden(context, true)
                     val res = ImmersiveController.hideStatusBar(
@@ -237,14 +244,18 @@ fun StatusBarScreen(
                         val anyGroup = PreferencesHelper.hasAnyHiddenGroup(context)
                         isHidden = anyGroup
                         PreferencesHelper.setTargetHidden(context, anyGroup)
+                        PreferencesHelper.setPendingTargetHidden(context, null)
                         if (anyGroup) {
                             if (PreferencesHelper.shouldKeepAlive(context)) {
                                 onRequestNotificationPermission()
-                                KeepAliveService.start(
-                                    context,
-                                    skipInitialReapply = true,
-                                    syncAppRules = PreferencesHelper.isAppRulesActive(context)
-                                )
+                                if (!KeepAliveService.startWithRetry(
+                                        context,
+                                        skipInitialReapply = true,
+                                        syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                                    )
+                                ) {
+                                    PreferencesHelper.setPendingTargetHidden(context, true)
+                                }
                             }
                             if (announce) showToast("Status bar hidden")
                         } else {
@@ -252,18 +263,21 @@ fun StatusBarScreen(
                             showToast("Status bar visible")
                         }
                     } else {
-                        PreferencesHelper.setTargetHidden(context, false)
+                        PreferencesHelper.setTargetHidden(context, prevHidden)
+                        PreferencesHelper.setPendingTargetHidden(context, true)
                         showToast(res.exceptionOrNull()?.message ?: "Failed to hide")
                     }
                 } else {
                     PreferencesHelper.setTargetHidden(context, false)
                     val res = ImmersiveController.resetToDefault(context)
                     if (res.isSuccess) {
+                        PreferencesHelper.setPendingTargetHidden(context, null)
                         KeepAliveService.stopIfNotNeeded(context, markVisible = true)
                         isHidden = false
                         showToast("Status bar visible")
                     } else {
-                        PreferencesHelper.setTargetHidden(context, true)
+                        PreferencesHelper.setTargetHidden(context, prevHidden)
+                        PreferencesHelper.setPendingTargetHidden(context, false)
                         showToast(res.exceptionOrNull()?.message ?: "Failed to restore")
                     }
                 }
@@ -488,12 +502,17 @@ fun StatusBarScreen(
                     doVibrate(context)
                     revealInShade = enabled
                     PreferencesHelper.setRevealInShadeEnabled(context, enabled)
-                    if (enabled && !isPersistentMode) {
-                        isPersistentMode = true
-                        PreferencesHelper.setPersistentModeEnabled(context, true)
-                        onRequestNotificationPermission()
+                    if (enabled) {
+                        if (!isPersistentMode) {
+                            isPersistentMode = true
+                            PreferencesHelper.setPersistentModeEnabled(context, true)
+                            onRequestNotificationPermission()
+                        }
+                        // Hoisted out of the !isPersistentMode guard: enabling
+                        // reveal while Auto-Reapply is already on must still
+                        // (re)start a dead watcher service.
                         if (PreferencesHelper.shouldKeepAlive(context)) {
-                            KeepAliveService.start(
+                            KeepAliveService.startWithRetry(
                                 context,
                                 skipInitialReapply = true,
                                 syncAppRules = PreferencesHelper.isAppRulesActive(context)
@@ -523,7 +542,7 @@ fun StatusBarScreen(
                     if (enabled) {
                         onRequestNotificationPermission()
                         if (PreferencesHelper.shouldKeepAlive(context)) {
-                            KeepAliveService.start(
+                            KeepAliveService.startWithRetry(
                                 context,
                                 skipInitialReapply = true,
                                 syncAppRules = PreferencesHelper.isAppRulesActive(context)

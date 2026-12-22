@@ -70,12 +70,27 @@ class BootReceiver : BroadcastReceiver() {
 
         val needsShowRestore = !shouldBeHidden && wasHidden
 
+        // Persist the deferred desired state up front: the service reconciles
+        // it on start / Shizuku reconnect / periodic tick — including the
+        // was-visible -> desired-hidden case where shouldKeepAlive(old) is
+        // false and no service would otherwise exist to retry.
+        if (shouldBeHidden != wasHidden) {
+            PreferencesHelper.setPendingTargetHidden(context, shouldBeHidden)
+        }
+
         val appRulesActive = PreferencesHelper.isAppRulesActive(context)
         // Synchronous keep-alive decision uses the OLD persisted state so the
-        // retry path (Shizuku binder reconnect -> reapply) stays available
-        // even while a desired-state change is deferred.
-        if (PreferencesHelper.shouldKeepAlive(context)) {
-            KeepAliveService.start(context, skipInitialReapply = true, syncAppRules = appRulesActive)
+        // retry path stays available even while a change is deferred.
+        // A pending transition alone also warrants a start (reconcile target).
+        if (PreferencesHelper.shouldKeepAlive(context) ||
+            PreferencesHelper.getPendingTargetHidden(context) != null
+        ) {
+            if (!KeepAliveService.startWithRetry(context, skipInitialReapply = true, syncAppRules = appRulesActive)) {
+                AppLogger.w("BootReceiver", "KeepAliveService start failed at boot; pending=${PreferencesHelper.getPendingTargetHidden(context)} kept for next start")
+                if (PreferencesHelper.getPendingTargetHidden(context) == null) {
+                    PreferencesHelper.setPendingTargetHidden(context, shouldBeHidden)
+                }
+            }
         }
 
         if (ShizukuManager.hasPermission()) {
@@ -92,14 +107,19 @@ class BootReceiver : BroadcastReceiver() {
                             )
                             if (res.isSuccess) {
                                 PreferencesHelper.setTargetHidden(context, true)
-                                if (PreferencesHelper.shouldKeepAlive(context)) {
-                                    KeepAliveService.start(
+                                PreferencesHelper.setPendingTargetHidden(context, null)
+                                if (PreferencesHelper.shouldKeepAlive(context) &&
+                                    !KeepAliveService.startWithRetry(
                                         context,
                                         skipInitialReapply = true,
                                         syncAppRules = PreferencesHelper.isAppRulesActive(context)
                                     )
+                                ) {
+                                    PreferencesHelper.setPendingTargetHidden(context, true)
+                                    AppLogger.w("BootReceiver", "KeepAliveService start failed after boot hide; pending hide kept")
                                 }
                             } else {
+                                PreferencesHelper.setPendingTargetHidden(context, true)
                                 AppLogger.w(
                                     "BootReceiver",
                                     "Boot hide reapply failed, keeping persisted hidden=$wasHidden: ${res.exceptionOrNull()?.message}"
@@ -108,8 +128,10 @@ class BootReceiver : BroadcastReceiver() {
                         } else if (needsShowRestore) {
                             val res = ImmersiveController.resetToDefault(context)
                             if (res.isSuccess) {
+                                PreferencesHelper.setPendingTargetHidden(context, null)
                                 KeepAliveService.stopIfNotNeeded(context, markVisible = true)
                             } else {
+                                PreferencesHelper.setPendingTargetHidden(context, false)
                                 AppLogger.w(
                                     "BootReceiver",
                                     "Boot show restore failed, keeping persisted hidden=$wasHidden: ${res.exceptionOrNull()?.message}"

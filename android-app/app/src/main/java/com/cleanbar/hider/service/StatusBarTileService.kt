@@ -56,12 +56,14 @@ class StatusBarTileService : TileService() {
                     PreferencesHelper.setTargetHidden(this@StatusBarTileService, false)
                     val res = ImmersiveController.resetToDefault(this@StatusBarTileService)
                     if (res.isSuccess) {
+                        PreferencesHelper.setPendingTargetHidden(this@StatusBarTileService, null)
                         KeepAliveService.stopIfNotNeeded(this@StatusBarTileService, markVisible = true)
                         tile.state = Tile.STATE_INACTIVE
                         tile.label = "CleanBar"
                         setTileSubtitle(tile, "Visible")
                     } else {
                         PreferencesHelper.setTargetHidden(this@StatusBarTileService, true)
+                        PreferencesHelper.setPendingTargetHidden(this@StatusBarTileService, false)
                     }
                 } else {
                     PreferencesHelper.setTargetHidden(this@StatusBarTileService, true)
@@ -70,18 +72,24 @@ class StatusBarTileService : TileService() {
                         resetFirst = PreferencesHelper.isOemClockGuardEnabled(this@StatusBarTileService)
                     )
                     if (res.isSuccess) {
-                        if (PreferencesHelper.shouldKeepAlive(this@StatusBarTileService)) {
-                            KeepAliveService.start(
+                        PreferencesHelper.setPendingTargetHidden(this@StatusBarTileService, null)
+                        if (PreferencesHelper.shouldKeepAlive(this@StatusBarTileService) &&
+                            !KeepAliveService.startWithRetry(
                                 this@StatusBarTileService,
                                 skipInitialReapply = true,
                                 syncAppRules = PreferencesHelper.isAppRulesActive(this@StatusBarTileService)
                             )
+                        ) {
+                            // Bar is hidden but the watcher never started:
+                            // keep a pending hide so the next start reconciles.
+                            PreferencesHelper.setPendingTargetHidden(this@StatusBarTileService, true)
                         }
                         tile.state = Tile.STATE_ACTIVE
                         tile.label = "CleanBar"
                         setTileSubtitle(tile, "Hidden")
                     } else {
                         PreferencesHelper.setTargetHidden(this@StatusBarTileService, false)
+                        PreferencesHelper.setPendingTargetHidden(this@StatusBarTileService, true)
                     }
                 }
                 tile.icon = Icon.createWithResource(this@StatusBarTileService, R.drawable.ic_cleanbar_logo_vector)

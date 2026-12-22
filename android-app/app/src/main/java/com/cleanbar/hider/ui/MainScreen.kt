@@ -174,18 +174,23 @@ fun CleanBarMainShell(
         val seen = PreferencesHelper.getLastSeenWhatsNewVersion(context)
         if (seen == current) return@LaunchedEffect
 
-        val rawNotes = UpdateChecker.getReleaseNotes(current).getOrNull()?.trim().orEmpty()
-        val bullets = extractReleaseBullets(rawNotes)
-        // Mark seen only when notes actually loaded; otherwise retry on the
-        // next launch instead of permanently skipping What's New.
-        if (bullets.isNotEmpty()) {
+        // Mark seen on a successful fetch (even with zero bullets, e.g.
+        // plain-paragraph notes) so we don't refetch every launch; retry
+        // on the next launch only when the fetch itself failed.
+        UpdateChecker.getReleaseNotes(current).onSuccess { rawNotes ->
+            val bullets = extractReleaseBullets(rawNotes.trim())
             PreferencesHelper.setLastSeenWhatsNewVersion(context, current)
-            whatsNewBullets = bullets
+            if (bullets.isNotEmpty()) {
+                whatsNewBullets = bullets
+            }
         }
     }
 
     fun ensureBackgroundService() {
-        if (ShizukuManager.hasPermission() && PreferencesHelper.shouldKeepAlive(context)) {
+        if (ShizukuManager.hasPermission() &&
+            (PreferencesHelper.shouldKeepAlive(context) ||
+                PreferencesHelper.getPendingTargetHidden(context) != null)
+        ) {
             KeepAliveService.ensureStarted(
                 context,
                 syncAppRules = PreferencesHelper.isAppRulesActive(context)
