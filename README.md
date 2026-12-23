@@ -26,18 +26,16 @@
 <div align="center">
   <table>
     <tr>
-      <td align="center" width="20%"><img src="screenshots/01_CleanBar_1Tap_Master_Toggle.png" width="160" alt="1-Tap Master Toggle" /><br /><sub><b>1-Tap Toggle</b></sub></td>
+      <td align="center" width="20%"><img src="screenshots/01_CleanBar_Status_Bar_Control.png" width="160" alt="Status Bar Control" /><br /><sub><b>Status Bar Control</b></sub></td>
       <td align="center" width="20%"><img src="screenshots/02_CleanBar_Hide_Everything.png" width="160" alt="Hide Everything" /><br /><sub><b>Hide Everything</b></sub></td>
-      <td align="center" width="20%"><img src="screenshots/03_CleanBar_Auto_Reapply_On_Unlock.png" width="160" alt="Auto-Reapply on Unlock" /><br /><sub><b>Auto-Reapply</b></sub></td>
-      <td align="center" width="20%"><img src="screenshots/04_CleanBar_Schedule_And_Timer.png" width="160" alt="Schedule and Timer" /><br /><sub><b>Schedule & Timer</b></sub></td>
-      <td align="center" width="20%"><img src="screenshots/05_CleanBar_Quick_Settings_Tile.png" width="160" alt="Quick Settings Tile" /><br /><sub><b>QS Tile</b></sub></td>
+      <td align="center" width="20%"><img src="screenshots/03_CleanBar_Individual_Icons.png" width="160" alt="Individual Icons" /><br /><sub><b>Individual Icons</b></sub></td>
+      <td align="center" width="20%"><img src="screenshots/04_CleanBar_Per_App_Rules.png" width="160" alt="Per-App Rules" /><br /><sub><b>Per-App Rules</b></sub></td>
+      <td align="center" width="20%"><img src="screenshots/05_CleanBar_Battery_Spoofing.png" width="160" alt="Battery Spoofing" /><br /><sub><b>Battery Spoofing</b></sub></td>
     </tr>
     <tr>
-      <td align="center" width="20%"><img src="screenshots/06_CleanBar_Themes_And_Wallpapers.png" width="160" alt="Themes and Wallpapers" /><br /><sub><b>44+ Themes</b></sub></td>
-      <td align="center" width="20%"><img src="screenshots/07_CleanBar_No_Root_Shizuku.png" width="160" alt="No Root Shizuku" /><br /><sub><b>No Root</b></sub></td>
-      <td align="center" width="20%"><img src="screenshots/08_CleanBar_Diagnostic_Logs.png" width="160" alt="Diagnostic Logs" /><br /><sub><b>Logs</b></sub></td>
-      <td align="center" width="20%"><img src="screenshots/09_CleanBar_1Tap_System_Restore.png" width="160" alt="1-Tap System Restore" /><br /><sub><b>1-Tap Restore</b></sub></td>
-      <td align="center" width="20%"><img src="screenshots/10_CleanBar_AMOLED_Dark_Mode.png" width="160" alt="AMOLED Dark Mode" /><br /><sub><b>AMOLED Dark</b></sub></td>
+      <td align="center" width="20%"><img src="screenshots/06_CleanBar_System_Animations.png" width="160" alt="System Animations" /><br /><sub><b>System Animations</b></sub></td>
+      <td align="center" width="20%"><img src="screenshots/07_CleanBar_Advanced_Settings.png" width="160" alt="Advanced Settings" /><br /><sub><b>Advanced Settings</b></sub></td>
+      <td align="center" width="20%"><img src="screenshots/08_CleanBar_Color_Themes.png" width="160" alt="Color Themes" /><br /><sub><b>Color Themes</b></sub></td>
     </tr>
   </table>
 </div>
