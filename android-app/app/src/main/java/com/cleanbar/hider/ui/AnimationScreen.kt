@@ -48,7 +48,8 @@ fun AnimationScreen(
     hasShizukuPermission: Boolean,
     onRequestPermission: () -> Unit,
     onRefreshStatus: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit = {},
+    embedded: Boolean = false
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -135,9 +136,9 @@ fun AnimationScreen(
     CleanBarSubpageScaffold(
         title = "Animation",
         onBack = onBack,
-        toastMessage = toastMessage
+        toastMessage = toastMessage,
+        embedded = embedded
     ) {
-        CleanBarSectionTitle(title = "Scales")
         CleanBarGroupCard {
             ScaleSelectorRow(
                 title = "Window",
@@ -214,9 +215,8 @@ private fun ScaleSelectorRow(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(c.bg)
-                .border(1.dp, c.line, RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(13.dp))
+                .background(c.surface2)
                 .padding(4.dp)
         ) {
             ScaleOptionRow(values = values, currentScale = currentScale, onSelect = onSelect)

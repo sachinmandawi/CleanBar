@@ -71,40 +71,79 @@ class ScheduleReceiver : BroadcastReceiver() {
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                val prevHidden = PreferencesHelper.isTargetHidden(context)
                 if (shouldHide) {
-                    PreferencesHelper.setTargetHidden(context, true)
                     if (ShizukuManager.hasPermission()) {
+                        PreferencesHelper.setTargetHidden(context, true)
                         val res = ImmersiveController.hideStatusBar(context, resetFirst = true, refreshPolicy = true)
                         if (res.isSuccess) {
-                            if (PreferencesHelper.isPersistentModeEnabled(context)) {
-                                KeepAliveService.start(context, skipInitialReapply = true)
+                            PreferencesHelper.setPendingTargetHidden(context, null)
+                            if (PreferencesHelper.shouldKeepAlive(context) &&
+                                !KeepAliveService.startWithRetry(
+                                    context,
+                                    skipInitialReapply = true,
+                                    syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                                )
+                            ) {
+                                // Watcher could not start: retry on next start.
+                                PreferencesHelper.setPendingTargetHidden(context, true)
+                                AppLogger.w("ScheduleReceiver", "KeepAliveService start failed after scheduled hide; pending hide kept")
                             }
                         } else {
-                            // Roll back so stored state matches the still-visible bar
-                            PreferencesHelper.setTargetHidden(context, false)
+                            // Roll back to the pre-alarm state (not a hardcoded
+                            // visible), keep the desired hide pending, and
+                            // start the service so reconcile retries it.
+                            PreferencesHelper.setTargetHidden(context, prevHidden)
+                            PreferencesHelper.setPendingTargetHidden(context, true)
+                            KeepAliveService.startWithRetry(
+                                context,
+                                skipInitialReapply = true,
+                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                            )
                             AppLogger.w("ScheduleReceiver", "Scheduled hide failed: ${res.exceptionOrNull()?.message}")
                         }
                     } else {
                         AppLogger.w("ScheduleReceiver", "Shizuku permission missing for scheduled hide")
-                        if (PreferencesHelper.isPersistentModeEnabled(context)) {
-                            KeepAliveService.start(context, skipInitialReapply = true)
-                        }
+                        // Pending alone warrants a service start (mirrors Boot):
+                        // binder reconnect / periodic reconcile will apply the
+                        // hide once Shizuku is back. targetHidden is NOT
+                        // written before the hide actually applies.
+                        PreferencesHelper.setPendingTargetHidden(context, true)
+                        KeepAliveService.startWithRetry(
+                            context,
+                            skipInitialReapply = true,
+                            syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                        )
                     }
                 } else {
                     if (ShizukuManager.hasPermission()) {
                         val res = ImmersiveController.resetToDefault(context)
                         if (res.isSuccess) {
-                            PreferencesHelper.setTargetHidden(context, false)
+                            PreferencesHelper.setPendingTargetHidden(context, null)
                             KeepAliveService.stopIfNotNeeded(context, markVisible = true)
                         } else {
-                            // Roll back so stored state matches the still-hidden bar
-                            PreferencesHelper.setTargetHidden(context, true)
+                            PreferencesHelper.setTargetHidden(context, prevHidden)
+                            PreferencesHelper.setPendingTargetHidden(context, false)
+                            KeepAliveService.startWithRetry(
+                                context,
+                                skipInitialReapply = true,
+                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                            )
                             AppLogger.w("ScheduleReceiver", "Scheduled show failed: ${res.exceptionOrNull()?.message}")
                         }
                     } else {
-                        PreferencesHelper.setTargetHidden(context, false)
-                        KeepAliveService.stopIfNotNeeded(context, markVisible = true)
-                        AppLogger.w("ScheduleReceiver", "Shizuku permission missing for scheduled show")
+                        // Restore never ran, so the bar may still be hidden:
+                        // do not mark visible or stop keep-alive on a lie.
+                        // Pending alone warrants a service start (mirrors Boot
+                        // hide) so binder/periodic reconcile applies the show
+                        // once Shizuku returns; UI/tile live-check meanwhile.
+                        PreferencesHelper.setPendingTargetHidden(context, false)
+                        KeepAliveService.startWithRetry(
+                            context,
+                            skipInitialReapply = true,
+                            syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                        )
+                        AppLogger.w("ScheduleReceiver", "Shizuku permission missing for scheduled show (pending show kept)")
                     }
                 }
 

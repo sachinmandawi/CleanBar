@@ -49,6 +49,30 @@ object PreferencesHelper {
     private const val KEY_LAST_UPDATE_CHECK_MS = "key_last_update_check_ms"
     private const val KEY_LAST_SEEN_WHATS_NEW = "key_last_seen_whats_new_version"
 
+    // Icon slots CleanBar itself wrote into icon_blacklist on the last hide.
+    // Restore removes only these, preserving user/QuickStar entries (e.g. a
+    // QuickStar-hidden VPN icon must stay hidden after CleanBar exits a hide).
+    // Tracked per namespace (secure/system/global): ownership in one
+    // namespace must never leak into another.
+    private const val KEY_APPLIED_BLACKLIST_SLOTS = "key_applied_blacklist_slots"
+    private const val KEY_APPLIED_BLACKLIST_PREFIX = "key_applied_blacklist_"
+
+    // Desired hidden state deferred because Shizuku was unavailable when a
+    // schedule/boot transition fired. Reconciled on service start, Shizuku
+    // (re)connect, and the periodic watcher. Absent = nothing pending.
+    // Expires after 48h so a forgotten transition can never apply forever
+    // outside its window (next schedule alarm / manual toggle supersedes).
+    private const val KEY_PENDING_TARGET_HIDDEN = "key_pending_target_hidden"
+    private const val KEY_PENDING_SET_AT_MS = "key_pending_target_hidden_set_at_ms"
+    private const val PENDING_EXPIRY_MS = 48L * 60L * 60L * 1000L
+
+    // Per-icon hide choices (slot names hidden individually, QuickStar-style).
+    // Applied via icon_blacklist merge; preserved across global hide/restore.
+    private const val KEY_SINGLE_ICON_HIDDEN = "key_single_icon_hidden"
+    private const val KEY_SINGLE_ICON_EXPANDED = "key_single_icon_expanded"
+
+    private val BLACKLIST_NAMESPACES = listOf("secure", "system", "global")
+
     // Cached animation scales (prevents 1x -> actual flash when opening Animation page)
     private const val KEY_ANIM_WINDOW = "key_anim_window"
     private const val KEY_ANIM_TRANSITION = "key_anim_transition"
@@ -467,6 +491,102 @@ object PreferencesHelper {
         getPrefs(context).edit().putString(KEY_LAST_SEEN_WHATS_NEW, version).apply()
     }
 
+    /* ── Applied icon_blacklist ownership (CleanBar-written slots only) ── */
+
+    fun getAppliedBlacklistSlots(context: Context, namespace: String): Set<String> {
+        val prefs = getPrefs(context)
+        val perNamespace = prefs.getStringSet(KEY_APPLIED_BLACKLIST_PREFIX + namespace, emptySet())
+        if (!perNamespace.isNullOrEmpty()) return perNamespace
+        // Legacy single-set installs wrote the same list to every namespace;
+        // seed per-namespace ownership from it once.
+        return prefs.getStringSet(KEY_APPLIED_BLACKLIST_SLOTS, emptySet()) ?: emptySet()
+    }
+
+    fun setAppliedBlacklistSlots(context: Context, namespace: String, slots: Set<String>) {
+        val editor = getPrefs(context).edit()
+        val key = KEY_APPLIED_BLACKLIST_PREFIX + namespace
+        if (slots.isEmpty()) editor.remove(key) else editor.putStringSet(key, slots)
+        editor.apply()
+    }
+
+    fun clearAppliedBlacklistSlots(context: Context) {
+        val editor = getPrefs(context).edit()
+        editor.remove(KEY_APPLIED_BLACKLIST_SLOTS)
+        BLACKLIST_NAMESPACES.forEach { editor.remove(KEY_APPLIED_BLACKLIST_PREFIX + it) }
+        editor.apply()
+    }
+
+    /* ── Deferred desired visibility (pending schedule/boot transition) ── */
+
+    fun getPendingTargetHidden(context: Context): Boolean? {
+        val prefs = getPrefs(context)
+        if (!prefs.contains(KEY_PENDING_TARGET_HIDDEN)) return null
+        val setAt = prefs.getLong(KEY_PENDING_SET_AT_MS, 0L)
+        if (setAt > 0L && System.currentTimeMillis() - setAt > PENDING_EXPIRY_MS) {
+            setPendingTargetHidden(context, null)
+            return null
+        }
+        return prefs.getBoolean(KEY_PENDING_TARGET_HIDDEN, false)
+    }
+
+    fun setPendingTargetHidden(context: Context, hidden: Boolean?) {
+        val editor = getPrefs(context).edit()
+        if (hidden == null) {
+            editor.remove(KEY_PENDING_TARGET_HIDDEN).remove(KEY_PENDING_SET_AT_MS)
+        } else {
+            editor.putBoolean(KEY_PENDING_TARGET_HIDDEN, hidden)
+                .putLong(KEY_PENDING_SET_AT_MS, System.currentTimeMillis())
+        }
+        editor.apply()
+    }
+
+    /* ── Single-icon hide (per-slot choices + ROM support detection) ── */
+
+    fun getSingleIconHidden(context: Context): Set<String> =
+        getPrefs(context).getStringSet(KEY_SINGLE_ICON_HIDDEN, emptySet()) ?: emptySet()
+
+    fun setSingleIconHiddenSlot(context: Context, slot: String, hidden: Boolean) {
+        val updated = getSingleIconHidden(context).toMutableSet()
+        if (hidden) updated.add(slot) else updated.remove(slot)
+        val editor = getPrefs(context).edit()
+        if (updated.isEmpty()) editor.remove(KEY_SINGLE_ICON_HIDDEN)
+        else editor.putStringSet(KEY_SINGLE_ICON_HIDDEN, updated)
+        editor.apply()
+    }
+
+    fun isSingleIconExpanded(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_SINGLE_ICON_EXPANDED, true)
+
+    fun setSingleIconExpanded(context: Context, expanded: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_SINGLE_ICON_EXPANDED, expanded).apply()
+    }
+
+    /**
+     * ROMs whose SystemUI ignores `icon_blacklist` (verified on HyperOS;
+     * also reported for OriginOS). Samsung One UI, Pixel and AOSP honour
+     * it. Unknown devices default to supported.
+     */
+    internal fun isSingleIconHideSupported(
+        manufacturer: String?,
+        brand: String?,
+        fingerprint: String?
+    ): Boolean {
+        val haystack = listOf(manufacturer.orEmpty(), brand.orEmpty(), fingerprint.orEmpty())
+            .joinToString(" ")
+            .lowercase(Locale.ROOT)
+        val unsupportedMarkers = listOf(
+            "xiaomi", "redmi", "poco", "miui", "hyperos",
+            "vivo", "iqoo", "originos", "funtouch",
+            "oppo", "oneplus", "realme", "coloros",
+            "honor", "huawei"
+        )
+        return unsupportedMarkers.none { haystack.contains(it) }
+    }
+
+    fun isSingleIconHideSupported(): Boolean = isSingleIconHideSupported(
+        Build.MANUFACTURER, Build.BRAND, Build.FINGERPRINT
+    )
+
     /* ── Settings export / import (JSON) ──
        Runtime state (target hidden, battery reset deadline) is deliberately
        excluded: it is device/session specific and self-heals on sync. */
@@ -503,6 +623,10 @@ object PreferencesHelper {
         val rules = JSONArray()
         serializeAppRules(getAppRules(context)).sorted().forEach { rules.put(it) }
         root.put("appRules", rules)
+        val singleHidden = JSONArray()
+        getSingleIconHidden(context).sorted().forEach { singleHidden.put(it) }
+        root.put("singleIconHidden", singleHidden)
+        root.put("singleIconExpanded", isSingleIconExpanded(context))
         return root.toString(2)
     }
 
@@ -556,6 +680,18 @@ object PreferencesHelper {
                 for (i in 0 until arr.length()) entries.add(arr.optString(i))
                 e.putStringSet(KEY_APP_RULES, serializeAppRules(parseAppRules(entries)))
             }
+            root.optJSONArray("singleIconHidden")?.let { arr ->
+                val slots = mutableSetOf<String>()
+                for (i in 0 until arr.length()) {
+                    val slot = arr.optString(i).trim()
+                    if (slot.isNotEmpty()) slots.add(slot)
+                }
+                if (slots.isEmpty()) e.remove(KEY_SINGLE_ICON_HIDDEN)
+                else e.putStringSet(KEY_SINGLE_ICON_HIDDEN, slots)
+            }
+            if (root.has("singleIconExpanded")) {
+                e.putBoolean(KEY_SINGLE_ICON_EXPANDED, root.optBoolean("singleIconExpanded", true))
+            }
             e.apply()
             Result.success(Unit)
         } catch (t: Throwable) {
@@ -587,8 +723,16 @@ object PreferencesHelper {
             .remove(KEY_APP_RULES)
             .remove(KEY_APP_RULES_ENABLED)
             .remove(KEY_APP_RULES_MODE)
+            .remove(KEY_SINGLE_ICON_HIDDEN)
+            .remove(KEY_SINGLE_ICON_EXPANDED)
             .remove(KEY_LAST_UPDATE_CHECK_MS)
             .remove(KEY_LAST_SEEN_WHATS_NEW)
+            .remove(KEY_PENDING_TARGET_HIDDEN)
+            .remove(KEY_PENDING_SET_AT_MS)
+            .remove(KEY_APPLIED_BLACKLIST_SLOTS)
+            .remove(KEY_APPLIED_BLACKLIST_PREFIX + "secure")
+            .remove(KEY_APPLIED_BLACKLIST_PREFIX + "system")
+            .remove(KEY_APPLIED_BLACKLIST_PREFIX + "global")
             .apply()
     }
 }

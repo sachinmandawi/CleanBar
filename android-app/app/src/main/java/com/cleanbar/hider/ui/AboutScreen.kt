@@ -111,7 +111,8 @@ fun AboutScreen(
     isShizukuActive: Boolean = false,
     hasShizukuPermission: Boolean = false,
     onRequestShizukuPermission: () -> Unit = {},
-    onRefreshShizukuStatus: () -> Unit = {}
+    onRefreshShizukuStatus: () -> Unit = {},
+    embedded: Boolean = false
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -219,8 +220,27 @@ fun AboutScreen(
                             ScheduleHelper.cancelDaily(context)
                         }
 
-                        if (PreferencesHelper.shouldKeepAlive(context)) {
-                            KeepAliveService.start(
+                        // Apply the imported visibility FIRST (starting the
+                        // service first would let its start-reconcile race
+                        // this apply). Clear any stale pending up front; a
+                        // failed apply records the desired state as pending
+                        // for reconcile to retry.
+                        PreferencesHelper.setPendingTargetHidden(context, null)
+                        val applyRes = if (PreferencesHelper.isTargetHidden(context)) {
+                            ImmersiveController.applyQuietHide(context, refreshPolicy = true)
+                        } else {
+                            ImmersiveController.resetToDefault(context)
+                        }
+                        if (applyRes.isFailure) {
+                            PreferencesHelper.setPendingTargetHidden(
+                                context, PreferencesHelper.isTargetHidden(context)
+                            )
+                        }
+
+                        if (PreferencesHelper.shouldKeepAlive(context) ||
+                            PreferencesHelper.getPendingTargetHidden(context) != null
+                        ) {
+                            KeepAliveService.startWithRetry(
                                 context,
                                 skipInitialReapply = true,
                                 syncAppRules = PreferencesHelper.isAppRulesActive(context)
@@ -229,12 +249,6 @@ fun AboutScreen(
                             KeepAliveService.syncAppRules(context)
                         } else {
                             KeepAliveService.stop(context, markVisible = false)
-                        }
-
-                        if (PreferencesHelper.isTargetHidden(context)) {
-                            ImmersiveController.applyQuietHide(context, refreshPolicy = true)
-                        } else {
-                            ImmersiveController.resetToDefault(context)
                         }
                     }
                 }
@@ -403,7 +417,19 @@ fun AboutScreen(
                                         PreferencesHelper.resetAllSettings(context)
                                         ScheduleHelper.cancelDaily(context)
                                         ScheduleHelper.cancelBatteryResetTimer(context)
-                                        KeepAliveService.stop(context, markVisible = true)
+                                        if (barRes.isSuccess) {
+                                            KeepAliveService.stop(context, markVisible = true)
+                                        } else {
+                                            // Bar reset never ran (e.g. no Shizuku): the
+                                            // bar may still be hidden while prefs claim
+                                            // defaults. Keep a pending SHOW and a live
+                                            // watcher so reconcile retries the restore
+                                            // instead of stopping unrecoverably.
+                                            PreferencesHelper.setPendingTargetHidden(context, false)
+                                            KeepAliveService.startWithRetry(
+                                                context, skipInitialReapply = true
+                                            )
+                                        }
 
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                                             try {
@@ -431,7 +457,7 @@ fun AboutScreen(
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = c.coral,
-                                contentColor = if (c.isDark) Color(0xFF191919) else Color.White
+                                contentColor = readableOn(c.coral)
                             ),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1.2f)
@@ -641,6 +667,7 @@ fun AboutScreen(
         title = "Settings",
         onBack = onBack,
         toastMessage = bottomToastMessage,
+        embedded = embedded,
         onSystemBack = {
             if (updateDialogState != UpdateDialogState.Hidden && updateDialogState !is UpdateDialogState.Downloading) {
                 updateDialogState = UpdateDialogState.Hidden
@@ -656,8 +683,19 @@ fun AboutScreen(
             }
         }
     ) {
-        // APPEARANCE
-        CleanBarSectionTitle(title = "Appearance")
+        if (embedded && (showRestoreConfirmDialog || showLogsDialog || updateDialogState != UpdateDialogState.Hidden)) {
+            androidx.activity.compose.BackHandler(enabled = true) {
+                if (updateDialogState != UpdateDialogState.Hidden && updateDialogState !is UpdateDialogState.Downloading) {
+                    updateDialogState = UpdateDialogState.Hidden
+                } else if (showRestoreConfirmDialog) {
+                    showRestoreConfirmDialog = false
+                } else if (showLogsDialog) {
+                    showLogsDialog = false
+                }
+            }
+        }
+
+        // Themes
         CleanBarGroupCard {
             CleanBarActionRow(
                 icon = Icons.Default.Palette,
@@ -674,10 +712,9 @@ fun AboutScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // SYSTEM
-        CleanBarSectionTitle(title = "System")
+        // System Permissions
         CleanBarGroupCard {
             val shizukuColor = when {
                 hasShizukuPermission -> c.mint
@@ -789,10 +826,9 @@ fun AboutScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // MAINTENANCE
-        CleanBarSectionTitle(title = "Maintenance")
+        // Maintenance
         CleanBarGroupCard {
             CleanBarActionRow(
                 icon = Icons.Default.BugReport,
@@ -822,10 +858,9 @@ fun AboutScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // BACKUP
-        CleanBarSectionTitle(title = "Backup")
+        // Backup
         CleanBarGroupCard {
             CleanBarActionRow(
                 icon = Icons.Default.Share,
@@ -863,10 +898,9 @@ fun AboutScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // SUPPORT (from sachinmandawi/bmc-donate-compose)
-        CleanBarSectionTitle(title = "Support")
+        // Support (from sachinmandawi/bmc-donate-compose)
         CleanBarGroupCard {
             CleanBarActionRow(
                 drawableId = R.drawable.ic_buymeacoffee,
@@ -881,10 +915,9 @@ fun AboutScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // ABOUT
-        CleanBarSectionTitle(title = "About")
+        // About
         CleanBarGroupCard {
             CleanBarActionRow(
                 icon = Icons.Default.SystemUpdate,

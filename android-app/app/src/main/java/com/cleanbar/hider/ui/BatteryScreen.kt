@@ -58,7 +58,8 @@ fun BatteryScreen(
     hasShizukuPermission: Boolean,
     onRequestPermission: () -> Unit,
     onRefreshStatus: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit = {},
+    embedded: Boolean = false
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -168,10 +169,9 @@ fun BatteryScreen(
     CleanBarSubpageScaffold(
         title = "Battery %",
         onBack = onBack,
-        toastMessage = toastMessage
+        toastMessage = toastMessage,
+        embedded = embedded
     ) {
-        // SPOOF
-        CleanBarSectionTitle(title = "Spoof")
         CleanBarGroupCard {
             CleanBarSwitchRow(
                 icon = if (spoofEnabled && chargingOn) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
@@ -253,10 +253,8 @@ fun BatteryScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // SAFETY
-        CleanBarSectionTitle(title = "Safety")
         CleanBarGroupCard {
             Column(
                 modifier = Modifier
@@ -275,8 +273,7 @@ fun BatteryScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(13.dp))
-                        .background(c.bg)
-                        .border(1.dp, c.line, RoundedCornerShape(13.dp))
+                        .background(c.surface2)
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {

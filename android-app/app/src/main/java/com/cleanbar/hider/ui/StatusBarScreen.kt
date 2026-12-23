@@ -26,15 +26,36 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.BluetoothAudio
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.DataUsage
+import androidx.compose.material.icons.filled.DoNotDisturb
+import androidx.compose.material.icons.filled.Flight
+import androidx.compose.material.icons.filled.Headset
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Nfc
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.SwipeDown
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -42,6 +63,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -91,6 +113,35 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
 
+private data class SingleIconItem(
+    val slot: String,
+    val icon: ImageVector,
+    val title: String,
+    val subtitle: String
+)
+
+private val SINGLE_ICON_ITEMS = listOf(
+    SingleIconItem("battery", Icons.Default.BatteryStd, "Battery", "Battery icon"),
+    SingleIconItem("clock", Icons.Default.AccessTime, "Clock", "Status bar clock"),
+    SingleIconItem("wifi", Icons.Default.Wifi, "Wi-Fi", "Wi-Fi icon"),
+    SingleIconItem("mobile", Icons.Default.SignalCellularAlt, "Mobile Signal", "Cellular signal icon"),
+    SingleIconItem("vpn", Icons.Default.VpnKey, "VPN", "VPN connection icon"),
+    SingleIconItem("airplane", Icons.Default.Flight, "Airplane Mode", "Airplane mode icon"),
+    SingleIconItem("hotspot", Icons.Default.WifiTethering, "Hotspot", "Mobile hotspot icon"),
+    SingleIconItem("bluetooth", Icons.Default.Bluetooth, "Bluetooth", "Bluetooth icon"),
+    SingleIconItem("nfc", Icons.Default.Nfc, "NFC", "NFC icon"),
+    SingleIconItem("cast", Icons.Default.Cast, "Cast", "Cast / screen share icon"),
+    SingleIconItem("headset", Icons.Default.Headset, "Headset", "Wired headset icon"),
+    SingleIconItem("wireless_headset", Icons.Default.BluetoothAudio, "Wireless Headset", "Wireless headset icon"),
+    SingleIconItem("location", Icons.Default.LocationOn, "Location", "Location services icon"),
+    SingleIconItem("zen", Icons.Default.DoNotDisturb, "Do Not Disturb", "Do Not Disturb icon"),
+    SingleIconItem("alarm_clock", Icons.Default.Alarm, "Alarm", "Alarm clock icon"),
+    SingleIconItem("volume", Icons.Default.VolumeUp, "Volume", "Volume / mute icon"),
+    SingleIconItem("camera", Icons.Default.PhotoCamera, "Camera in Use", "Camera privacy icon"),
+    SingleIconItem("micphone", Icons.Default.Mic, "Microphone in Use", "Microphone privacy icon"),
+    SingleIconItem("data_saver", Icons.Default.DataUsage, "Data Saver", "Data Saver icon")
+)
+
 @Composable
 fun StatusBarScreen(
     isShizukuActive: Boolean,
@@ -99,7 +150,8 @@ fun StatusBarScreen(
     onRefreshStatus: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onOpenAppRules: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit = {},
+    embedded: Boolean = false
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -113,6 +165,21 @@ fun StatusBarScreen(
     var hideClockGroup by remember { mutableStateOf(PreferencesHelper.isHideClockGroup(context)) }
     var hideSystemIcons by remember { mutableStateOf(PreferencesHelper.isHideSystemIcons(context)) }
     var hideNotificationIcons by remember { mutableStateOf(PreferencesHelper.isHideNotificationIcons(context)) }
+
+    var singleHidden by remember { mutableStateOf(PreferencesHelper.getSingleIconHidden(context)) }
+    var singleExpanded by remember { mutableStateOf(PreferencesHelper.isSingleIconExpanded(context)) }
+    val singleSupported = remember { PreferencesHelper.isSingleIconHideSupported() }
+    // Slots hidden by other apps/settings (e.g. QuickStar): auto-synced from
+    // the real blacklist so the UI reflects the actual hidden state.
+    var externalHidden by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var externalDialogItem by remember { mutableStateOf<SingleIconItem?>(null) }
+
+    fun refreshExternalHidden() {
+        if (!singleSupported || !ShizukuManager.hasPermission()) return
+        coroutineScope.launch {
+            ImmersiveController.currentBlacklistSlots()?.let { externalHidden = it - singleHidden }
+        }
+    }
 
     var schedEnabled by remember { mutableStateOf(PreferencesHelper.isScheduleEnabled(context)) }
     var hideHour by remember { mutableIntStateOf(PreferencesHelper.getScheduleHideHour(context)) }
@@ -161,6 +228,9 @@ fun StatusBarScreen(
         if (enabled) {
             ScheduleHelper.scheduleDaily(context)
         } else {
+            // A deferred schedule transition must not survive disabling the
+            // schedule and fire later outside its window.
+            PreferencesHelper.setPendingTargetHidden(context, null)
             ScheduleHelper.cancelDaily(context)
         }
     }
@@ -187,6 +257,7 @@ fun StatusBarScreen(
         isProcessing = true
         coroutineScope.launch {
             try {
+                val prevHidden = PreferencesHelper.isTargetHidden(context)
                 PreferencesHelper.setTargetHidden(context, true)
                 val res = ImmersiveController.hideStatusBar(
                     context = context,
@@ -194,13 +265,27 @@ fun StatusBarScreen(
                 )
                 if (res.isSuccess) {
                     isHidden = true
-                    if (PreferencesHelper.isPersistentModeEnabled(context)) {
+                    PreferencesHelper.setPendingTargetHidden(context, null)
+                    if (PreferencesHelper.shouldKeepAlive(context)) {
                         onRequestNotificationPermission()
-                        KeepAliveService.start(context, skipInitialReapply = true)
+                        if (!KeepAliveService.startWithRetry(
+                                context,
+                                skipInitialReapply = true,
+                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                            )
+                        ) {
+                            PreferencesHelper.setPendingTargetHidden(context, true)
+                        }
                     }
                     updateQsTile()
                 } else {
-                    PreferencesHelper.setTargetHidden(context, false)
+                    PreferencesHelper.setTargetHidden(context, prevHidden)
+                    PreferencesHelper.setPendingTargetHidden(context, true)
+                    KeepAliveService.startWithRetry(
+                        context,
+                        skipInitialReapply = true,
+                        syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                    )
                 }
             } finally {
                 isProcessing = false
@@ -220,6 +305,7 @@ fun StatusBarScreen(
         isProcessing = true
         coroutineScope.launch {
             try {
+                val prevHidden = PreferencesHelper.isTargetHidden(context)
                 if (wantHidden) {
                     PreferencesHelper.setTargetHidden(context, true)
                     val res = ImmersiveController.hideStatusBar(
@@ -232,10 +318,18 @@ fun StatusBarScreen(
                         val anyGroup = PreferencesHelper.hasAnyHiddenGroup(context)
                         isHidden = anyGroup
                         PreferencesHelper.setTargetHidden(context, anyGroup)
+                        PreferencesHelper.setPendingTargetHidden(context, null)
                         if (anyGroup) {
-                            if (PreferencesHelper.isPersistentModeEnabled(context)) {
+                            if (PreferencesHelper.shouldKeepAlive(context)) {
                                 onRequestNotificationPermission()
-                                KeepAliveService.start(context, skipInitialReapply = true)
+                                if (!KeepAliveService.startWithRetry(
+                                        context,
+                                        skipInitialReapply = true,
+                                        syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                                    )
+                                ) {
+                                    PreferencesHelper.setPendingTargetHidden(context, true)
+                                }
                             }
                             if (announce) showToast("Status bar hidden")
                         } else {
@@ -243,18 +337,31 @@ fun StatusBarScreen(
                             showToast("Status bar visible")
                         }
                     } else {
-                        PreferencesHelper.setTargetHidden(context, false)
+                        PreferencesHelper.setTargetHidden(context, prevHidden)
+                        PreferencesHelper.setPendingTargetHidden(context, true)
+                        KeepAliveService.startWithRetry(
+                            context,
+                            skipInitialReapply = true,
+                            syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                        )
                         showToast(res.exceptionOrNull()?.message ?: "Failed to hide")
                     }
                 } else {
                     PreferencesHelper.setTargetHidden(context, false)
                     val res = ImmersiveController.resetToDefault(context)
                     if (res.isSuccess) {
+                        PreferencesHelper.setPendingTargetHidden(context, null)
                         KeepAliveService.stopIfNotNeeded(context, markVisible = true)
                         isHidden = false
                         showToast("Status bar visible")
                     } else {
-                        PreferencesHelper.setTargetHidden(context, true)
+                        PreferencesHelper.setTargetHidden(context, prevHidden)
+                        PreferencesHelper.setPendingTargetHidden(context, false)
+                        KeepAliveService.startWithRetry(
+                            context,
+                            skipInitialReapply = true,
+                            syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                        )
                         showToast(res.exceptionOrNull()?.message ?: "Failed to restore")
                     }
                 }
@@ -262,6 +369,34 @@ fun StatusBarScreen(
             } finally {
                 isProcessing = false
             }
+        }
+    }
+
+    fun onSingleIconToggled(item: SingleIconItem, hide: Boolean) {
+        if (!singleSupported) return
+        // Trying to SHOW an icon another app hid: CleanBar must not silently
+        // fail. Ask via dialog (Open that app / Take control for this icon).
+        if (!hide && item.slot in externalHidden && item.slot !in singleHidden) {
+            doVibrate(context)
+            externalDialogItem = item
+            return
+        }
+        doVibrate(context)
+        PreferencesHelper.setSingleIconHiddenSlot(context, item.slot, hide)
+        singleHidden = PreferencesHelper.getSingleIconHidden(context)
+        if (!ShizukuManager.hasPermission()) {
+            if (!ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
+                return
+            }
+        }
+        coroutineScope.launch {
+            val res = ImmersiveController.applySingleIconBlacklist(context)
+            if (res.isFailure) {
+                showToast(res.exceptionOrNull()?.message ?: "Failed to apply icon setting")
+            } else {
+                showToast(if (hide) "${item.title} hidden" else "${item.title} visible")
+            }
+            refreshExternalHidden()
         }
     }
 
@@ -290,6 +425,7 @@ fun StatusBarScreen(
             }
             if (!isProcessing && isHidden != liveHidden) isHidden = liveHidden
         }
+        refreshExternalHidden()
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -297,6 +433,7 @@ fun StatusBarScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 onRefreshStatus()
+                refreshExternalHidden()
                 rulesCount = PreferencesHelper.getSelectedAppPackages(context).size
                 rulesEnabled = PreferencesHelper.isAppRulesEnabled(context)
                 rulesMode = PreferencesHelper.getAppRulesGlobalMode(context)
@@ -349,10 +486,87 @@ fun StatusBarScreen(
         )
     }
 
+    // External-hide dialog: the icon is hidden by another app/setting, and
+    // the blacklist carries no owner info, so wording stays generic. The
+    // Good Lock shortcut only appears when that app is actually installed.
+    val extItem = externalDialogItem
+    if (extItem != null) {
+        val goodLockIntent = remember(extItem) {
+            try {
+                context.packageManager.getLaunchIntentForPackage("com.samsung.android.goodlock")
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        val takeControl: () -> Unit = {
+            externalDialogItem = null
+            coroutineScope.launch {
+                val res = ImmersiveController.forceRemoveBlacklistSlot(context, extItem.slot)
+                if (res.isSuccess) {
+                    showToast("${extItem.title} visible")
+                } else {
+                    showToast(res.exceptionOrNull()?.message ?: "Failed to show ${extItem.title}")
+                }
+                refreshExternalHidden()
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { externalDialogItem = null },
+            containerColor = c.surface,
+            title = {
+                Text(
+                    text = "${extItem.title} is hidden by another app",
+                    color = c.text,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Text(
+                    text = "CleanBar didn't hide this icon — another app or system setting did (for example QuickStar), and Android doesn't record which one. CleanBar won't change another app's setting on its own.\n\nOpen that app to change it there, or take control of just this icon in CleanBar.",
+                    color = c.muted,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+            },
+            confirmButton = {
+                if (goodLockIntent != null) {
+                    TextButton(onClick = {
+                        externalDialogItem = null
+                        try {
+                            context.startActivity(goodLockIntent)
+                        } catch (_: Throwable) {
+                            showToast("Could not open Good Lock")
+                        }
+                    }) {
+                        Text("Open Good Lock")
+                    }
+                } else {
+                    TextButton(onClick = takeControl) {
+                        Text("Take control")
+                    }
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { externalDialogItem = null }) {
+                        Text("Cancel")
+                    }
+                    if (goodLockIntent != null) {
+                        TextButton(onClick = takeControl) {
+                            Text("Take control")
+                        }
+                    }
+                }
+            }
+        )
+    }
+
     CleanBarSubpageScaffold(
         title = "Status Bar",
         onBack = onBack,
         toastMessage = toastMessage,
+        embedded = embedded,
         onSystemBack = {
             if (editingTimeTarget != null) {
                 editingTimeTarget = null
@@ -362,8 +576,7 @@ fun StatusBarScreen(
             }
         }
     ) {
-        // VISIBILITY
-        CleanBarSectionTitle(title = "Visibility")
+        // Card 1: Global Hide + nested icon group tray + Show Clock on Pull
         CleanBarGroupCard {
             CleanBarSwitchRow(
                 icon = if (isHidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
@@ -383,31 +596,34 @@ fun StatusBarScreen(
                 }
             )
 
-            // Nested child icon-group toggles visually grouped under Hide Status Bar
+            // Nested child icon-group toggles in soft tinted tray under Global Hide
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(c.surface2)
                     .height(IntrinsicSize.Min)
-                    .padding(start = 31.dp, end = 14.dp, bottom = 6.dp)
+                    .padding(start = 12.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .width(2.dp)
                         .fillMaxHeight()
-                        .padding(top = 0.dp, bottom = 10.dp)
+                        .padding(vertical = 10.dp)
                         .clip(RoundedCornerShape(1.dp))
-                        .background(if (isHidden) c.coral.copy(alpha = 0.35f) else c.line)
+                        .background(if (isHidden) c.coral.copy(alpha = 0.55f) else c.line)
                 )
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .padding(start = 10.dp)
-                        .alpha(if (isHidden) 1f else 0.5f)
+                        .alpha(if (isHidden) 1f else 0.48f)
                 ) {
                     NestedIconGroupRow(
                         icon = Icons.Default.Schedule,
-                        iconBg = if (hideClockGroup) iconTintBg(c.coral, c.isDark) else c.surface2,
+                        iconBg = if (hideClockGroup) iconTintBg(c.coral, c.isDark) else c.surface,
                         iconTint = if (hideClockGroup) c.coral else c.muted,
                         title = "Hide Clock",
                         subtitle = "Status bar clock",
@@ -428,7 +644,7 @@ fun StatusBarScreen(
 
                     NestedIconGroupRow(
                         icon = Icons.Default.Wifi,
-                        iconBg = if (hideSystemIcons) iconTintBg(c.coral, c.isDark) else c.surface2,
+                        iconBg = if (hideSystemIcons) iconTintBg(c.coral, c.isDark) else c.surface,
                         iconTint = if (hideSystemIcons) c.coral else c.muted,
                         title = "Hide System Icons",
                         subtitle = "Wi-Fi, signal, battery & more",
@@ -449,7 +665,7 @@ fun StatusBarScreen(
 
                     NestedIconGroupRow(
                         icon = Icons.Default.Notifications,
-                        iconBg = if (hideNotificationIcons) iconTintBg(c.coral, c.isDark) else c.surface2,
+                        iconBg = if (hideNotificationIcons) iconTintBg(c.coral, c.isDark) else c.surface,
                         iconTint = if (hideNotificationIcons) c.coral else c.muted,
                         title = "Hide Notifications",
                         subtitle = "App notification icons",
@@ -476,12 +692,21 @@ fun StatusBarScreen(
                     doVibrate(context)
                     revealInShade = enabled
                     PreferencesHelper.setRevealInShadeEnabled(context, enabled)
-                    if (enabled && !isPersistentMode) {
-                        isPersistentMode = true
-                        PreferencesHelper.setPersistentModeEnabled(context, true)
-                        onRequestNotificationPermission()
-                        if (PreferencesHelper.isTargetHidden(context)) {
-                            KeepAliveService.start(context, skipInitialReapply = true)
+                    if (enabled) {
+                        if (!isPersistentMode) {
+                            isPersistentMode = true
+                            PreferencesHelper.setPersistentModeEnabled(context, true)
+                            onRequestNotificationPermission()
+                        }
+                        // Hoisted out of the !isPersistentMode guard: enabling
+                        // reveal while Auto-Reapply is already on must still
+                        // (re)start a dead watcher service.
+                        if (PreferencesHelper.shouldKeepAlive(context)) {
+                            KeepAliveService.startWithRetry(
+                                context,
+                                skipInitialReapply = true,
+                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                            )
                         }
                     }
                     showToast(if (enabled) "Clock reveal enabled" else "Clock reveal disabled")
@@ -489,10 +714,120 @@ fun StatusBarScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // PERSISTENCE
-        CleanBarSectionTitle(title = "Persistence")
+        // Individual Icons card (separate card below Global Hide; rows reuse
+        // NestedIconGroupRow so they look identical to the group toggles above)
+        CleanBarGroupCard {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        doVibrate(context)
+                        singleExpanded = !singleExpanded
+                        PreferencesHelper.setSingleIconExpanded(context, singleExpanded)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (singleHidden.isNotEmpty()) iconTintBg(c.coral, c.isDark) else c.surface2
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Apps,
+                        contentDescription = null,
+                        tint = if (singleHidden.isNotEmpty()) c.coral else c.muted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Individual Icons",
+                        color = c.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (!singleSupported) {
+                            "Not supported on this ROM"
+                        } else {
+                            "${singleHidden.size} of ${SINGLE_ICON_ITEMS.size} hidden"
+                        },
+                        color = if (!singleSupported) c.amber else c.muted,
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = if (singleExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (singleExpanded) "Collapse" else "Expand",
+                    tint = c.muted,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            if (!singleSupported) {
+                Text(
+                    text = "Single-icon hide uses Android's icon blacklist, which this ROM ignores. It works on Samsung (One UI) and Pixel.",
+                    color = c.muted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    modifier = Modifier.padding(start = 62.dp, end = 14.dp, bottom = 12.dp)
+                )
+            }
+
+            if (singleExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
+                        .alpha(if (singleSupported) 1f else 0.48f)
+                ) {
+                    SINGLE_ICON_ITEMS.forEachIndexed { index, item ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                color = c.lineSoft,
+                                thickness = 0.7.dp,
+                                modifier = Modifier.padding(start = 42.dp)
+                            )
+                        }
+                        val ownHidden = item.slot in singleHidden
+                        val extHidden = item.slot in externalHidden && !ownHidden
+                        val hidden = ownHidden || extHidden
+                        NestedIconGroupRow(
+                            icon = item.icon,
+                            iconBg = if (hidden) iconTintBg(c.coral, c.isDark) else c.surface,
+                            iconTint = if (hidden) c.coral else c.muted,
+                            title = item.title,
+                            subtitle = if (extHidden) "Hidden by another app" else item.subtitle,
+                            checked = hidden,
+                            onCheckedChange = { enabled ->
+                                onSingleIconToggled(item, enabled)
+                            }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Card 2: Auto-Reapply on Unlock
         CleanBarGroupCard {
             CleanBarSwitchRow(
                 icon = Icons.Default.Shield,
@@ -500,6 +835,7 @@ fun StatusBarScreen(
                 iconTint = if (isPersistentMode) c.mint else c.muted,
                 title = "Auto-Reapply on Unlock",
                 checked = isPersistentMode,
+                activeTrackColor = c.mint,
                 onCheckedChange = { enabled ->
                     doVibrate(context)
                     isPersistentMode = enabled
@@ -507,7 +843,11 @@ fun StatusBarScreen(
                     if (enabled) {
                         onRequestNotificationPermission()
                         if (PreferencesHelper.shouldKeepAlive(context)) {
-                            KeepAliveService.start(context, skipInitialReapply = true)
+                            KeepAliveService.startWithRetry(
+                                context,
+                                skipInitialReapply = true,
+                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                            )
                         }
                         showToast("Auto-Reapply enabled")
                     } else {
@@ -518,10 +858,9 @@ fun StatusBarScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // AUTOMATION (Daily Schedule only; Quick Timer removed)
-        CleanBarSectionTitle(title = "Automation")
+        // Card 3: Daily Schedule (separate card)
         CleanBarGroupCard {
             val hideLabel = ScheduleLogic.formatTime12Hour(hideHour, hideMinute)
             val showLabel = ScheduleLogic.formatTime12Hour(showHour, showMinute)
@@ -558,8 +897,7 @@ fun StatusBarScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(c.bg)
-                                .border(1.dp, c.line, RoundedCornerShape(12.dp))
+                                .background(c.surface2)
                                 .clickable {
                                     doVibrate(context)
                                     editingTimeTarget = "hide"
@@ -578,8 +916,7 @@ fun StatusBarScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(c.bg)
-                                .border(1.dp, c.line, RoundedCornerShape(12.dp))
+                                .background(c.surface2)
                                 .clickable {
                                     doVibrate(context)
                                     editingTimeTarget = "show"
@@ -606,12 +943,7 @@ fun StatusBarScreen(
                                     .weight(1f)
                                     .aspectRatio(1f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (active) c.accent else c.bg)
-                                    .border(
-                                        1.dp,
-                                        if (active) c.accent else c.line,
-                                        RoundedCornerShape(10.dp)
-                                    )
+                                    .background(if (active) c.accent else c.surface2)
                                     .clickable {
                                         doVibrate(context)
                                         selectedDays = if (active && selectedDays.size > 1) {
@@ -634,9 +966,12 @@ fun StatusBarScreen(
                     }
                 }
             }
+        }
 
-            CleanBarGroupDivider(startPadding = if (schedEnabled) 14.dp else 62.dp)
+        Spacer(modifier = Modifier.height(12.dp))
 
+        // Card 4: App Rules (separate card)
+        CleanBarGroupCard {
             val rulesSubtitle = when {
                 rulesCount == 0 -> null
                 !rulesEnabled -> "$rulesCount saved"
@@ -677,7 +1012,7 @@ private fun NestedIconGroupRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     val c = AppThemePalette
-    val thumbOnColor = if (c.coral.luminance() > 0.55f) Color(0xFF191919) else Color.White
+    val thumbOnColor = readableOn(c.coral)
     Row(
         modifier = Modifier
             .fillMaxWidth()

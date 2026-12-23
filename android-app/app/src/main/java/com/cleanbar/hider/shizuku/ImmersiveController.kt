@@ -3,8 +3,15 @@ package com.cleanbar.hider.shizuku
 import android.content.Context
 import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 object ImmersiveController {
+
+    // Serializes visibility-changing shell commands (hide/reset/reveal/
+    // policy refresh) so overlapping watchers/reconcile cannot interleave
+    // a hide after a later restore. Probes stay outside the lock.
+    private val visibilityMutex = Mutex()
 
     private const val ALL_ICON_SLOTS_WITH_CLOCK =
         "battery,clock,time,wifi,mobile,phone_signal,data_connection,vpn,airplane,hotspot,alarm_clock,volume,headset,wireless_headset,bluetooth_handsfree_battery,bluetooth,location,gps,zen,cast,nfc,micphone,call_record,privacy_mode,sync_failing,sync_active,camera,mute,managed_profile"
@@ -52,6 +59,79 @@ object ImmersiveController {
         return if (hideClock) ALL_ICON_SLOTS_WITH_CLOCK else ALL_ICON_SLOTS_NO_CLOCK
     }
 
+    /** Slots CleanBar writes itself for a hide (empty when keeping shade icons). */
+    internal fun ownedBlacklistSlotsForHide(hideClock: Boolean, keepIconsInShade: Boolean): Set<String> {
+        if (keepIconsInShade) return emptySet()
+        return if (hideClock) {
+            parseBlacklistSlots(ALL_ICON_SLOTS_WITH_CLOCK)
+        } else {
+            parseBlacklistSlots(ALL_ICON_SLOTS_NO_CLOCK)
+        }
+    }
+
+    internal fun parseBlacklistSlots(raw: String?): Set<String> {
+        val value = raw?.trim().orEmpty()
+        if (value.isEmpty() || value.equals("null", ignoreCase = true)) return emptySet()
+        return value.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    internal fun buildBlacklistString(slots: Set<String>): String {
+        val order = ALL_ICON_SLOTS_WITH_CLOCK.split(",")
+        val rank = order.withIndex().associate { (index, slot) -> slot to index }
+        return slots.sortedWith(compareBy({ rank[it] ?: Int.MAX_VALUE }, { it })).joinToString(",")
+    }
+
+    /**
+     * Slots to remove on restore/hide-transition for ONE namespace.
+     * Uses the tracked CleanBar-applied set for that namespace when
+     * available; falls back to exact-match detection of a legacy full
+     * CleanBar list in that same namespace only (pre-tracking installs).
+     * A partial user list (e.g. QuickStar's "vpn") never matches, so it
+     * is always preserved, and one namespace's list never contaminates
+     * ownership decisions for another.
+     */
+    internal fun resolveOwnedBlacklistSlotsForNamespace(
+        trackedForNamespace: Set<String>,
+        currentRawForNamespace: String?
+    ): Set<String> {
+        if (trackedForNamespace.isNotEmpty()) return trackedForNamespace
+        val slots = parseBlacklistSlots(currentRawForNamespace)
+        if (slots.isEmpty()) return emptySet()
+        val known = listOf(
+            parseBlacklistSlots(ALL_ICON_SLOTS_WITH_CLOCK),
+            parseBlacklistSlots(ALL_ICON_SLOTS_NO_CLOCK)
+        )
+        return if (slots in known) slots else emptySet()
+    }
+
+    internal fun mergedBlacklistSlots(
+        existingRaw: String?,
+        previousOwned: Set<String>,
+        newOwned: Set<String>
+    ): Set<String> = (parseBlacklistSlots(existingRaw) - previousOwned) + newOwned
+
+    internal fun remainingBlacklistSlots(existingRaw: String?, ownedToRemove: Set<String>): Set<String> =
+        parseBlacklistSlots(existingRaw) - ownedToRemove
+
+    /**
+     * Slots a hide actually adds on top of what the user already had in
+     * ONE namespace. Used as the tracked ownership set: a slot the
+     * user/QuickStar had already hidden before CleanBar ran (e.g. "vpn"
+     * in secure only) is never tracked as CleanBar-owned in any
+     * namespace, so restore can never unhide it there.
+     */
+    internal fun newlyOwnedBlacklistSlotsForNamespace(
+        existingRaw: String?,
+        previousOwnedForNamespace: Set<String>,
+        ownedNow: Set<String>
+    ): Set<String> {
+        val prevResolved = resolveOwnedBlacklistSlotsForNamespace(
+            previousOwnedForNamespace, existingRaw
+        )
+        val userBefore = parseBlacklistSlots(existingRaw) - prevResolved
+        return ownedNow - userBefore
+    }
+
     /**
      * Builds a single atomic shell script so `none -> disable-flags` runs in the same shell
      * process (eliminating the visible 50–150ms blink gap between separate Shizuku calls).
@@ -63,7 +143,10 @@ object ImmersiveController {
         refreshPolicy: Boolean = false,
         exitDemo: Boolean = false,
         hideSystemIcons: Boolean = true,
-        hideNotificationIcons: Boolean = true
+        hideNotificationIcons: Boolean = true,
+        existingBlacklists: Map<String, String>? = null,
+        previousOwnedBlacklists: Map<String, Set<String>> = emptyMap(),
+        singleIconSlots: Set<String> = emptySet()
     ): String {
         val parts = mutableListOf<String>()
 
@@ -91,35 +174,118 @@ object ImmersiveController {
             parts.add("settings put global policy_control \"\" >/dev/null 2>&1 || true")
         }
 
-        val blacklist = buildIconBlacklist(hideClock, keepIconsInShade)
-        if (blacklist == null) {
-            // Keep Wi-Fi, Bluetooth, battery and clock visible inside the expanded QS/notification shade
-            parts.add("settings delete secure icon_blacklist >/dev/null 2>&1 || true")
-            parts.add("settings delete system icon_blacklist >/dev/null 2>&1 || true")
-            parts.add("settings delete global icon_blacklist >/dev/null 2>&1 || true")
-        } else {
-            parts.add("settings put secure icon_blacklist \"$blacklist\"")
-            parts.add("settings put system icon_blacklist \"$blacklist\"")
-            parts.add("settings put global icon_blacklist \"$blacklist\"")
+        // Blacklist handling is fail-closed: when the current lists could
+        // not be read (existingBlacklists == null, or a namespace key is
+        // absent) omit that namespace entirely instead of deleting or
+        // overwriting a possibly user-owned list (QuickStar) blind.
+        if (existingBlacklists != null) {
+            // Merge-remove per namespace: preserve user/QuickStar slots,
+            // drop only slots CleanBar applied on a previous hide in that
+            // namespace, then add this hide's slots.
+            val ownedNow = ownedBlacklistSlotsForHide(hideClock, keepIconsInShade)
+            for (ns in listOf("secure", "system", "global")) {
+                val raw = existingBlacklists[ns] ?: continue
+                val ownedPrev = resolveOwnedBlacklistSlotsForNamespace(
+                    previousOwnedBlacklists[ns] ?: emptySet(), raw
+                )
+                val target = mergedBlacklistSlots(raw, ownedPrev, ownedNow) + singleIconSlots
+                if (target.isEmpty()) {
+                    parts.add("settings delete $ns icon_blacklist >/dev/null 2>&1 || true")
+                } else {
+                    parts.add("settings put $ns icon_blacklist \"${buildBlacklistString(target)}\"")
+                }
+            }
         }
 
         return parts.joinToString("; ")
     }
 
-    internal fun buildResetCommand(): String {
-        return listOf(
+    internal fun buildResetCommand(
+        existingBlacklists: Map<String, String>? = null,
+        ownedSlotsByNamespace: Map<String, Set<String>> = emptyMap(),
+        singleIconSlots: Set<String> = emptySet()
+    ): String {
+        val parts = mutableListOf(
             "settings put global policy_control \"\" >/dev/null 2>&1 || true",
-            "settings delete global policy_control >/dev/null 2>&1 || true",
-            "settings put secure icon_blacklist \"\" >/dev/null 2>&1 || true",
-            "settings put system icon_blacklist \"\" >/dev/null 2>&1 || true",
-            "settings put global icon_blacklist \"\" >/dev/null 2>&1 || true",
-            "settings delete secure icon_blacklist >/dev/null 2>&1 || true",
-            "settings delete system icon_blacklist >/dev/null 2>&1 || true",
-            "settings delete global icon_blacklist >/dev/null 2>&1 || true",
-            "cmd statusbar send-disable-flag none",
-            "cmd statusbar send-disable-flag-2 none >/dev/null 2>&1 || true",
-            "am broadcast -a com.android.systemui.demo -e command exit >/dev/null 2>&1 || true"
-        ).joinToString("; ")
+            "settings delete global policy_control >/dev/null 2>&1 || true"
+        )
+        // Fail-closed: unreadable lists (null map / absent namespace key)
+        // are left untouched; policy + disable flags still reset below.
+        if (existingBlacklists != null) {
+            // Remove only CleanBar-owned slots per namespace; user entries stay.
+            for (ns in listOf("secure", "system", "global")) {
+                val raw = existingBlacklists[ns] ?: continue
+                val owned = resolveOwnedBlacklistSlotsForNamespace(
+                    ownedSlotsByNamespace[ns] ?: emptySet(), raw
+                )
+                // Global restore removes CleanBar group slots but keeps the
+                // user's per-icon choices applied.
+                val remaining = remainingBlacklistSlots(raw, owned) + singleIconSlots
+                if (remaining.isEmpty()) {
+                    parts.add("settings delete $ns icon_blacklist >/dev/null 2>&1 || true")
+                } else {
+                    parts.add("settings put $ns icon_blacklist \"${buildBlacklistString(remaining)}\"")
+                }
+            }
+        }
+        parts.add("cmd statusbar send-disable-flag none")
+        parts.add("cmd statusbar send-disable-flag-2 none >/dev/null 2>&1 || true")
+        parts.add("am broadcast -a com.android.systemui.demo -e command exit >/dev/null 2>&1 || true")
+        return parts.joinToString("; ")
+    }
+
+    /**
+     * Blacklist-only command for applying per-icon choices without touching
+     * policy_control or disable flags. Fail-closed per namespace: absent
+     * keys are skipped. Returns "" when there is nothing to write.
+     */
+    internal fun buildSingleIconCommand(
+        existingBlacklists: Map<String, String>,
+        previousOwnedByNamespace: Map<String, Set<String>>,
+        singleIconSlots: Set<String>
+    ): String {
+        val parts = mutableListOf<String>()
+        for (ns in listOf("secure", "system", "global")) {
+            val raw = existingBlacklists[ns] ?: continue
+            val ownedPrev = resolveOwnedBlacklistSlotsForNamespace(
+                previousOwnedByNamespace[ns] ?: emptySet(), raw
+            )
+            val target = mergedBlacklistSlots(raw, ownedPrev, emptySet()) + singleIconSlots
+            if (target.isEmpty()) {
+                parts.add("settings delete $ns icon_blacklist >/dev/null 2>&1 || true")
+            } else {
+                parts.add("settings put $ns icon_blacklist \"${buildBlacklistString(target)}\"")
+            }
+        }
+        return parts.joinToString("; ")
+    }
+
+    /**
+     * Like [buildSingleIconCommand] but additionally removes [slotToRemove]
+     * even when another app (e.g. QuickStar) put it there. Only used after
+     * the user explicitly confirms "Take control" for that one icon.
+     */
+    internal fun buildForceRemoveSlotCommand(
+        existingBlacklists: Map<String, String>,
+        previousOwnedByNamespace: Map<String, Set<String>>,
+        singleIconSlots: Set<String>,
+        slotToRemove: String
+    ): String {
+        val parts = mutableListOf<String>()
+        for (ns in listOf("secure", "system", "global")) {
+            val raw = existingBlacklists[ns] ?: continue
+            val ownedPrev = resolveOwnedBlacklistSlotsForNamespace(
+                previousOwnedByNamespace[ns] ?: emptySet(), raw
+            )
+            val target = (mergedBlacklistSlots(raw, ownedPrev, emptySet()) +
+                singleIconSlots - slotToRemove)
+            if (target.isEmpty()) {
+                parts.add("settings delete $ns icon_blacklist >/dev/null 2>&1 || true")
+            } else {
+                parts.add("settings put $ns icon_blacklist \"${buildBlacklistString(target)}\"")
+            }
+        }
+        return parts.joinToString("; ")
     }
 
     internal fun parseDisabledMask(dumpsysOutput: String): Int {
@@ -210,6 +376,12 @@ object ImmersiveController {
         }
         AppLogger.i("ImmersiveController", "Applying hide sequence ($modeDesc)")
 
+        val existing = readBlacklists()
+        val namespaces = listOf("secure", "system", "global")
+        val previousOwned = namespaces.associateWith {
+            PreferencesHelper.getAppliedBlacklistSlots(context, it)
+        }
+        val singleSlots = PreferencesHelper.getSingleIconHidden(context)
         val cmd = buildHideCommand(
             hideClock = hideClock,
             keepIconsInShade = keepIconsInShade,
@@ -217,10 +389,27 @@ object ImmersiveController {
             refreshPolicy = refreshPolicy,
             exitDemo = exitDemo,
             hideSystemIcons = hideSystemIcons,
-            hideNotificationIcons = hideNotificationIcons
+            hideNotificationIcons = hideNotificationIcons,
+            existingBlacklists = existing,
+            previousOwnedBlacklists = previousOwned,
+            singleIconSlots = singleSlots
         )
-        val res = ShizukuManager.executeCommand(cmd)
+        val res = visibilityMutex.withLock { ShizukuManager.executeCommand(cmd) }
         return if (res.isSuccess) {
+            if (existing != null) {
+                val ownedNow = ownedBlacklistSlotsForHide(hideClock, keepIconsInShade) + singleSlots
+                for (ns in namespaces) {
+                    val raw = existing[ns] ?: continue
+                    PreferencesHelper.setAppliedBlacklistSlots(
+                        context, ns,
+                        newlyOwnedBlacklistSlotsForNamespace(
+                            existingRaw = raw,
+                            previousOwnedForNamespace = previousOwned[ns] ?: emptySet(),
+                            ownedNow = ownedNow
+                        )
+                    )
+                }
+            }
             AppLogger.i("ImmersiveController", "✓ Status bar hidden ($modeDesc)")
             Result.success("Status bar hidden")
         } else {
@@ -248,7 +437,9 @@ object ImmersiveController {
         if (!ShizukuManager.hasPermission()) {
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
-        return ShizukuManager.executeCommand("cmd statusbar send-disable-flag none")
+        return visibilityMutex.withLock {
+            ShizukuManager.executeCommand("cmd statusbar send-disable-flag none")
+        }
     }
 
     /**
@@ -260,7 +451,7 @@ object ImmersiveController {
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
         AppLogger.d("ImmersiveController", "Refreshing immersive policy only (no disable-flag reset)")
-        return ShizukuManager.executeCommand(buildPolicyRefreshOnlyCommand())
+        return visibilityMutex.withLock { ShizukuManager.executeCommand(buildPolicyRefreshOnlyCommand()) }
     }
 
     /**
@@ -274,14 +465,174 @@ object ImmersiveController {
         }
 
         AppLogger.i("ImmersiveController", "Executing 100% factory restore sequence...")
-        val res = ShizukuManager.executeCommand(buildResetCommand())
+        val existing = if (context != null) readBlacklists() else null
+        val trackedOwned = context?.let { ctx ->
+            listOf("secure", "system", "global").associateWith {
+                PreferencesHelper.getAppliedBlacklistSlots(ctx, it)
+            }
+        } ?: emptyMap()
+        val singleSlots = context?.let { PreferencesHelper.getSingleIconHidden(it) } ?: emptySet()
+        val res = visibilityMutex.withLock {
+            ShizukuManager.executeCommand(
+                buildResetCommand(
+                    existingBlacklists = existing,
+                    ownedSlotsByNamespace = trackedOwned,
+                    singleIconSlots = singleSlots
+                )
+            )
+        }
         return if (res.isSuccess) {
+            if (context != null && existing != null) {
+                // Tracked ownership is cleared only for namespaces actually
+                // merged above — and re-seeded with the single-icon slots
+                // this restore deliberately kept applied, so a later
+                // unhide toggle can still remove exactly those.
+                for (ns in existing.keys) {
+                    val raw = existing[ns] ?: continue
+                    PreferencesHelper.setAppliedBlacklistSlots(
+                        context, ns,
+                        newlyOwnedBlacklistSlotsForNamespace(
+                            existingRaw = raw,
+                            previousOwnedForNamespace = trackedOwned[ns] ?: emptySet(),
+                            ownedNow = singleSlots
+                        )
+                    )
+                }
+            }
             AppLogger.i("ImmersiveController", "✓ Factory restore completed")
             Result.success("Status bar restored to default")
         } else {
             AppLogger.w("ImmersiveController", "Factory restore warning: ${res.exceptionOrNull()?.message}")
             res
         }
+    }
+
+    /**
+     * Applies the user's per-icon choices to `icon_blacklist` only (policy
+     * and disable flags untouched). Fail-closed: an unreadable list aborts
+     * without writing anything.
+     */
+    suspend fun applySingleIconBlacklist(context: Context): Result<String> {
+        if (!ShizukuManager.hasPermission()) {
+            return Result.failure(IllegalStateException("Shizuku permission not granted"))
+        }
+        if (!PreferencesHelper.isSingleIconHideSupported()) {
+            return Result.failure(UnsupportedOperationException("Single-icon hide not supported on this ROM"))
+        }
+        val existing = readBlacklists()
+            ?: return Result.failure(IllegalStateException("Could not read icon_blacklist; left unchanged"))
+        val namespaces = listOf("secure", "system", "global")
+        val previousOwned = namespaces.associateWith {
+            PreferencesHelper.getAppliedBlacklistSlots(context, it)
+        }
+        val singleSlots = PreferencesHelper.getSingleIconHidden(context)
+        val cmd = buildSingleIconCommand(existing, previousOwned, singleSlots)
+        if (cmd.isBlank()) {
+            return Result.failure(IllegalStateException("Nothing to apply"))
+        }
+        val res = visibilityMutex.withLock { ShizukuManager.executeCommand(cmd) }
+        if (res.isSuccess) {
+            for (ns in namespaces) {
+                val raw = existing[ns] ?: continue
+                PreferencesHelper.setAppliedBlacklistSlots(
+                    context, ns,
+                    newlyOwnedBlacklistSlotsForNamespace(
+                        existingRaw = raw,
+                        previousOwnedForNamespace = previousOwned[ns] ?: emptySet(),
+                        ownedNow = singleSlots
+                    )
+                )
+            }
+            AppLogger.i("ImmersiveController", "Single-icon blacklist applied: $singleSlots")
+        } else {
+            AppLogger.w("ImmersiveController", "Single-icon apply failed: ${res.exceptionOrNull()?.message}")
+        }
+        return res
+    }
+
+    /**
+     * Union of slots currently in `icon_blacklist` across namespaces, or
+     * null when unreadable. Used for auto-sync: slots hidden by other apps
+     * (e.g. QuickStar) show as hidden in CleanBar's individual list too.
+     */
+    suspend fun currentBlacklistSlots(): Set<String>? {
+        val existing = readBlacklists() ?: return null
+        return existing.values.flatMap { parseBlacklistSlots(it) }.toSet()
+    }
+
+    /**
+     * Explicit one-icon takeover: removes [slot] from the blacklist even
+     * when another app put it there. Only called after the user confirms
+     * "Take control" for that icon in the UI dialog.
+     */
+    suspend fun forceRemoveBlacklistSlot(context: Context, slot: String): Result<String> {
+        if (!ShizukuManager.hasPermission()) {
+            return Result.failure(IllegalStateException("Shizuku permission not granted"))
+        }
+        val existing = readBlacklists()
+            ?: return Result.failure(IllegalStateException("Could not read icon_blacklist; left unchanged"))
+        val namespaces = listOf("secure", "system", "global")
+        val previousOwned = namespaces.associateWith {
+            PreferencesHelper.getAppliedBlacklistSlots(context, it)
+        }
+        val singleSlots = PreferencesHelper.getSingleIconHidden(context) - slot
+        val cmd = buildForceRemoveSlotCommand(existing, previousOwned, singleSlots, slot)
+        if (cmd.isBlank()) {
+            return Result.failure(IllegalStateException("Nothing to apply"))
+        }
+        val res = visibilityMutex.withLock { ShizukuManager.executeCommand(cmd) }
+        if (res.isSuccess) {
+            for (ns in namespaces) {
+                val raw = existing[ns] ?: continue
+                PreferencesHelper.setAppliedBlacklistSlots(
+                    context, ns,
+                    newlyOwnedBlacklistSlotsForNamespace(
+                        existingRaw = raw,
+                        previousOwnedForNamespace = previousOwned[ns] ?: emptySet(),
+                        ownedNow = singleSlots
+                    )
+                )
+            }
+            AppLogger.i("ImmersiveController", "Force-removed blacklist slot (user takeover): $slot")
+        }
+        return res
+    }
+
+    /**
+     * Reads icon_blacklist from all three namespaces in one shell call so
+     * hide/restore can merge-remove CleanBar slots instead of wiping user
+     * entries (e.g. QuickStar). Returns null when unreadable (legacy fallback).
+     */
+    /**
+     * Pure parser for [readBlacklists] output. Requires all three markers
+     * in order and a non-empty section per namespace (`settings get`
+     * prints "null" when unset, so an empty section means truncation).
+     * Returns null on any malformation so callers fail closed.
+     */
+    internal fun parseBlacklistsOutput(raw: String): Map<String, String>? {
+        val sIdx = raw.indexOf("===S===")
+        val yIdx = raw.indexOf("===Y===")
+        val gIdx = raw.indexOf("===G===")
+        if (sIdx < 0 || yIdx <= sIdx || gIdx <= yIdx) return null
+        val secure = raw.substringAfter("===S===", "").substringBefore("===Y===").trim()
+        val system = raw.substringAfter("===Y===", "").substringBefore("===G===").trim()
+        val global = raw.substringAfter("===G===", "").trim()
+        if (secure.isEmpty() || system.isEmpty() || global.isEmpty()) return null
+        return mapOf("secure" to secure, "system" to system, "global" to global)
+    }
+
+    suspend fun readBlacklists(): Map<String, String>? {
+        if (!ShizukuManager.hasPermission()) return null
+        val script = "echo \"===S===\"; settings get secure icon_blacklist 2>/dev/null; " +
+            "echo \"===Y===\"; settings get system icon_blacklist 2>/dev/null; " +
+            "echo \"===G===\"; settings get global icon_blacklist 2>/dev/null"
+        // Short timeout: this read runs before every hide/reset, including
+        // inside time-boxed receivers. Strict markers: partial output is
+        // treated as unreadable (null) so callers fail closed instead of
+        // mistaking a missing namespace for an empty user list.
+        val res = ShizukuManager.executeCommand(script, timeoutSeconds = 2L)
+        val raw = res.getOrNull() ?: return null
+        return parseBlacklistsOutput(raw)
     }
 
     /**

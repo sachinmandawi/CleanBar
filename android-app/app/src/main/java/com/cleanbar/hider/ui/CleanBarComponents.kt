@@ -57,6 +57,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -134,11 +136,30 @@ fun ensureShizukuReady(
 @Composable
 fun themeCardBg(): Color {
     val c = AppThemePalette
-    return if (AppThemeMeta.hasArt) c.surface.copy(alpha = 0.88f) else c.surface
+    return if (AppThemeMeta.hasArt) c.surface.copy(alpha = 0.90f) else c.surface
+}
+
+/**
+ * Slightly tinted backdrop so borderless Tinted Inset white/dark cards pop cleanly
+ * across all light and dark themes without heavy outlines.
+ */
+@Composable
+fun tintedInsetBg(): Color {
+    val c = AppThemePalette
+    return if (c.isDark) {
+        lerp(c.bg, Color.Black, 0.28f)
+    } else {
+        lerp(c.bg, c.line, 0.42f)
+    }
 }
 
 fun iconTintBg(color: Color, isDark: Boolean): Color {
     return color.copy(alpha = if (isDark) 0.16f else 0.13f)
+}
+
+/** Theme-safe readable foreground for bright/dark accent surfaces. */
+fun readableOn(color: Color): Color {
+    return if (color.luminance() > 0.45f) Color(0xFF191919) else Color.White
 }
 
 @Composable
@@ -191,69 +212,82 @@ fun CleanBarSubpageScaffold(
     onBack: () -> Unit,
     toastMessage: String? = null,
     backEnabled: Boolean = true,
+    embedded: Boolean = false,
     onSystemBack: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val context = LocalContextCompat()
     val c = AppThemePalette
     val meta = AppThemeMeta
+    val backdrop = tintedInsetBg()
     val wallpaperMod = if (meta.hasArt) {
-        Modifier.themeScreenWallpaper(meta.themeId, c.bg)
+        Modifier.themeScreenWallpaper(meta.themeId, backdrop)
     } else {
         Modifier
     }
 
-    BackHandler(enabled = backEnabled) {
-        if (onSystemBack != null) {
-            onSystemBack()
-        } else {
-            doVibrate(context)
-            onBack()
+    if (!embedded) {
+        BackHandler(enabled = backEnabled) {
+            if (onSystemBack != null) {
+                onSystemBack()
+            } else {
+                doVibrate(context)
+                onBack()
+            }
         }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(c.bg)
-            .then(wallpaperMod)
-            .safeDrawingPadding()
+            .then(
+                if (embedded) Modifier
+                else Modifier
+                    .background(backdrop)
+                    .then(wallpaperMod)
+                    .safeDrawingPadding()
+            )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(
+                    horizontal = 16.dp,
+                    vertical = if (embedded) 2.dp else 14.dp
+                ),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 18.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CleanBarCircleBackButton(onBack = onBack)
-                Spacer(modifier = Modifier.width(14.dp))
-                Text(
-                    text = title,
-                    color = c.text,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            if (!embedded) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CleanBarCircleBackButton(onBack = onBack)
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Text(
+                        text = title,
+                        color = c.text,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             content()
 
-            Spacer(modifier = Modifier.height(36.dp))
+            Spacer(modifier = Modifier.height(if (embedded) 18.dp else 36.dp))
         }
 
         CleanBarBottomToast(
             message = toastMessage,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 24.dp)
+                .padding(bottom = if (embedded) 14.dp else 24.dp)
         )
     }
 }
@@ -276,14 +310,12 @@ fun CleanBarSectionTitle(title: String) {
 fun CleanBarGroupCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val c = AppThemePalette
     val cardBg = themeCardBg()
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(cardBg)
-            .border(1.dp, c.line, RoundedCornerShape(20.dp)),
+            .background(cardBg),
         content = content
     )
 }

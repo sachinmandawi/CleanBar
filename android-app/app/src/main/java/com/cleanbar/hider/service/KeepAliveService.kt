@@ -73,35 +73,59 @@ class KeepAliveService : Service() {
         @Volatile
         private var lastAutoStartAtMs: Long = 0L
 
+        @Volatile
+        private var lastStartSucceeded: Boolean = false
+
         /**
          * Starts KeepAliveService only if it is not already running (debounced so
          * back-to-back resume callbacks do not send duplicate sync commands).
+         * When already running and a rule sync is requested, the sync intent
+         * is still delivered so onStartCommand re-evaluates immediately.
          */
-        fun ensureStarted(context: Context, syncAppRules: Boolean = false) {
-            if (isRunning) return
+        fun ensureStarted(context: Context, syncAppRules: Boolean = false): Boolean {
+            if (isRunning) {
+                if (!syncAppRules) return true
+                lastAutoStartAtMs = android.os.SystemClock.elapsedRealtime()
+                return start(context, skipInitialReapply = true, syncAppRules = true)
+            }
             val now = android.os.SystemClock.elapsedRealtime()
-            if (now - lastAutoStartAtMs < 1500L) return
+            if (now - lastAutoStartAtMs < 1500L) return lastStartSucceeded
             lastAutoStartAtMs = now
-            start(context, skipInitialReapply = true, syncAppRules = syncAppRules)
+            return start(context, skipInitialReapply = true, syncAppRules = syncAppRules)
         }
+
+        /** Starts once, retries once on failure. Returns final success. */
+        fun startWithRetry(
+            context: Context,
+            skipInitialReapply: Boolean = false,
+            syncAppRules: Boolean = false
+        ): Boolean = start(context, skipInitialReapply, syncAppRules) ||
+            start(context, skipInitialReapply, syncAppRules)
 
         fun start(
             context: Context,
             skipInitialReapply: Boolean = false,
             syncAppRules: Boolean = false
-        ) {
+        ): Boolean {
             val intent = Intent(context, KeepAliveService::class.java).apply {
                 putExtra(EXTRA_SKIP_INITIAL_REAPPLY, skipInitialReapply)
                 putExtra(EXTRA_SYNC_APP_RULES, syncAppRules)
             }
-            try {
+            return try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
                 } else {
                     context.startService(intent)
                 }
+                lastStartSucceeded = true
+                true
             } catch (e: Throwable) {
-                AppLogger.w("KeepAliveService", "Failed to start service", e)
+                // Background/FGS restrictions (Android 12+/OEM) must not fail
+                // silently: callers and diagnostics need to see the watcher
+                // never started. Log at error level with the failure type.
+                lastStartSucceeded = false
+                AppLogger.e("KeepAliveService", "FGS start failed (${e.javaClass.simpleName})", e)
+                false
             }
         }
 
@@ -137,6 +161,7 @@ class KeepAliveService : Service() {
          */
         fun stop(context: Context, markVisible: Boolean = false) {
             lastAutoStartAtMs = 0L
+            lastStartSucceeded = false
             if (markVisible) {
                 PreferencesHelper.setTargetHidden(context, false)
             }
@@ -166,10 +191,15 @@ class KeepAliveService : Service() {
     @Volatile private var ruleOverride = RULE_NONE
     @Volatile private var lastFgPackage: String? = null
     private val isHandlingNotiAction = AtomicBoolean(false)
+    private val reconcileInFlight = AtomicBoolean(false)
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
         AppLogger.i("KeepAliveService", "Shizuku binder reconnected")
-        if (canActNow()) {
+        if (PreferencesHelper.getPendingTargetHidden(this@KeepAliveService) != null) {
+            serviceScope.launch(Dispatchers.IO) {
+                reconcilePendingTargetHidden(reason = "shizuku_reconnect")
+            }
+        } else if (canActNow()) {
             triggerUnlockReapply(reason = "shizuku_reconnect")
         }
     }
@@ -259,6 +289,11 @@ class KeepAliveService : Service() {
         if (!skipInitial && canActNow()) {
             triggerQuietCheck(reason = "service_start")
         }
+        if (PreferencesHelper.getPendingTargetHidden(this) != null && ShizukuManager.hasPermission()) {
+            serviceScope.launch(Dispatchers.IO) {
+                reconcilePendingTargetHidden(reason = "service_start")
+            }
+        }
         return START_STICKY
     }
 
@@ -269,21 +304,40 @@ class KeepAliveService : Service() {
         periodicJob?.cancel()
         appRuleJob?.cancel()
         serviceScope.launch(Dispatchers.IO) {
+            val prevHidden = PreferencesHelper.isTargetHidden(this@KeepAliveService)
             try {
                 when (action) {
                     ACTION_NOTI_SHOW_BAR -> {
                         AppLogger.i("KeepAliveService", "Notification action: Show bar")
-                        PreferencesHelper.setTargetHidden(this@KeepAliveService, false)
                         ruleOverride = RULE_NONE
-                        ImmersiveController.resetToDefault(this@KeepAliveService)
+                        // "Show" exits the global hide only; app rules keep
+                        // applying normally (Pause is the suspend-rules action).
+                        // Clear the cached foreground + evaluate immediately so
+                        // the current app's rule is not left stale until switch.
+                        lastFgPackage = null
+                        val res = ImmersiveController.resetToDefault(this@KeepAliveService)
+                        if (res.isSuccess) {
+                            PreferencesHelper.setTargetHidden(this@KeepAliveService, false)
+                            PreferencesHelper.setPendingTargetHidden(this@KeepAliveService, null)
+                        } else {
+                            // Restore never ran: bar is still hidden. Roll the
+                            // pref back to its pre-action value and keep a
+                            // pending SHOW so the periodic watcher / next
+                            // service start retries the reset.
+                            PreferencesHelper.setTargetHidden(this@KeepAliveService, prevHidden)
+                            PreferencesHelper.setPendingTargetHidden(this@KeepAliveService, false)
+                            AppLogger.w(
+                                "KeepAliveService",
+                                "Show restore failed, keeping pending show: ${res.exceptionOrNull()?.message}"
+                            )
+                        }
                         refreshQsTile()
-                        if (PreferencesHelper.shouldKeepAlive(this@KeepAliveService)) {
-                            // Keep lastFgPackage so the current app stays visible until the next app switch
+                        if (res.isFailure || PreferencesHelper.shouldKeepAlive(this@KeepAliveService)) {
                             withContext(Dispatchers.Main) {
                                 startInForeground()
                                 startShadeWatcher()
                                 startPeriodicWatcher()
-                                startAppRuleWatcher()
+                                startAppRuleWatcher(immediate = true)
                             }
                         } else {
                             stopSelf()
@@ -294,11 +348,19 @@ class KeepAliveService : Service() {
                         PreferencesHelper.setAppRulesEnabled(this@KeepAliveService, false)
                         ruleOverride = RULE_NONE
                         lastFgPackage = null
+                        var resetFailed = false
                         if (!PreferencesHelper.isTargetHidden(this@KeepAliveService)) {
-                            ImmersiveController.resetToDefault(this@KeepAliveService)
+                            val res = ImmersiveController.resetToDefault(this@KeepAliveService)
+                            resetFailed = res.isFailure
+                            if (res.isSuccess) {
+                                PreferencesHelper.setPendingTargetHidden(this@KeepAliveService, null)
+                            } else {
+                                PreferencesHelper.setPendingTargetHidden(this@KeepAliveService, false)
+                                AppLogger.w("KeepAliveService", "Pause restore failed, keeping pending show")
+                            }
                         }
                         refreshQsTile()
-                        if (PreferencesHelper.shouldKeepAlive(this@KeepAliveService)) {
+                        if (resetFailed || PreferencesHelper.shouldKeepAlive(this@KeepAliveService)) {
                             withContext(Dispatchers.Main) {
                                 startInForeground()
                                 startShadeWatcher()
@@ -310,17 +372,50 @@ class KeepAliveService : Service() {
                     }
                     ACTION_NOTI_STOP_ALL -> {
                         AppLogger.i("KeepAliveService", "Notification action: Stop all")
-                        PreferencesHelper.setTargetHidden(this@KeepAliveService, false)
                         PreferencesHelper.setAppRulesEnabled(this@KeepAliveService, false)
                         ruleOverride = RULE_NONE
                         lastFgPackage = null
-                        ImmersiveController.resetToDefault(this@KeepAliveService)
-                        refreshQsTile()
-                        stopSelf()
+                        val res = ImmersiveController.resetToDefault(this@KeepAliveService)
+                        if (res.isSuccess) {
+                            PreferencesHelper.setTargetHidden(this@KeepAliveService, false)
+                            PreferencesHelper.setPendingTargetHidden(this@KeepAliveService, null)
+                            refreshQsTile()
+                            stopSelf()
+                        } else {
+                            PreferencesHelper.setTargetHidden(this@KeepAliveService, prevHidden)
+                            PreferencesHelper.setPendingTargetHidden(this@KeepAliveService, false)
+                            AppLogger.w("KeepAliveService", "Stop-all restore failed, keeping pending show")
+                            refreshQsTile()
+                            withContext(Dispatchers.Main) {
+                                startInForeground()
+                                startPeriodicWatcher()
+                            }
+                        }
                     }
                 }
             } catch (e: Throwable) {
                 AppLogger.w("KeepAliveService", "Notification action failed: $action", e)
+                // Watcher jobs were cancelled at entry: never leave a
+                // foreground zombie. Restore pre-action state, keep a
+                // pending SHOW for Show/StopAll, and restart the periodic
+                // watcher so reconcile retries instead of dying silently.
+                try {
+                    PreferencesHelper.setTargetHidden(this@KeepAliveService, prevHidden)
+                    when (action) {
+                        ACTION_NOTI_SHOW_BAR, ACTION_NOTI_STOP_ALL ->
+                            PreferencesHelper.setPendingTargetHidden(this@KeepAliveService, false)
+                        ACTION_NOTI_PAUSE_RULES -> {
+                            if (!PreferencesHelper.isTargetHidden(this@KeepAliveService)) {
+                                PreferencesHelper.setPendingTargetHidden(this@KeepAliveService, false)
+                            }
+                        }
+                    }
+                    withContext(Dispatchers.Main) {
+                        startInForeground()
+                        startPeriodicWatcher()
+                    }
+                } catch (_: Throwable) {
+                }
             } finally {
                 isHandlingNotiAction.set(false)
             }
@@ -357,6 +452,7 @@ class KeepAliveService : Service() {
         super.onDestroy()
         isRunning = false
         lastAutoStartAtMs = 0L
+        lastStartSucceeded = false
         AppLogger.i("KeepAliveService", "Service destroyed")
         reapplyJob?.cancel()
         shadeWatcherJob?.cancel()
@@ -372,6 +468,9 @@ class KeepAliveService : Service() {
 
     private fun canActNow(): Boolean {
         if (!ShizukuManager.hasPermission()) return false
+        // A deferred schedule/boot SHOW is pending: never re-hide over it
+        // (unlock/periodic/shade paths) before reconcile applies it.
+        if (PreferencesHelper.getPendingTargetHidden(this) == false) return false
         // A per-app SHOW / excepted rule wins over everything while its app is foreground
         if (ruleOverride == RULE_SHOWN) return false
         val persistentGlobal = PreferencesHelper.isPersistentModeEnabled(this) &&
@@ -379,6 +478,66 @@ class KeepAliveService : Service() {
         val ruleForcedHidden = PreferencesHelper.isAppRulesActive(this) &&
             ruleOverride == RULE_HIDDEN
         return persistentGlobal || ruleForcedHidden
+    }
+
+    /**
+     * Applies a deferred desired visibility (schedule/boot transition that
+     * fired while Shizuku was unavailable). Runs on IO; on success clears
+     * the pending flag, persists the applied target, and either restarts
+     * watchers or stops the service when nothing needs it anymore.
+     * On failure the pending flag is kept for the next retry (binder
+     * reconnect, service start, or the periodic watcher).
+     */
+    private suspend fun reconcilePendingTargetHidden(
+        reason: String,
+        restartWatchers: Boolean = true
+    ) {
+        // Single-flight: binder + service-start + periodic launches must
+        // never run overlapping applies.
+        if (!reconcileInFlight.compareAndSet(false, true)) return
+        try {
+            val pendingAtStart = PreferencesHelper.getPendingTargetHidden(this) ?: return
+            if (!ShizukuManager.hasPermission()) return
+            val res = if (pendingAtStart) {
+                ImmersiveController.hideStatusBar(this, resetFirst = true, refreshPolicy = true)
+            } else {
+                ImmersiveController.resetToDefault(this)
+            }
+            if (res.isFailure) {
+                AppLogger.w(
+                    "KeepAliveService",
+                    "Pending reconcile ($reason) failed, keeping pending=$pendingAtStart: ${res.exceptionOrNull()?.message}"
+                )
+                return
+            }
+            // A manual toggle may have superseded this pending value while
+            // the apply was in flight; only persist if it is unchanged.
+            if (PreferencesHelper.getPendingTargetHidden(this) != pendingAtStart) {
+                AppLogger.i("KeepAliveService", "Pending reconcile ($reason) superseded during apply; not persisting")
+                return
+            }
+            PreferencesHelper.setPendingTargetHidden(this, null)
+            PreferencesHelper.setTargetHidden(this, pendingAtStart)
+            val pending = pendingAtStart
+            AppLogger.i("KeepAliveService", "Pending reconcile ($reason) applied hidden=$pending")
+            refreshQsTile()
+            if (pending || PreferencesHelper.shouldKeepAlive(this)) {
+                if (restartWatchers) {
+                    withContext(Dispatchers.Main) {
+                        startInForeground()
+                        startShadeWatcher()
+                        startPeriodicWatcher()
+                        if (PreferencesHelper.isAppRulesActive(this@KeepAliveService)) {
+                            startAppRuleWatcher(immediate = true)
+                        }
+                    }
+                }
+            } else {
+                withContext(Dispatchers.Main) { stopSelf() }
+            }
+        } finally {
+            reconcileInFlight.set(false)
+        }
     }
 
     private fun startInForeground() {
@@ -720,6 +879,10 @@ class KeepAliveService : Service() {
         periodicJob = serviceScope.launch(Dispatchers.IO) {
             while (isActive) {
                 delay(PERIODIC_CHECK_INTERVAL_MS)
+                if (PreferencesHelper.getPendingTargetHidden(this@KeepAliveService) != null) {
+                    reconcilePendingTargetHidden(reason = "periodic", restartWatchers = false)
+                    continue
+                }
                 if (!canActNow()) continue
                 if (pm?.isInteractive != true || km?.isKeyguardLocked == true || wasShadeOpen) continue
 
@@ -770,24 +933,38 @@ class KeepAliveService : Service() {
                 firstIteration = false
                 try {
                     if (!PreferencesHelper.isAppRulesActive(this@KeepAliveService)) {
+                        var cleanupFailed = false
                         if (ruleOverride != RULE_NONE) {
                             val wasHidden = ruleOverride == RULE_HIDDEN
                             val wasShown = ruleOverride == RULE_SHOWN
-                            ruleOverride = RULE_NONE
-                            lastFgPackage = null
+                            var failed = false
                             if (wasHidden && !PreferencesHelper.isTargetHidden(this@KeepAliveService)) {
-                                ImmersiveController.resetToDefault(this@KeepAliveService)
+                                failed = ImmersiveController.resetToDefault(this@KeepAliveService).isFailure
                             }
                             if (wasShown && PreferencesHelper.isTargetHidden(this@KeepAliveService)) {
-                                ImmersiveController.applyQuietHide(
+                                failed = ImmersiveController.applyQuietHide(
                                     context = this@KeepAliveService,
                                     refreshPolicy = false
+                                ).isFailure
+                            }
+                            if (!failed) {
+                                ruleOverride = RULE_NONE
+                                lastFgPackage = null
+                            } else {
+                                // Keep the override for retry next poll and
+                                // record the desired global state as pending
+                                // so periodic reconcile retries the restore.
+                                cleanupFailed = true
+                                PreferencesHelper.setPendingTargetHidden(
+                                    this@KeepAliveService, !wasHidden
                                 )
+                                lastFgPackage = null
+                                AppLogger.w("KeepAliveService", "Rule cleanup restore failed; pending kept for retry")
                             }
                         } else {
                             lastFgPackage = null
                         }
-                        if (!PreferencesHelper.shouldKeepAlive(this@KeepAliveService)) {
+                        if (!cleanupFailed && !PreferencesHelper.shouldKeepAlive(this@KeepAliveService)) {
                             AppLogger.i("KeepAliveService", "No active app rules or persistent hide -> stopping")
                             stopSelf()
                             break
@@ -827,20 +1004,37 @@ class KeepAliveService : Service() {
         )
         when (decision) {
             AppRuleDecision.HIDE -> {
+                // A deferred schedule/boot SHOW wins until reconcile applies
+                // it; re-evaluate this package once the pending clears.
+                if (PreferencesHelper.getPendingTargetHidden(this) == false) {
+                    AppLogger.d("KeepAliveService", "App rule HIDE deferred by pending show: $pkg")
+                    lastFgPackage = null
+                    return
+                }
                 if (ruleOverride != RULE_HIDDEN) {
                     AppLogger.i("KeepAliveService", "App rule HIDE ($mode): $pkg")
-                    ImmersiveController.applyQuietHide(
+                    val res = ImmersiveController.applyQuietHide(
                         context = this,
                         refreshPolicy = false
                     )
-                    ruleOverride = RULE_HIDDEN
+                    if (res.isSuccess) {
+                        ruleOverride = RULE_HIDDEN
+                    } else {
+                        lastFgPackage = null
+                        AppLogger.w("KeepAliveService", "App rule HIDE failed, will retry: $pkg")
+                    }
                 }
             }
             AppRuleDecision.SHOW -> {
                 if (ruleOverride != RULE_SHOWN) {
                     AppLogger.i("KeepAliveService", "App rule SHOW ($mode): $pkg")
                     if (ImmersiveController.isCurrentlyHidden(this)) {
-                        ImmersiveController.resetToDefault(this)
+                        val res = ImmersiveController.resetToDefault(this)
+                        if (res.isFailure) {
+                            lastFgPackage = null
+                            AppLogger.w("KeepAliveService", "App rule SHOW restore failed, will retry: $pkg")
+                            return
+                        }
                     }
                     ruleOverride = RULE_SHOWN
                 }
@@ -848,20 +1042,33 @@ class KeepAliveService : Service() {
             AppRuleDecision.DEFAULT -> {
                 when (ruleOverride) {
                     RULE_HIDDEN -> {
-                        ruleOverride = RULE_NONE
                         if (!targetHidden) {
-                            ImmersiveController.resetToDefault(this)
+                            val res = ImmersiveController.resetToDefault(this)
+                            if (res.isSuccess) ruleOverride = RULE_NONE
+                            else {
+                                lastFgPackage = null
+                                AppLogger.w("KeepAliveService", "Rule exit (hidden->default) restore failed, will retry: $pkg")
+                            }
+                        } else {
+                            ruleOverride = RULE_NONE
                         }
                     }
                     RULE_SHOWN -> {
-                        ruleOverride = RULE_NONE
                         if (targetHidden) {
-                            ImmersiveController.applyQuietHide(
+                            val res = ImmersiveController.applyQuietHide(
                                 context = this,
                                 refreshPolicy = false
                             )
+                            if (res.isSuccess) ruleOverride = RULE_NONE
+                            else {
+                                lastFgPackage = null
+                                AppLogger.w("KeepAliveService", "Rule exit (shown->default) hide failed, will retry: $pkg")
+                            }
+                        } else {
+                            ruleOverride = RULE_NONE
                         }
                     }
+                    else -> Unit
                 }
             }
         }
