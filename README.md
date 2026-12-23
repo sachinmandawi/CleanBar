@@ -24,18 +24,18 @@
 ## 📱 Screenshots
 
 <div align="center">
-  <table>
+  <table style="table-layout:fixed;width:100%;">
     <tr>
-      <td align="center" width="20%"><img src="screenshots/01_CleanBar_Status_Bar_Control.png" width="160" alt="Status Bar Control" /><br /><sub><b>Status Bar Control</b></sub></td>
-      <td align="center" width="20%"><img src="screenshots/02_CleanBar_Hide_Everything.png" width="160" alt="Hide Everything" /><br /><sub><b>Hide Everything</b></sub></td>
-      <td align="center" width="20%"><img src="screenshots/03_CleanBar_Individual_Icons.png" width="160" alt="Individual Icons" /><br /><sub><b>Individual Icons</b></sub></td>
-      <td align="center" width="20%"><img src="screenshots/04_CleanBar_Per_App_Rules.png" width="160" alt="Per-App Rules" /><br /><sub><b>Per-App Rules</b></sub></td>
-      <td align="center" width="20%"><img src="screenshots/05_CleanBar_Battery_Spoofing.png" width="160" alt="Battery Spoofing" /><br /><sub><b>Battery Spoofing</b></sub></td>
+      <td align="center" width="25%"><img src="screenshots/01_CleanBar_Status_Bar_Control.png" width="160" height="284" alt="Status Bar Control" /><br /><sub><b>Status Bar Control</b></sub></td>
+      <td align="center" width="25%"><img src="screenshots/02_CleanBar_Hide_Everything.png" width="160" height="284" alt="Hide Everything" /><br /><sub><b>Hide Everything</b></sub></td>
+      <td align="center" width="25%"><img src="screenshots/03_CleanBar_Individual_Icons.png" width="160" height="284" alt="Individual Icons" /><br /><sub><b>Individual Icons</b></sub></td>
+      <td align="center" width="25%"><img src="screenshots/04_CleanBar_Per_App_Rules.png" width="160" height="284" alt="Per-App Rules" /><br /><sub><b>Per-App Rules</b></sub></td>
     </tr>
     <tr>
-      <td align="center" width="20%"><img src="screenshots/06_CleanBar_System_Animations.png" width="160" alt="System Animations" /><br /><sub><b>System Animations</b></sub></td>
-      <td align="center" width="20%"><img src="screenshots/07_CleanBar_Advanced_Settings.png" width="160" alt="Advanced Settings" /><br /><sub><b>Advanced Settings</b></sub></td>
-      <td align="center" width="20%"><img src="screenshots/08_CleanBar_Color_Themes.png" width="160" alt="Color Themes" /><br /><sub><b>Color Themes</b></sub></td>
+      <td align="center" width="25%"><img src="screenshots/05_CleanBar_Battery_Spoofing.png" width="160" height="284" alt="Battery Spoofing" /><br /><sub><b>Battery Spoofing</b></sub></td>
+      <td align="center" width="25%"><img src="screenshots/06_CleanBar_System_Animations.png" width="160" height="284" alt="System Animations" /><br /><sub><b>System Animations</b></sub></td>
+      <td align="center" width="25%"><img src="screenshots/07_CleanBar_Advanced_Settings.png" width="160" height="284" alt="Advanced Settings" /><br /><sub><b>Advanced Settings</b></sub></td>
+      <td align="center" width="25%"><img src="screenshots/08_CleanBar_Color_Themes.png" width="160" height="284" alt="Color Themes" /><br /><sub><b>Color Themes</b></sub></td>
     </tr>
   </table>
 </div>
