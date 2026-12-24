@@ -140,6 +140,17 @@ class KeepAliveService : Service() {
             }
         }
 
+        internal fun shouldKeepNotificationActionSticky(
+            action: String,
+            appRulesActive: Boolean,
+            persistentGlobalHide: Boolean,
+            hasPendingTransition: Boolean
+        ): Boolean = when (action) {
+            ACTION_NOTI_SHOW_BAR -> appRulesActive || hasPendingTransition
+            ACTION_NOTI_PAUSE_RULES -> persistentGlobalHide || hasPendingTransition
+            else -> false
+        }
+
         internal fun shouldStopIdleService(
             cleanupFailed: Boolean,
             shouldKeepAlive: Boolean,
@@ -285,8 +296,15 @@ class KeepAliveService : Service() {
             action == ACTION_NOTI_PAUSE_RULES ||
             action == ACTION_NOTI_STOP_ALL
         ) {
+            val keepRunning = shouldKeepNotificationActionSticky(
+                action = action,
+                appRulesActive = PreferencesHelper.isAppRulesActive(this),
+                persistentGlobalHide = PreferencesHelper.isPersistentModeEnabled(this) &&
+                    PreferencesHelper.isTargetHidden(this),
+                hasPendingTransition = PreferencesHelper.getPendingTargetHidden(this) != null
+            )
             handleNotificationAction(action)
-            return START_NOT_STICKY
+            return if (keepRunning) START_STICKY else START_NOT_STICKY
         }
         val skipInitial = intent?.getBooleanExtra(EXTRA_SKIP_INITIAL_REAPPLY, false) ?: false
         val syncAppRules = intent?.getBooleanExtra(EXTRA_SYNC_APP_RULES, false) ?: false
@@ -300,13 +318,12 @@ class KeepAliveService : Service() {
         } else if (appRuleJob?.isActive != true) {
             startAppRuleWatcher()
         }
-        if (!skipInitial && canActNow()) {
-            triggerQuietCheck(reason = "service_start")
-        }
         if (PreferencesHelper.getPendingTargetHidden(this) != null && ShizukuManager.hasPermission()) {
             serviceScope.launch(Dispatchers.IO) {
                 reconcilePendingTargetHidden(reason = "service_start")
             }
+        } else if (!skipInitial && canActNow()) {
+            triggerQuietCheck(reason = "service_start")
         }
         return START_STICKY
     }
@@ -542,9 +559,11 @@ class KeepAliveService : Service() {
             AppLogger.i("KeepAliveService", "Pending reconcile ($reason) applied hidden=$effectiveHidden")
             refreshQsTile()
             if (PreferencesHelper.shouldKeepAlive(this)) {
-                if (restartWatchers) {
-                    withContext(Dispatchers.Main) {
-                        startInForeground()
+                withContext(Dispatchers.Main) {
+                    // Always refresh notification title/actions after reconcile
+                    // (even when restartWatchers == false during periodic checks).
+                    startInForeground()
+                    if (restartWatchers) {
                         startShadeWatcher()
                         startPeriodicWatcher()
                         if (PreferencesHelper.isAppRulesActive(this@KeepAliveService)) {
@@ -986,9 +1005,11 @@ class KeepAliveService : Service() {
                                 // record the desired global state as pending
                                 // so periodic reconcile retries the restore.
                                 cleanupFailed = true
-                                PreferencesHelper.setPendingTargetHidden(
-                                    this@KeepAliveService, !wasHidden
-                                )
+                                if (PreferencesHelper.getPendingTargetHidden(this@KeepAliveService) == null) {
+                                    PreferencesHelper.setPendingTargetHidden(
+                                        this@KeepAliveService, !wasHidden
+                                    )
+                                }
                                 lastFgPackage = null
                                 AppLogger.w("KeepAliveService", "Rule cleanup restore failed; pending kept for retry")
                             }
@@ -1045,6 +1066,9 @@ class KeepAliveService : Service() {
                 if (PreferencesHelper.getPendingTargetHidden(this) == false) {
                     AppLogger.d("KeepAliveService", "App rule HIDE deferred by pending show: $pkg")
                     lastFgPackage = null
+                    return
+                }
+                if (!PreferencesHelper.hasAnyHiddenGroup(this)) {
                     return
                 }
                 if (ruleOverride != RULE_HIDDEN) {

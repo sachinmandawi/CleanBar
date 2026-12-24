@@ -227,20 +227,19 @@ fun AboutScreen(
                         // failed apply records the desired state as pending
                         // for reconcile to retry.
                         PreferencesHelper.setPendingTargetHidden(context, null)
-                        val applyRes = if (PreferencesHelper.isTargetHidden(context) &&
-                            PreferencesHelper.hasAnyHiddenGroup(context)
-                        ) {
+                        val hadAnyGroup = PreferencesHelper.hasAnyHiddenGroup(context)
+                        val desiredHidden = PreferencesHelper.isTargetHidden(context) && hadAnyGroup
+                        val applyRes = if (desiredHidden) {
                             ImmersiveController.applyQuietHide(context, refreshPolicy = true)
                         } else {
-                            if (PreferencesHelper.isTargetHidden(context)) {
-                                PreferencesHelper.setTargetHidden(context, false)
-                            }
                             ImmersiveController.resetToDefault(context)
                         }
-                        if (applyRes.isFailure) {
-                            PreferencesHelper.setPendingTargetHidden(
-                                context, PreferencesHelper.isTargetHidden(context)
-                            )
+                        if (applyRes.isSuccess) {
+                            if (!desiredHidden && PreferencesHelper.isTargetHidden(context)) {
+                                PreferencesHelper.setTargetHidden(context, false)
+                            }
+                        } else {
+                            PreferencesHelper.setPendingTargetHidden(context, desiredHidden)
                         }
 
                         if (PreferencesHelper.shouldKeepAlive(context) ||
@@ -269,10 +268,13 @@ fun AboutScreen(
                             triggerBottomToast(
                                 "Settings imported (status bar sync pending: ${applyRes.exceptionOrNull()?.message ?: "check Shizuku"})"
                             )
+                        } else {
+                            triggerBottomToast("Settings imported")
                         }
+                    }.onFailure { err ->
+                        triggerBottomToast("Import sync failed: ${err.message ?: "Unknown error"}")
                     }
                 }
-                triggerBottomToast("Settings imported")
             }.onFailure { err ->
                 triggerBottomToast("Import failed: ${err.message ?: "Invalid file"}")
             }

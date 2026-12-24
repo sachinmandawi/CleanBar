@@ -504,19 +504,21 @@ object PreferencesHelper {
     /* ── Applied icon_blacklist ownership (CleanBar-written slots only) ── */
 
     private fun migrateLegacyBlacklistSlotsIfNeeded(prefs: SharedPreferences) {
-        if (!prefs.contains(KEY_APPLIED_BLACKLIST_SLOTS)) return
-        val legacy = prefs.getStringSet(KEY_APPLIED_BLACKLIST_SLOTS, emptySet())
-            ?.toSet().orEmpty()
-        val editor = prefs.edit()
-        if (legacy.isNotEmpty()) {
-            for (ns in BLACKLIST_NAMESPACES) {
-                val key = KEY_APPLIED_BLACKLIST_PREFIX + ns
-                if (!prefs.contains(key)) {
-                    editor.putStringSet(key, legacy)
+        synchronized(this) {
+            if (!prefs.contains(KEY_APPLIED_BLACKLIST_SLOTS)) return
+            val legacy = prefs.getStringSet(KEY_APPLIED_BLACKLIST_SLOTS, emptySet())
+                ?.toSet().orEmpty()
+            val editor = prefs.edit()
+            if (legacy.isNotEmpty()) {
+                for (ns in BLACKLIST_NAMESPACES) {
+                    val key = KEY_APPLIED_BLACKLIST_PREFIX + ns
+                    if (!prefs.contains(key)) {
+                        editor.putStringSet(key, legacy)
+                    }
                 }
             }
+            editor.remove(KEY_APPLIED_BLACKLIST_SLOTS).apply()
         }
-        editor.remove(KEY_APPLIED_BLACKLIST_SLOTS).apply()
     }
 
     fun getAppliedBlacklistSlots(context: Context, namespace: String): Set<String> {

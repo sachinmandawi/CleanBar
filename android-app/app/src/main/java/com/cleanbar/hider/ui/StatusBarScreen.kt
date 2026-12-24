@@ -110,6 +110,8 @@ import com.cleanbar.hider.util.ScheduleLogic
 import com.sachinmandawi.themes.AppThemePalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Calendar
 import java.util.Locale
 
@@ -169,6 +171,7 @@ fun StatusBarScreen(
     var singleHidden by remember { mutableStateOf(PreferencesHelper.getSingleIconHidden(context)) }
     var singleExpanded by remember { mutableStateOf(PreferencesHelper.isSingleIconExpanded(context)) }
     val singleSupported = remember { PreferencesHelper.isSingleIconHideSupported() }
+    val singleIconMutex = remember { Mutex() }
     // Slots hidden by other apps/settings (e.g. QuickStar): auto-synced from
     // the real blacklist so the UI reflects the actual hidden state.
     var externalHidden by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -252,6 +255,7 @@ fun StatusBarScreen(
             nowMillis = System.currentTimeMillis()
         )
         if (!inWindow) return
+        if (!PreferencesHelper.hasAnyHiddenGroup(context)) return
         if (!ShizukuManager.hasPermission()) return
 
         isProcessing = true
@@ -264,9 +268,11 @@ fun StatusBarScreen(
                     resetFirst = PreferencesHelper.isOemClockGuardEnabled(context)
                 )
                 if (res.isSuccess) {
-                    isHidden = true
+                    val anyGroup = PreferencesHelper.hasAnyHiddenGroup(context)
+                    isHidden = anyGroup
+                    PreferencesHelper.setTargetHidden(context, anyGroup)
                     PreferencesHelper.setPendingTargetHidden(context, null)
-                    if (PreferencesHelper.shouldKeepAlive(context)) {
+                    if (anyGroup && PreferencesHelper.shouldKeepAlive(context)) {
                         onRequestNotificationPermission()
                         if (!KeepAliveService.startWithRetry(
                                 context,
@@ -276,6 +282,8 @@ fun StatusBarScreen(
                         ) {
                             PreferencesHelper.setPendingTargetHidden(context, true)
                         }
+                    } else if (!anyGroup) {
+                        KeepAliveService.stopIfNotNeeded(context, markVisible = true)
                     }
                     updateQsTile()
                 } else {
@@ -386,19 +394,21 @@ fun StatusBarScreen(
         if (!ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
             return
         }
-        val hadSlot = item.slot in singleHidden
-        PreferencesHelper.setSingleIconHiddenSlot(context, item.slot, hide)
-        singleHidden = PreferencesHelper.getSingleIconHidden(context)
         coroutineScope.launch {
-            val res = ImmersiveController.applySingleIconBlacklist(context)
-            if (res.isFailure) {
-                PreferencesHelper.setSingleIconHiddenSlot(context, item.slot, hadSlot)
+            singleIconMutex.withLock {
+                val hadSlot = item.slot in PreferencesHelper.getSingleIconHidden(context)
+                PreferencesHelper.setSingleIconHiddenSlot(context, item.slot, hide)
                 singleHidden = PreferencesHelper.getSingleIconHidden(context)
-                showToast(res.exceptionOrNull()?.message ?: "Failed to apply icon setting")
-            } else {
-                showToast(if (hide) "${item.title} hidden" else "${item.title} visible")
+                val res = ImmersiveController.applySingleIconBlacklist(context)
+                if (res.isFailure) {
+                    PreferencesHelper.setSingleIconHiddenSlot(context, item.slot, hadSlot)
+                    singleHidden = PreferencesHelper.getSingleIconHidden(context)
+                    showToast(res.exceptionOrNull()?.message ?: "Failed to apply icon setting")
+                } else {
+                    showToast(if (hide) "${item.title} hidden" else "${item.title} visible")
+                }
+                refreshExternalHidden()
             }
-            refreshExternalHidden()
         }
     }
 
@@ -504,14 +514,18 @@ fun StatusBarScreen(
         }
         val takeControl: () -> Unit = {
             externalDialogItem = null
-            coroutineScope.launch {
-                val res = ImmersiveController.forceRemoveBlacklistSlot(context, extItem.slot)
-                if (res.isSuccess) {
-                    showToast("${extItem.title} visible")
-                } else {
-                    showToast(res.exceptionOrNull()?.message ?: "Failed to show ${extItem.title}")
+            if (ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
+                coroutineScope.launch {
+                    singleIconMutex.withLock {
+                        val res = ImmersiveController.forceRemoveBlacklistSlot(context, extItem.slot)
+                        if (res.isSuccess) {
+                            showToast("${extItem.title} visible")
+                        } else {
+                            showToast(res.exceptionOrNull()?.message ?: "Failed to show ${extItem.title}")
+                        }
+                        refreshExternalHidden()
+                    }
                 }
-                refreshExternalHidden()
             }
         }
         AlertDialog(
@@ -881,7 +895,11 @@ fun StatusBarScreen(
                     schedEnabled = enabled
                     persistSchedule(enabled)
                     if (enabled) enforceScheduleOnEnable()
-                    showToast(if (enabled) "Daily schedule active" else "Daily schedule disabled")
+                    if (enabled && hideHour == showHour && hideMinute == showMinute) {
+                        showToast("Hide and Show times must differ")
+                    } else {
+                        showToast(if (enabled) "Daily schedule active" else "Daily schedule disabled")
+                    }
                 }
             )
 

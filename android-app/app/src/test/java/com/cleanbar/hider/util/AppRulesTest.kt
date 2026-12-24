@@ -308,4 +308,40 @@ class AppRulesTest {
         assertTrue(UpdateChecker.isNewerVersion("v1.14.1-rc1", "1.14.0"))
         assertFalse(UpdateChecker.isNewerVersion("v1.14.0-rc1", "1.14.0"))
     }
+
+    @Test
+    fun shouldKeepNotificationActionSticky_preservesActiveWatchers() {
+        assertTrue(
+            KeepAliveService.shouldKeepNotificationActionSticky(
+                action = "com.cleanbar.hider.action.NOTI_SHOW_BAR",
+                appRulesActive = true,
+                persistentGlobalHide = true,
+                hasPendingTransition = false
+            )
+        )
+        assertFalse(
+            KeepAliveService.shouldKeepNotificationActionSticky(
+                action = "com.cleanbar.hider.action.NOTI_SHOW_BAR",
+                appRulesActive = false,
+                persistentGlobalHide = true,
+                hasPendingTransition = false
+            )
+        )
+        assertTrue(
+            KeepAliveService.shouldKeepNotificationActionSticky(
+                action = "com.cleanbar.hider.action.NOTI_PAUSE_RULES",
+                appRulesActive = true,
+                persistentGlobalHide = true,
+                hasPendingTransition = false
+            )
+        )
+        assertFalse(
+            KeepAliveService.shouldKeepNotificationActionSticky(
+                action = "com.cleanbar.hider.action.NOTI_STOP_ALL",
+                appRulesActive = true,
+                persistentGlobalHide = true,
+                hasPendingTransition = true
+            )
+        )
+    }
 }
