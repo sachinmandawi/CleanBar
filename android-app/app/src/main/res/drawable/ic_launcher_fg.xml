@@ -4,23 +4,24 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- #3 Face + Icons centered cleanly inside the 66dp adaptive safe zone -->
+    <!-- #4 Clean Hat Only (Christmas edition of #3 Face + Icons) inside 66dp adaptive safe zone -->
     <group
         android:pivotX="54"
         android:pivotY="54"
-        android:scaleX="0.78"
-        android:scaleY="0.78"
-        android:translateY="1.5">
-        <!-- Status Bar Pill -->
+        android:scaleX="0.72"
+        android:scaleY="0.72"
+        android:translateX="1.5"
+        android:translateY="4.5">
+        <!-- Status Bar Pill (shifted down yShift=4 for hat clearance) -->
         <path
             android:fillColor="#171B24"
             android:strokeColor="#2D3545"
             android:strokeWidth="2.2"
-            android:pathData="M30,25 h48 a11,11 0 0,1 11,11 a11,11 0 0,1 -11,11 h-48 a11,11 0 0,1 -11,-11 a11,11 0 0,1 11,-11 z" />
+            android:pathData="M30,29 h48 a11,11 0 0,1 11,11 a11,11 0 0,1 -11,11 h-48 a11,11 0 0,1 -11,-11 a11,11 0 0,1 11,-11 z" />
         <!-- Filled Mint Wi-Fi -->
         <group
             android:translateX="36"
-            android:translateY="35"
+            android:translateY="39"
             android:scaleX="0.88"
             android:scaleY="0.88">
             <path
@@ -30,7 +31,7 @@
         <!-- Filled Blue Signal Bars -->
         <group
             android:translateX="54.5"
-            android:translateY="35.2"
+            android:translateY="39.2"
             android:scaleX="0.82"
             android:scaleY="0.82">
             <path
@@ -46,7 +47,7 @@
         <!-- Filled Silver Battery -->
         <group
             android:translateX="72.5"
-            android:translateY="36"
+            android:translateY="40"
             android:scaleX="0.78"
             android:scaleY="0.78">
             <path
@@ -59,24 +60,47 @@
         <!-- White Nose Dot -->
         <path
             android:fillColor="#FFFFFF"
-            android:pathData="M54,56.5 a4.5,4.5 0 1,0 0,9 a4.5,4.5 0 1,0 0,-9 z" />
+            android:pathData="M54,60.5 a4.5,4.5 0 1,0 0,9 a4.5,4.5 0 1,0 0,-9 z" />
         <!-- Mint to Blue Gradient Smile -->
         <path
             android:fillColor="#00000000"
             android:strokeWidth="5.6"
             android:strokeLineCap="round"
-            android:pathData="M31,71 C40,86 68,86 77,71">
+            android:pathData="M31,75 C40,90 68,90 77,75">
             <aapt:attr name="android:strokeColor">
                 <gradient
                     android:type="linear"
                     android:startX="31"
-                    android:startY="74"
+                    android:startY="78"
                     android:endX="77"
-                    android:endY="74">
+                    android:endY="78">
                     <item android:offset="0" android:color="#3DDC84" />
                     <item android:offset="1" android:color="#529CCA" />
                 </gradient>
             </aapt:attr>
         </path>
+        <!-- Tilted Red/White Santa Hat on top-left corner of pill -->
+        <group
+            android:translateX="14"
+            android:translateY="15"
+            android:rotation="-22"
+            android:scaleX="0.98"
+            android:scaleY="0.98">
+            <path
+                android:fillColor="#DC2626"
+                android:pathData="M4,18 C6,6 18,1 30,6 C26,10 25,14 25,18 Z" />
+            <path
+                android:fillColor="#00000000"
+                android:strokeColor="#DC2626"
+                android:strokeWidth="4"
+                android:strokeLineCap="round"
+                android:pathData="M27,5 C33,6 35,11 33,15" />
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M33.5,11.5 a4,4 0 1,0 0,8 a4,4 0 1,0 0,-8 z" />
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M4.75,16 h20.0 a3.25,3.25 0 0,1 3.25,3.25 a3.25,3.25 0 0,1 -3.25,3.25 h-20.0 a3.25,3.25 0 0,1 -3.25,-3.25 a3.25,3.25 0 0,1 3.25,-3.25 z" />
+        </group>
     </group>
 </vector>
