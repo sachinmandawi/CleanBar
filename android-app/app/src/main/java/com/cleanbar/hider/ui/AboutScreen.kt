@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Share
@@ -82,6 +83,7 @@ import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleHelper
 import com.cleanbar.hider.util.UpdateChecker
+import com.cleanbar.hider.util.UpdateNotificationHelper
 import com.sachinmandawi.donate.DonatePalette
 import com.sachinmandawi.themes.AppThemePalette
 import com.sachinmandawi.updater.UpdateAvailableDialog
@@ -112,6 +114,7 @@ fun AboutScreen(
     hasShizukuPermission: Boolean = false,
     onRequestShizukuPermission: () -> Unit = {},
     onRefreshShizukuStatus: () -> Unit = {},
+    onRequestNotificationPermission: () -> Unit = {},
     embedded: Boolean = false
 ) {
     val context = LocalContext.current
@@ -122,6 +125,7 @@ fun AboutScreen(
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateDialogState by remember { mutableStateOf<UpdateDialogState>(UpdateDialogState.Hidden) }
     var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
+    var updateNotifsEnabled by remember { mutableStateOf(PreferencesHelper.isUpdateNotificationsEnabled(context)) }
 
     val updateColors = UpdateDialogColors(
         isDark = c.isDark,
@@ -907,6 +911,29 @@ fun AboutScreen(
                         }.onFailure { err ->
                             triggerBottomToast("Update check failed: ${err.message ?: "Check internet"}")
                         }
+                    }
+                }
+            )
+
+            CleanBarGroupDivider()
+
+            CleanBarSwitchRow(
+                icon = Icons.Default.Notifications,
+                iconBg = if (updateNotifsEnabled) iconTintBg(c.accent, c.isDark) else c.surface2,
+                iconTint = if (updateNotifsEnabled) c.accent else c.muted,
+                title = "Update Notifications",
+                subtitle = "Auto-check every 12h",
+                checked = updateNotifsEnabled,
+                onCheckedChange = { enabled ->
+                    doVibrate(context)
+                    updateNotifsEnabled = enabled
+                    PreferencesHelper.setUpdateNotificationsEnabled(context, enabled)
+                    if (enabled) {
+                        onRequestNotificationPermission()
+                        UpdateNotificationHelper.schedulePeriodicCheck(context)
+                    } else {
+                        UpdateNotificationHelper.cancelPeriodicCheck(context)
+                        UpdateNotificationHelper.cancelNotification(context)
                     }
                 }
             )

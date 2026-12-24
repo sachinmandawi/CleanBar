@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryStd
@@ -109,6 +111,18 @@ fun CleanBarMainShell(
     var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
     var whatsNewBullets by remember { mutableStateOf<List<String>?>(null) }
     var seasonalEvent by remember { mutableStateOf(currentSeasonalEvent()) }
+    val tabs = MainTab.entries
+    val pagerState = rememberPagerState(
+        initialPage = selectedTab.ordinal,
+        pageCount = { tabs.size }
+    )
+
+    LaunchedEffect(pagerState.settledPage) {
+        val settledTab = tabs[pagerState.settledPage]
+        if (settledTab != selectedTab) {
+            onSelectTab(settledTab)
+        }
+    }
 
     val updateColors = UpdateDialogColors(
         isDark = c.isDark,
@@ -220,9 +234,11 @@ fun CleanBarMainShell(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    BackHandler(enabled = selectedTab != MainTab.STATUS_BAR) {
+    BackHandler(enabled = pagerState.currentPage != MainTab.STATUS_BAR.ordinal) {
         doVibrate(context)
-        onSelectTab(MainTab.STATUS_BAR)
+        coroutineScope.launch {
+            pagerState.animateScrollToPage(MainTab.STATUS_BAR.ordinal)
+        }
     }
 
     Box(
@@ -297,12 +313,10 @@ fun CleanBarMainShell(
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box {
                         Text(
@@ -327,21 +341,29 @@ fun CleanBarMainShell(
                         }
                     }
                     if (seasonalEvent == SeasonalEvent.REPUBLIC_DAY) {
+                        Spacer(modifier = Modifier.width(7.dp))
                         WavingFlagOverlay()
                     }
-                }
-                if (seasonalEvent != SeasonalEvent.NONE) {
-                    SeasonalHeaderPill(event = seasonalEvent, isDark = c.isDark)
+                    if (seasonalEvent != SeasonalEvent.NONE) {
+                        Spacer(
+                            modifier = Modifier.width(
+                                if (seasonalEvent == SeasonalEvent.NEW_YEAR) 14.dp else 8.dp
+                            )
+                        )
+                        SeasonalHeaderPill(event = seasonalEvent, isDark = c.isDark)
+                    }
                 }
             }
 
-            // Tab content (no cross-fade blink on static badges/toggles)
-            Box(
+            // Swipeable tab content synced with bottom navigation
+            HorizontalPager(
+                state = pagerState,
+                key = { tabs[it].name },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-            ) {
-                when (selectedTab) {
+            ) { page ->
+                when (tabs[page]) {
                     MainTab.STATUS_BAR -> StatusBarScreen(
                         isShizukuActive = isShizukuActive,
                         hasShizukuPermission = hasShizukuPermission,
@@ -366,7 +388,11 @@ fun CleanBarMainShell(
                         embedded = true
                     )
                     MainTab.SETTINGS -> AboutScreen(
-                        onBack = { onSelectTab(MainTab.STATUS_BAR) },
+                        onBack = {
+                            coroutineScope.launch {
+                                pagerState.animateScrollToPage(MainTab.STATUS_BAR.ordinal)
+                            }
+                        },
                         onOpenPermissions = onOpenPermissions,
                         onOpenBackup = onOpenBackup,
                         onOpenThemes = onOpenThemes,
@@ -377,6 +403,7 @@ fun CleanBarMainShell(
                         hasShizukuPermission = hasShizukuPermission,
                         onRequestShizukuPermission = onRequestPermission,
                         onRefreshShizukuStatus = onRefreshStatus,
+                        onRequestNotificationPermission = onRequestNotificationPermission,
                         embedded = true
                     )
                 }
@@ -384,11 +411,13 @@ fun CleanBarMainShell(
 
             // Compact 4-tab bottom navigation bar
             CleanBarBottomNav(
-                selectedTab = selectedTab,
+                selectedTab = tabs[pagerState.currentPage],
                 onSelectTab = { tab ->
-                    if (selectedTab != tab) {
+                    if (pagerState.currentPage != tab.ordinal) {
                         performButtonFeedback(context, haptic)
-                        onSelectTab(tab)
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage(tab.ordinal)
+                        }
                     }
                 }
             )

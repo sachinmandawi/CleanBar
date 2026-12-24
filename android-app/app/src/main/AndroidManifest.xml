@@ -116,6 +116,12 @@
             android:enabled="true"
             android:exported="false" />
 
+        <!-- Periodic Update Check & Notification Action Receiver -->
+        <receiver
+            android:name=".receiver.UpdateNotificationReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
     </application>
 
 </manifest>

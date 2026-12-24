@@ -1,9 +1,12 @@
 package com.cleanbar.hider
 
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
@@ -26,7 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import com.cleanbar.hider.shizuku.ShizukuManager
+import com.cleanbar.hider.util.AppLogger
+import com.cleanbar.hider.util.PreferencesHelper
+import com.cleanbar.hider.util.UpdateChecker
+import com.cleanbar.hider.util.UpdateNotificationHelper
+import kotlinx.coroutines.launch
+import java.io.File
 import com.cleanbar.hider.ui.AboutScreen
 import com.cleanbar.hider.ui.AppRulesScreen
 import com.cleanbar.hider.ui.BackupScreen
@@ -122,6 +132,17 @@ class MainActivity : ComponentActivity() {
 
         com.cleanbar.hider.util.AppLogger.installCrashCapture(this)
 
+        handleInstallUpdateIntent(intent)
+        UpdateNotificationHelper.schedulePeriodicCheck(applicationContext)
+        val nowMs = System.currentTimeMillis()
+        val lastCheckMs = PreferencesHelper.getLastUpdateCheckMs(applicationContext)
+        val updateNotifsEnabled = PreferencesHelper.isUpdateNotificationsEnabled(applicationContext)
+        if (UpdateNotificationHelper.shouldCheckForUpdate(nowMs, lastCheckMs, updateNotifsEnabled)) {
+            lifecycleScope.launch {
+                UpdateNotificationHelper.checkAndNotifyIfNeeded(applicationContext)
+            }
+        }
+
         setContent {
             val themePrefs = remember { ThemePreferences(applicationContext) }
             val selection by themePrefs.selection.collectAsState()
@@ -151,6 +172,15 @@ class MainActivity : ComponentActivity() {
                 ) {
                     var currentScreen by remember { mutableStateOf(AppScreen.MAIN) }
                     var selectedTab by remember { mutableStateOf(MainTab.STATUS_BAR) }
+
+                    BackHandler(enabled = currentScreen != AppScreen.MAIN) {
+                        selectedTab = if (currentScreen == AppScreen.APP_RULES) {
+                            MainTab.STATUS_BAR
+                        } else {
+                            MainTab.SETTINGS
+                        }
+                        currentScreen = AppScreen.MAIN
+                    }
 
                     AnimatedContent(
                         targetState = currentScreen,
@@ -261,6 +291,39 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun handleInstallUpdateIntent(intent: Intent?) {
+        val apkPath = intent?.getStringExtra(UpdateNotificationHelper.EXTRA_INSTALL_UPDATE_PATH)
+        if (apkPath.isNullOrBlank()) return
+        // Clear extra immediately so recreation/config changes do not re-trigger install
+        intent.removeExtra(UpdateNotificationHelper.EXTRA_INSTALL_UPDATE_PATH)
+        val updatesDir = try {
+            File(cacheDir, "updates").canonicalFile
+        } catch (_: Throwable) {
+            return
+        }
+        val resolvedApk = try {
+            File(apkPath).canonicalFile
+        } catch (_: Throwable) {
+            return
+        }
+        val inUpdatesDir = resolvedApk.path.startsWith(updatesDir.path + File.separator)
+        if (!inUpdatesDir || !resolvedApk.exists() || !resolvedApk.isFile) {
+            AppLogger.w("MainActivity", "Update APK missing or invalid path: $apkPath")
+            Toast.makeText(this, "Downloaded update file not found", Toast.LENGTH_SHORT).show()
+            return
+        }
+        UpdateChecker.installDownloadedApk(this, resolvedApk).onFailure { err ->
+            AppLogger.e("MainActivity", "Failed to launch installer for update APK", err)
+            Toast.makeText(this, err.message ?: "Could not open installer", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleInstallUpdateIntent(intent)
     }
 
     private fun checkShizukuStatus() {

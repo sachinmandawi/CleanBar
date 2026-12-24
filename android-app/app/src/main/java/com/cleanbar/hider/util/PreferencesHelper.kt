@@ -48,6 +48,8 @@ object PreferencesHelper {
     private const val KEY_APP_RULES_MODE = "key_app_rules_mode"
     private const val KEY_LAST_UPDATE_CHECK_MS = "key_last_update_check_ms"
     private const val KEY_LAST_SEEN_WHATS_NEW = "key_last_seen_whats_new_version"
+    private const val KEY_UPDATE_NOTIFICATIONS_ENABLED = "key_update_notifications_enabled"
+    private const val KEY_LAST_NOTIFIED_UPDATE_VERSION = "key_last_notified_update_version"
 
     // Icon slots CleanBar itself wrote into icon_blacklist on the last hide.
     // Restore removes only these, preserving user/QuickStar entries (e.g. a
@@ -499,6 +501,23 @@ object PreferencesHelper {
 
     fun setLastSeenWhatsNewVersion(context: Context, version: String) {
         getPrefs(context).edit().putString(KEY_LAST_SEEN_WHATS_NEW, version).apply()
+    }
+
+    fun isUpdateNotificationsEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_UPDATE_NOTIFICATIONS_ENABLED, true)
+
+    fun setUpdateNotificationsEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_UPDATE_NOTIFICATIONS_ENABLED, enabled).apply()
+    }
+
+    fun getLastNotifiedUpdateVersion(context: Context): String? =
+        getPrefs(context).getString(KEY_LAST_NOTIFIED_UPDATE_VERSION, null)
+
+    fun setLastNotifiedUpdateVersion(context: Context, version: String?) {
+        val editor = getPrefs(context).edit()
+        if (version.isNullOrBlank()) editor.remove(KEY_LAST_NOTIFIED_UPDATE_VERSION)
+        else editor.putString(KEY_LAST_NOTIFIED_UPDATE_VERSION, version)
+        editor.apply()
     }
 
     /* ── Applied icon_blacklist ownership (CleanBar-written slots only) ── */

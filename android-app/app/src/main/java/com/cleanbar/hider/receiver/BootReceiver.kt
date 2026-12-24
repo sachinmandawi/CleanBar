@@ -11,6 +11,7 @@ import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleHelper
 import com.cleanbar.hider.util.ScheduleLogic
+import com.cleanbar.hider.util.UpdateNotificationHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,6 +48,14 @@ class BootReceiver : BroadcastReceiver() {
             ScheduleHelper.rescheduleAll(context)
         } catch (e: Throwable) {
             AppLogger.e("BootReceiver", "Failed to reschedule alarms", e)
+        }
+
+        if (isBoot || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            try {
+                UpdateNotificationHelper.schedulePeriodicCheck(context)
+            } catch (e: Throwable) {
+                AppLogger.e("BootReceiver", "Failed to schedule update check", e)
+            }
         }
 
         val wasHidden = PreferencesHelper.isTargetHidden(context)
