@@ -16,7 +16,7 @@
 [![Shizuku](https://img.shields.io/badge/Privilege-Shizuku%20API%2013.1.5-00B4D8)](https://shizuku.rikka.app/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[**Download APK**](https://github.com/sachinmandawi/CleanBar/releases/latest) • [**Features**](#-features) • [**Screenshots**](#-screenshots) • [**Setup**](#-installation--setup) • [**What's New**](#-whats-new-in-v1145) • [**Tech Stack**](#-tech-stack--architecture)
+[**Download APK**](https://github.com/sachinmandawi/CleanBar/releases/latest) • [**Features**](#-features) • [**Screenshots**](#-screenshots) • [**Setup**](#-installation--setup) • [**What's New**](#-whats-new-in-v1146) • [**Tech Stack**](#-tech-stack--architecture)
 
 </div>
 
@@ -65,8 +65,9 @@ CleanBar is organized into **4 focused tabs** — `Status Bar`, `Battery %`, `An
 - 🔐 **Dedicated Permissions Subpage:** Live `x/3` counter badge with clean toggles for **Shizuku Permission**, **Battery Optimization**, and **Exact Alarms**.
 - 💾 **JSON Backup & Restore:** Export and import your full configuration via Android's Storage Access Framework (`SAF`) off the main thread.
 - 📋 **Diagnostic Logs & 1-Tap Reset:** Monospace log viewer with copy, share, and clear, plus **Restore All Defaults** to safely revert every flag and setting before uninstalling.
-- 🚀 **In-App GitHub Releases Updater:** Shows your current version pill right on **Check for Updates**, with smooth download progress animation even when system animations are turned off (`0x`).
-- 🖌️ **Adaptive & Themed Launcher Icon:** Crisp `108×108` adaptive vector icon with Android 13+ `<monochrome>` themed-icon support.
+- 🚀 **In-App Updater & 12h Update Alerts:** Current version pill on **Check for Updates**, smooth download spinner even when animations are off (`0x`), plus optional silent **12-hour direct update notifications** (`Update Now` / `Later` → `Downloading` → `Install`, no release notes clutter).
+- ↔️ **Swipe Tab Navigation:** Smooth left/right `HorizontalPager` swipe across all 4 tabs with polished Back navigation.
+- 🖌️ **Adaptive & Themed Launcher Icon:** Crisp `108×108` `#3 Face + Icons` adaptive vector icon with Android 13+ `<monochrome>` themed-icon support.
 
 ---
 
@@ -77,7 +78,7 @@ CleanBar is organized into **4 focused tabs** — `Status Bar`, `Battery %`, `An
 2. Start Shizuku using **Wireless Debugging** (Android 11+) or via ADB on a PC.
 
 ### 2. Install CleanBar
-1. Download the latest **`CleanBar-v1.14.5.apk`** from **[GitHub Releases](https://github.com/sachinmandawi/CleanBar/releases/latest)**.
+1. Download the latest **`CleanBar-v1.14.6.apk`** (~1.49 MB) from **[GitHub Releases](https://github.com/sachinmandawi/CleanBar/releases/latest)**.
 2. Install the APK on your Android device (`Android 8.0+` / API 26+).
 
 ### 3. Grant Permissions & Toggle
@@ -110,13 +111,15 @@ settings delete secure icon_blacklist
 
 ---
 
-## 🆕 What's New in v1.14.5
+## 🆕 What's New in v1.14.6
 
-- **New Adaptive Launcher Icon:** Crisp vector icon (Christmas edition with a tilted Santa hat perched on the status bar pill) sized inside the `66dp` adaptive safe zone, plus an Android 13+ `<monochrome>` themed icon layer.
-- **Redesigned Notification & QS Tile Icon:** Bold `#3 Mini Icons Face` (`Wi-Fi`, `Signal`, `Battery`, nose & smile) for razor-sharp readability at `16px` in the status bar, tinted in CleanBar Blue (`#529CCA`).
-- **Saved Normal Icon Variant:** The permanent `#3 Face + Icons` vector is stored in-repo (`ic_launcher_fg_normal.xml`) for an instant swap after December 27.
+- **12-Hour Direct Update Notifications:** Silent `App Updates` channel with `Update Now` / `Later` → live download progress → `Install` shortcut (no release notes clutter), plus an **Update Notifications** toggle right below **Check for Updates**.
+- **Normal `#3 Face + Icons` Launcher Icon:** Restored the clean permanent `#3 Face + Icons` adaptive icon (with Android 13+ `<monochrome>` themed layer).
+- **Swipe Navigation & Back Flow:** Added `HorizontalPager` left/right swipe across the 4 bottom tabs; Back returns subscreens to their tab and non-home tabs to `Status Bar` before exiting.
+- **Settings Polish & Smaller APK:** Added the **More apps** section header above NetCordon & Notispool, and enabled `isShrinkResources = true` (APK shrunk to ~`1.49 MB`).
 
-### Recent Releases (`v1.14.1 – v1.14.4`)
+### Recent Releases (`v1.14.1 – v1.14.5`)
+- **v1.14.5:** Introduced crisp `108×108` adaptive launcher icon, Android 13+ `<monochrome>` layer, and redesigned `#3 Mini Icons Face` notification & QS tile icon tinted in CleanBar Blue (`#529CCA`).
 - **v1.14.4:** Added **Republic Day** tricolor flag wave header overlay (`Jan 24–27`).
 - **v1.14.3:** Added automatic **Christmas** (`Dec 20–27`) → **New Year** (`Dec 28–Jan 5`) seasonal header overlays (`withFrameNanos`, zero CPU when inactive).
 - **v1.14.2:** Fixed in-app update download spinner so it keeps animating even when Android animation scale is set to `Off (0x)`.
@@ -132,14 +135,14 @@ settings delete secure icon_blacklist
 - **Privileged Backend:** Rikka Shizuku API `13.1.5` (`api` & `provider`)
 - **System Integration:** Quick Settings `TileService`, `specialUse` Foreground Service, `AlarmManager`, `BootReceiver`, Storage Access Framework (`SAF`)
 - **Async & Animations:** Kotlin Coroutines + frame-driven `withFrameNanos` animations
-- **Testing & CI:** JUnit `4.13.2` — **72 unit tests** running on GitHub Actions (`testDebugUnitTest`, `assembleDebug`, `assembleRelease`)
+- **Testing & CI:** JUnit `4.13.2` — **79 unit tests** running on GitHub Actions (`testDebugUnitTest`, `assembleDebug`, `assembleRelease`)
 
 ### Project Modules (Under `android-app/app/src/main/java/`)
 - `com.cleanbar.hider.shizuku` — `ShizukuManager`, `ImmersiveController`, `SystemTweaksController`
 - `com.cleanbar.hider.service` — `KeepAliveService`, `StatusBarTileService`
-- `com.cleanbar.hider.receiver` — `BootReceiver`, `ScheduleReceiver`
+- `com.cleanbar.hider.receiver` — `BootReceiver`, `ScheduleReceiver`, `UpdateNotificationReceiver`
 - `com.cleanbar.hider.ui` — `StatusBarScreen`, `BatteryScreen`, `AnimationScreen`, `AppRulesScreen`, `AboutScreen`, `PermissionsScreen`, `BackupScreen`, `ThemesScreen`, `SeasonalOverlay`, `DonatePage`
-- `com.cleanbar.hider.util` — `PreferencesHelper`, `ScheduleHelper`, `ScheduleLogic`, `UpdateChecker`, `AppLogger`
+- `com.cleanbar.hider.util` — `PreferencesHelper`, `ScheduleHelper`, `ScheduleLogic`, `UpdateChecker`, `UpdateNotificationHelper`, `AppLogger`
 - `com.sachinmandawi.{themes,updater,donate}` — Reusable theme catalog, GitHub Releases updater dialogs, and Buy Me a Coffee donate screen
 
 ---
