@@ -6,16 +6,17 @@
 
 **1-Tap Status Bar Hider for Android • Powered by Shizuku**
 
-*Transform your screen into a 100% bezel-less, distraction-free canvas with a single tap.*
+*Hide the status bar, customize icons, spoof battery %, tweak system animations, and automate everything with per-app rules & daily schedules — zero root required.*
 
-[![GitHub Release](https://img.shields.io/github/v/release/sachinmandawi/CleanBar?color=529CCA&logo=github)](https://github.com/sachinmandawi/CleanBar/releases)
+[![GitHub Release](https://img.shields.io/github/v/release/sachinmandawi/CleanBar?color=529CCA&logo=github)](https://github.com/sachinmandawi/CleanBar/releases/latest)
+[![Build & Test](https://github.com/sachinmandawi/CleanBar/actions/workflows/android-build.yml/badge.svg)](https://github.com/sachinmandawi/CleanBar/actions/workflows/android-build.yml)
 [![Android Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white)](https://www.android.com/)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
-[![Shizuku](https://img.shields.io/badge/Privilege-Shizuku%20API-00B4D8)](https://shizuku.rikka.app/)
+[![Shizuku](https://img.shields.io/badge/Privilege-Shizuku%20API%2013.1.5-00B4D8)](https://shizuku.rikka.app/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[**Download APK**](https://github.com/sachinmandawi/CleanBar/releases/latest) • [**Features**](#-features) • [**Screenshots**](#-screenshots) • [**Installation**](#-installation--setup) • [**Tech Stack**](#-tech-stack)
+[**Download APK**](https://github.com/sachinmandawi/CleanBar/releases/latest) • [**Features**](#-features) • [**Screenshots**](#-screenshots) • [**Setup**](#-installation--setup) • [**What's New**](#-whats-new-in-v1145) • [**Tech Stack**](#-tech-stack--architecture)
 
 </div>
 
@@ -42,85 +43,123 @@
 
 ---
 
-## ✨ Features (v1.4.0)
+## ✨ Features
 
-- ⚡ **1-Tap Master Toggle:** Instantly hide or restore all status bar elements with a single click.
-- 🚫 **Complete Icon & Clock Removal:** Disables system icons, clock, battery percentage, Wi-Fi, 5G, and notification icons seamlessly without root.
-- 🛡️ **Auto-Reapply on Unlock & Shade Close:** Keeps your status bar hidden seamlessly across screen locks, device wakeups, and notification center swipes.
-- 📋 **In-App Diagnostic & Error Logs:** Monospace log viewer with 1-tap Copy, Share, and Clear to effortlessly report device-specific logs to the developer.
-- 🔒 **100% Reversible System Reset:** Dedicated 1-tap "Restore All to System Default" to safely reset all flags and configurations before uninstalling.
-- 🎛️ **Quick Settings Tile:** Add the CleanBar tile to your notification shade to toggle status bar visibility from anywhere.
-- 🖤 **Zero-Flicker AMOLED Dark UI:** Pitch-black background with contrast enforcement suppression for Android 15 & HyperOS.
-- 🚀 **In-App Update Checker:** Check for the latest releases with 1-tap right from the About screen.
-- 📳 **Tactile Animated Feedback:** Crisp haptic vibration and micro-scale spring animations on every interactive control.
-- 🔒 **No Root Required:** Utilizes the privileged [Shizuku](https://shizuku.rikka.app/) Binder service via Wireless Debugging / ADB.
-- 🛡️ **Real-Time State Sync:** Automatically queries and synchronizes real device status on app launch and resume.
+CleanBar is organized into **4 focused tabs** — `Status Bar`, `Battery %`, `Animation`, and `Settings`:
+
+### Status Bar & Automation
+- ⚡ **Global Hide Status Bar:** 1-tap toggle to hide or restore the status bar system-wide using privileged Shizuku commands — no root required.
+- 🧩 **Clock & Individual Icon Control:** Granular control over clock/time and system icons via `icon_blacklist`, with auto-sync detection for externally hidden icons.
+- 📲 **Per-App Rules:** Automatically hide or keep the status bar visible in chosen apps (`Selected only` or `All except` global modes).
+- ⏰ **Daily Schedule:** Time-based automatic hide/restore powered by exact alarms.
+- 🛡️ **Persistent Auto-Reapply:** Foreground keep-alive service (`specialUse`) keeps your configuration synced across screen unlocks, boot, and notification shade closes, with quick **Show** / **Stop All** notification actions.
+- 🎛️ **Quick Settings Tile:** Add **CleanBar Hider** to your quick settings panel to toggle from anywhere, paired with a crisp monochrome mini-icons silhouette (`Wi-Fi`, `Signal`, `Battery`).
+
+### System Tweaks
+- 🔋 **Battery % Spoofing:** Override displayed battery level cleanly for recordings and screenshots, with safe reset back to system values.
+- 💨 **System Animation Scales:** Quickly tune system window, transition, and animator duration scales from the dedicated `Animation` tab.
+
+### Customization, Backup & Safety
+- 🎨 **44 Curated Themes:** 15 light and 29 dark themes built into the in-app **Themes** gallery.
+- 🎉 **Auto-Seasonal Header Overlays:** Lightweight date-driven overlays for **Christmas** (Dec 20–27), **New Year** (Dec 28–Jan 5), and **Republic Day** (Jan 24–27) — completely unmounted outside those dates (`0% CPU`).
+- 🔐 **Dedicated Permissions Subpage:** Live `x/3` counter badge with clean toggles for **Shizuku Permission**, **Battery Optimization**, and **Exact Alarms**.
+- 💾 **JSON Backup & Restore:** Export and import your full configuration via Android's Storage Access Framework (`SAF`) off the main thread.
+- 📋 **Diagnostic Logs & 1-Tap Reset:** Monospace log viewer with copy, share, and clear, plus **Restore All Defaults** to safely revert every flag and setting before uninstalling.
+- 🚀 **In-App GitHub Releases Updater:** Shows your current version pill right on **Check for Updates**, with smooth download progress animation even when system animations are turned off (`0x`).
+- 🖌️ **Adaptive & Themed Launcher Icon:** Crisp `108×108` adaptive vector icon with Android 13+ `<monochrome>` themed-icon support.
 
 ---
 
 ## 🚀 Installation & Setup
 
 ### 1. Set Up Shizuku (One-Time)
-1. Install **[Shizuku](https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api)** from Google Play Store or GitHub.
-2. Start Shizuku using **Wireless Debugging** (Android 11+) or via ADB from your PC.
+1. Install **[Shizuku](https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api)** from the Play Store or GitHub.
+2. Start Shizuku using **Wireless Debugging** (Android 11+) or via ADB on a PC.
 
 ### 2. Install CleanBar
-1. Download the latest **[`CleanBar.apk`](https://github.com/sachinmandawi/CleanBar/releases/latest)** from GitHub Releases.
-2. Install the APK on your Android device.
+1. Download the latest **`CleanBar-v1.14.5.apk`** from **[GitHub Releases](https://github.com/sachinmandawi/CleanBar/releases/latest)**.
+2. Install the APK on your Android device (`Android 8.0+` / API 26+).
 
-### 3. Grant Permission & Toggle
-1. Open **CleanBar** and tap the top **"Tap to Authorize Shizuku"** pill.
-2. Click **"Allow All The Time"** on the Shizuku permission prompt.
-3. Tap the center **VISIBLE / HIDDEN** button to enjoy a 100% clean screen!
+### 3. Grant Permissions & Toggle
+1. Open **CleanBar** and go to **Settings → Permissions** (or tap the authorization prompt).
+2. Grant **Shizuku Permission** (and optionally **Battery Optimization** exemption + **Exact Alarms** for reliable background watcher and daily schedule).
+3. Use the **Status Bar** tab (or the **CleanBar Hider** Quick Settings tile) to toggle your status bar in one tap.
 
 ---
 
 ## ⚙️ How It Works
 
-CleanBar communicates directly with the Android System Server through privileged Shizuku binder calls:
+CleanBar runs privileged shell commands directly through the [Shizuku](https://shizuku.rikka.app/) Binder service:
 
-```kotlin
-// 1. Hide system clock, battery, and status notification icons
-cmd statusbar send-disable-flag system-icons clock notification-icons
-
-// 2. Apply global immersive status bar policy across all apps
+```bash
+# Hide status bar globally (immersive policy)
 settings put global policy_control immersive.status=*
 
-// 3. Restore all status bar elements instantly
+# Send SystemUI status bar disable flags
+cmd statusbar send-disable-flag system-icons clock notification-icons
+
+# Hide individual icons via icon_blacklist
+settings put secure icon_blacklist "<comma-separated-slots>"
+
+# Restore everything back to system defaults
 cmd statusbar send-disable-flag none
-settings put global policy_control null
+settings put global policy_control ""
+settings delete global policy_control
+settings delete secure icon_blacklist
 ```
 
 ---
 
-## 🚀 What's New in v1.4.0
+## 🆕 What's New in v1.14.5
 
-• **Added in-app Diagnostic Logs** with 1-tap copy & clear to easily troubleshoot device-specific behavior.  
-• **Fixed Android 15 screen flicker** & smoothed notification shade swipe re-apply.
+- **New Adaptive Launcher Icon:** Crisp vector icon (Christmas edition with a tilted Santa hat perched on the status bar pill) sized inside the `66dp` adaptive safe zone, plus an Android 13+ `<monochrome>` themed icon layer.
+- **Redesigned Notification & QS Tile Icon:** Bold `#3 Mini Icons Face` (`Wi-Fi`, `Signal`, `Battery`, nose & smile) for razor-sharp readability at `16px` in the status bar, tinted in CleanBar Blue (`#529CCA`).
+- **Saved Normal Icon Variant:** The permanent `#3 Face + Icons` vector is stored in-repo (`ic_launcher_fg_normal.xml`) for an instant swap after December 27.
+
+### Recent Releases (`v1.14.1 – v1.14.4`)
+- **v1.14.4:** Added **Republic Day** tricolor flag wave header overlay (`Jan 24–27`).
+- **v1.14.3:** Added automatic **Christmas** (`Dec 20–27`) → **New Year** (`Dec 28–Jan 5`) seasonal header overlays (`withFrameNanos`, zero CPU when inactive).
+- **v1.14.2:** Fixed in-app update download spinner so it keeps animating even when Android animation scale is set to `Off (0x)`.
+- **v1.14.1:** 3-pass deep audit fixes (off-main `Dispatchers.IO` Backup SAF I/O, FGS notification action guards, race fixes), minimal single-column **Settings** with **Permissions** & **Backup** subpages, ultra-compact dialogs, version pill on **Check for Updates**, and companion app links.
 
 ---
 
 ## 🛠️ Tech Stack & Architecture
 
-- **Language:** Kotlin 2.0
-- **UI Framework:** Jetpack Compose & Material 3
-- **Privileged Backend:** Rikka Shizuku API (v13.1.5)
-- **Quick Settings:** Android System `TileService`
-- **Asynchronous Execution:** Kotlin Coroutines + `Dispatchers.IO`
-- **Design System:** Custom CleanBar Dark Color Palette
+- **Language:** Kotlin `2.0.21`
+- **UI Framework:** Jetpack Compose (BOM `2024.12.01`) & Material 3 (`1.3.1`)
+- **Build System:** Android Gradle Plugin `8.7.3` (`minSdk 26` / `targetSdk 35`)
+- **Privileged Backend:** Rikka Shizuku API `13.1.5` (`api` & `provider`)
+- **System Integration:** Quick Settings `TileService`, `specialUse` Foreground Service, `AlarmManager`, `BootReceiver`, Storage Access Framework (`SAF`)
+- **Async & Animations:** Kotlin Coroutines + frame-driven `withFrameNanos` animations
+- **Testing & CI:** JUnit `4.13.2` — **72 unit tests** running on GitHub Actions (`testDebugUnitTest`, `assembleDebug`, `assembleRelease`)
+
+### Project Modules (Under `android-app/app/src/main/java/`)
+- `com.cleanbar.hider.shizuku` — `ShizukuManager`, `ImmersiveController`, `SystemTweaksController`
+- `com.cleanbar.hider.service` — `KeepAliveService`, `StatusBarTileService`
+- `com.cleanbar.hider.receiver` — `BootReceiver`, `ScheduleReceiver`
+- `com.cleanbar.hider.ui` — `StatusBarScreen`, `BatteryScreen`, `AnimationScreen`, `AppRulesScreen`, `AboutScreen`, `PermissionsScreen`, `BackupScreen`, `ThemesScreen`, `SeasonalOverlay`, `DonatePage`
+- `com.cleanbar.hider.util` — `PreferencesHelper`, `ScheduleHelper`, `ScheduleLogic`, `UpdateChecker`, `AppLogger`
+- `com.sachinmandawi.{themes,updater,donate}` — Reusable theme catalog, GitHub Releases updater dialogs, and Buy Me a Coffee donate screen
+
+---
+
+## 📱 More Apps by Sachin Mandawi
+
+- **[NetCordon](https://github.com/sachinmandawi/NetCordon)** — Rootless firewall via Shizuku.
+- **[Notispool](https://github.com/sachinmandawi/Notispool)** — Notification history & recovery.
 
 ---
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
 
 ---
 
 <div align="center">
 Developed with ❤️ by <b>Sachin Mandawi</b>
 </div>
-
 
 ---
 
