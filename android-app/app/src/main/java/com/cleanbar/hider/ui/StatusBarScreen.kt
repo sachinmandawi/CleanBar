@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -55,7 +57,6 @@ import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -63,7 +64,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -97,6 +97,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.cleanbar.hider.service.KeepAliveService
@@ -528,56 +529,111 @@ fun StatusBarScreen(
                 }
             }
         }
-        AlertDialog(
+        Dialog(
             onDismissRequest = { externalDialogItem = null },
-            containerColor = c.surface,
-            title = {
-                Text(
-                    text = "${extItem.title} is hidden by another app",
-                    color = c.text,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            },
-            text = {
-                Text(
-                    text = "CleanBar didn't hide this icon — another app or system setting did (for example QuickStar), and Android doesn't record which one. CleanBar won't change another app's setting on its own.\n\nOpen that app to change it there, or take control of just this icon in CleanBar.",
-                    color = c.muted,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp
-                )
-            },
-            confirmButton = {
-                if (goodLockIntent != null) {
-                    TextButton(onClick = {
-                        externalDialogItem = null
-                        try {
-                            context.startActivity(goodLockIntent)
-                        } catch (_: Throwable) {
-                            showToast("Could not open Good Lock")
-                        }
-                    }) {
-                        Text("Open Good Lock")
-                    }
-                } else {
-                    TextButton(onClick = takeControl) {
-                        Text("Take control")
-                    }
-                }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { externalDialogItem = null }) {
-                        Text("Cancel")
-                    }
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .widthIn(max = 256.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.line, RoundedCornerShape(18.dp))
+                    .padding(14.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "${extItem.title} is hidden by another app",
+                        color = c.text,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 17.5.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = "CleanBar didn't hide this icon — another app or system setting did (for example QuickStar), and Android doesn't record which one. CleanBar won't change another app's setting on its own.\n\nOpen that app to change it there, or take control of just this icon in CleanBar.",
+                        color = c.muted,
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.5.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
                     if (goodLockIntent != null) {
-                        TextButton(onClick = takeControl) {
-                            Text("Take control")
+                        Button(
+                            onClick = {
+                                externalDialogItem = null
+                                try {
+                                    context.startActivity(goodLockIntent)
+                                } catch (_: Throwable) {
+                                    showToast("Could not open Good Lock")
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = c.accent,
+                                contentColor = c.onAccent
+                            ),
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(32.dp)
+                        ) {
+                            Text("Open Good Lock", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Button(
+                            onClick = { externalDialogItem = null },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = c.surface2,
+                                contentColor = c.muted
+                            ),
+                            border = BorderStroke(1.dp, c.line),
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp)
+                        ) {
+                            Text("Cancel", fontSize = 11.5.sp, maxLines = 1)
+                        }
+
+                        Button(
+                            onClick = takeControl,
+                            colors = if (goodLockIntent != null) {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = c.surface2,
+                                    contentColor = c.text
+                                )
+                            } else {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = c.accent,
+                                    contentColor = c.onAccent
+                                )
+                            },
+                            border = if (goodLockIntent != null) BorderStroke(1.dp, c.line) else null,
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .height(32.dp)
+                        ) {
+                            Text("Take control", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
             }
-        )
+        }
     }
 
     CleanBarSubpageScaffold(
@@ -1149,14 +1205,19 @@ private fun ModernTimeInputDialog(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Box(
             modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .widthIn(max = 248.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(c.surface)
-                .border(1.dp, c.line, RoundedCornerShape(24.dp))
-                .padding(22.dp)
+                .border(1.dp, c.line, RoundedCornerShape(18.dp))
+                .padding(14.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -1165,12 +1226,12 @@ private fun ModernTimeInputDialog(
                 Text(
                     text = title,
                     color = c.text,
-                    fontSize = 17.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1197,11 +1258,11 @@ private fun ModernTimeInputDialog(
                     Text(
                         text = ":",
                         color = c.text,
-                        fontSize = 28.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
-                            .padding(horizontal = 8.dp)
-                            .padding(bottom = 18.dp)
+                            .padding(horizontal = 6.dp)
+                            .padding(bottom = 15.dp)
                     )
 
                     // Minute Input
@@ -1223,19 +1284,19 @@ private fun ModernTimeInputDialog(
                         fieldModifier = Modifier.focusRequester(minuteFocusRequester)
                     )
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     // AM / PM Selector
                     Column(
                         modifier = Modifier
-                            .padding(bottom = 18.dp)
-                            .width(62.dp)
-                            .height(68.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .padding(bottom = 15.dp)
+                            .width(48.dp)
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(c.bg)
-                            .border(1.dp, c.line, RoundedCornerShape(14.dp))
-                            .padding(3.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                            .border(1.dp, c.line, RoundedCornerShape(10.dp))
+                            .padding(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         PeriodChip(
                             label = "AM",
@@ -1259,20 +1320,20 @@ private fun ModernTimeInputDialog(
                 }
 
                 if (errorText != null) {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = errorText!!,
                         color = c.coral,
-                        fontSize = 11.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     Button(
                         onClick = onDismiss,
@@ -1281,10 +1342,13 @@ private fun ModernTimeInputDialog(
                             contentColor = c.muted
                         ),
                         border = BorderStroke(1.dp, c.line),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(9.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(32.dp)
                     ) {
-                        Text("Cancel", fontSize = 13.sp)
+                        Text("Cancel", fontSize = 11.5.sp, maxLines = 1)
                     }
 
                     Button(
@@ -1293,10 +1357,13 @@ private fun ModernTimeInputDialog(
                             containerColor = c.accent,
                             contentColor = c.onAccent
                         ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1.2f)
+                        shape = RoundedCornerShape(9.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1.15f)
+                            .height(32.dp)
                     ) {
-                        Text("Set", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("Set", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
@@ -1324,13 +1391,13 @@ private fun TimeDigitBox(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(68.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .height(52.dp)
+                .clip(RoundedCornerShape(12.dp))
                 .background(if (focused) iconTintBg(c.accent, c.isDark) else c.bg)
                 .border(
                     width = if (focused) 1.5.dp else 1.dp,
                     color = if (focused) c.accent else c.line,
-                    shape = RoundedCornerShape(16.dp)
+                    shape = RoundedCornerShape(12.dp)
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -1340,7 +1407,7 @@ private fun TimeDigitBox(
                 singleLine = true,
                 textStyle = TextStyle(
                     color = if (focused) c.accent else c.text,
-                    fontSize = 28.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 ),
@@ -1355,13 +1422,13 @@ private fun TimeDigitBox(
                     .onFocusChanged { onFocusChange(it.isFocused) }
             )
         }
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,
             color = c.muted,
-            fontSize = 10.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.6.sp
+            letterSpacing = 0.5.sp
         )
     }
 }
@@ -1377,7 +1444,7 @@ private fun PeriodChip(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(if (selected) c.accent else androidx.compose.ui.graphics.Color.Transparent)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -1389,7 +1456,7 @@ private fun PeriodChip(
         Text(
             text = label,
             color = if (selected) c.onAccent else c.muted,
-            fontSize = 11.5.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold
         )
     }

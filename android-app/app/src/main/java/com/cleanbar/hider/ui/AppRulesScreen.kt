@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.cleanbar.hider.service.KeepAliveService
@@ -301,19 +303,24 @@ fun AppRulesScreen(
     }
 
     if (showClearDialog) {
-        Dialog(onDismissRequest = { showClearDialog = false }) {
+        Dialog(
+            onDismissRequest = { showClearDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
             Box(
                 modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .widthIn(max = 240.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(c.surface)
-                    .border(1.dp, c.line, RoundedCornerShape(24.dp))
-                    .padding(24.dp)
+                    .border(1.dp, c.line, RoundedCornerShape(18.dp))
+                    .padding(14.dp)
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
                         modifier = Modifier
-                            .size(52.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
                             .background(iconTintBg(c.coral, c.isDark))
                             .border(1.dp, c.coral.copy(alpha = 0.4f), CircleShape),
@@ -323,34 +330,34 @@ fun AppRulesScreen(
                             imageVector = Icons.Default.Delete,
                             contentDescription = null,
                             tint = c.coral,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
                         text = "Clear all app rules?",
                         color = c.text,
-                        fontSize = 17.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
                         text = "Removes all ${selectedPackages.size} selected app${if (selectedPackages.size == 1) "" else "s"} from App Rules.",
                         color = c.muted,
-                        fontSize = 12.5.sp,
+                        fontSize = 10.5.sp,
                         textAlign = TextAlign.Center,
-                        lineHeight = 17.sp
+                        lineHeight = 14.sp
                     )
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Button(
                             onClick = { showClearDialog = false },
@@ -359,10 +366,13 @@ fun AppRulesScreen(
                                 contentColor = c.muted
                             ),
                             border = BorderStroke(1.dp, c.line),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp)
                         ) {
-                            Text("Cancel", fontSize = 13.sp)
+                            Text("Cancel", fontSize = 11.5.sp, maxLines = 1)
                         }
 
                         Button(
@@ -374,10 +384,13 @@ fun AppRulesScreen(
                                 containerColor = c.coral,
                                 contentColor = readableOn(c.coral)
                             ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp)
                         ) {
-                            Text("Clear", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Clear", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }

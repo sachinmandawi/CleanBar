@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.cleanbar.hider.R
@@ -249,19 +251,24 @@ fun AboutScreen(
     }
 
     if (showRestoreConfirmDialog) {
-        Dialog(onDismissRequest = { showRestoreConfirmDialog = false }) {
+        Dialog(
+            onDismissRequest = { showRestoreConfirmDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
             Box(
                 modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .widthIn(max = 240.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(c.surface)
-                    .border(1.dp, c.line, RoundedCornerShape(24.dp))
-                    .padding(24.dp)
+                    .border(1.dp, c.line, RoundedCornerShape(18.dp))
+                    .padding(14.dp)
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
                         modifier = Modifier
-                            .size(52.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
                             .background(iconTintBg(c.coral, c.isDark))
                             .border(1.dp, c.coral.copy(alpha = 0.45f), CircleShape),
@@ -271,34 +278,34 @@ fun AboutScreen(
                             imageVector = Icons.Default.Restore,
                             contentDescription = null,
                             tint = c.coral,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
                         text = "Restore All Defaults?",
                         color = c.text,
-                        fontSize = 17.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
                         text = "Resets Status Bar, icon groups, per-app rules, Battery Spoof, Animation Scales, and schedules back to defaults.",
                         color = c.muted,
-                        fontSize = 12.sp,
+                        fontSize = 10.5.sp,
                         textAlign = TextAlign.Center,
-                        lineHeight = 16.sp
+                        lineHeight = 14.sp
                     )
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Button(
                             onClick = { showRestoreConfirmDialog = false },
@@ -307,10 +314,13 @@ fun AboutScreen(
                                 contentColor = c.muted
                             ),
                             border = BorderStroke(1.dp, c.line),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp)
                         ) {
-                            Text("Cancel", fontSize = 13.sp)
+                            Text("Cancel", fontSize = 11.5.sp, maxLines = 1)
                         }
 
                         Button(
@@ -377,10 +387,13 @@ fun AboutScreen(
                                 containerColor = c.coral,
                                 contentColor = readableOn(c.coral)
                             ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1.2f)
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .height(32.dp)
                         ) {
-                            Text("Restore", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Restore", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
@@ -389,15 +402,20 @@ fun AboutScreen(
     }
 
     if (showLogsDialog) {
-        Dialog(onDismissRequest = { showLogsDialog = false }) {
+        Dialog(
+            onDismissRequest = { showLogsDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
             Box(
                 modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .widthIn(max = 268.dp)
                     .fillMaxWidth()
-                    .fillMaxHeight(0.85f)
-                    .clip(RoundedCornerShape(24.dp))
+                    .fillMaxHeight(0.75f)
+                    .clip(RoundedCornerShape(18.dp))
                     .background(c.surface)
-                    .border(1.dp, c.line, RoundedCornerShape(24.dp))
-                    .padding(20.dp)
+                    .border(1.dp, c.line, RoundedCornerShape(18.dp))
+                    .padding(14.dp)
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     Row(
@@ -408,7 +426,7 @@ fun AboutScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(28.dp)
                                     .clip(CircleShape)
                                     .background(iconTintBg(c.accent, c.isDark)),
                                 contentAlignment = Alignment.Center
@@ -417,32 +435,32 @@ fun AboutScreen(
                                     imageVector = Icons.Default.BugReport,
                                     contentDescription = null,
                                     tint = c.accent,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Diagnostic Logs",
                                 color = c.text,
-                                fontSize = 16.sp,
+                                fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
 
                         IconButton(
                             onClick = { showLogsDialog = false },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(24.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Close",
                                 tint = c.muted,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     if (isLoadingLogs) {
                         Box(
@@ -454,7 +472,7 @@ fun AboutScreen(
                             CircularProgressIndicator(
                                 color = c.accent,
                                 strokeWidth = 2.dp,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                     } else {
@@ -462,27 +480,27 @@ fun AboutScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(c.bg)
-                                .border(1.dp, c.lineSoft, RoundedCornerShape(12.dp))
-                                .padding(12.dp)
+                                .border(1.dp, c.lineSoft, RoundedCornerShape(10.dp))
+                                .padding(9.dp)
                                 .verticalScroll(rememberScrollState())
                         ) {
                             Text(
                                 text = logsReportText.ifEmpty { "No diagnostic logs available yet." },
                                 color = c.text,
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
-                                lineHeight = 16.sp
+                                lineHeight = 14.sp
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         OutlinedButton(
                             onClick = {
@@ -495,20 +513,22 @@ fun AboutScreen(
                             },
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = c.coral),
                             border = BorderStroke(1.dp, c.coral.copy(alpha = 0.35f)),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = null,
                                 tint = c.coral,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(12.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
                                 text = "Clear",
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 color = c.coral,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
@@ -526,19 +546,21 @@ fun AboutScreen(
                                 containerColor = c.accent,
                                 contentColor = c.onAccent
                             ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ContentCopy,
                                 contentDescription = null,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(12.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
                                 text = "Copy",
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
@@ -561,19 +583,21 @@ fun AboutScreen(
                             enabled = !isLoadingLogs && logsReportText.isNotEmpty(),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = c.text),
                             border = BorderStroke(1.dp, c.line),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Share,
                                 contentDescription = null,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(12.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
                                 text = "Share",
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 maxLines = 1
                             )
                         }
@@ -825,19 +849,39 @@ fun AboutScreen(
                 iconTint = c.accent,
                 title = "Check for Updates",
                 trailingContent = {
-                    if (isCheckingUpdate) {
-                        CircularProgressIndicator(
-                            color = c.accent,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = c.muted,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(c.surface2)
+                                .border(1.dp, c.line, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 7.5.dp, vertical = 2.5.dp)
+                        ) {
+                            Text(
+                                text = "v${UpdateChecker.CURRENT_VERSION.removePrefix("v").removePrefix("V")}",
+                                color = c.muted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                        if (isCheckingUpdate) {
+                            CircularProgressIndicator(
+                                color = c.accent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = c.muted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 },
                 onClick = {
