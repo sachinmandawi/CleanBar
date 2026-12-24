@@ -313,10 +313,12 @@ fun CleanBarMainShell(
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     Box {
                         Text(
@@ -341,17 +343,11 @@ fun CleanBarMainShell(
                         }
                     }
                     if (seasonalEvent == SeasonalEvent.REPUBLIC_DAY) {
-                        Spacer(modifier = Modifier.width(7.dp))
                         WavingFlagOverlay()
                     }
-                    if (seasonalEvent != SeasonalEvent.NONE) {
-                        Spacer(
-                            modifier = Modifier.width(
-                                if (seasonalEvent == SeasonalEvent.NEW_YEAR) 14.dp else 8.dp
-                            )
-                        )
-                        SeasonalHeaderPill(event = seasonalEvent, isDark = c.isDark)
-                    }
+                }
+                if (seasonalEvent != SeasonalEvent.NONE) {
+                    SeasonalHeaderPill(event = seasonalEvent, isDark = c.isDark)
                 }
             }
 
