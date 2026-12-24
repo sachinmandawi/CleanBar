@@ -87,6 +87,8 @@ fun CleanBarMainShell(
     onRequestPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onOpenAppRules: () -> Unit,
+    onOpenPermissions: () -> Unit,
+    onOpenBackup: () -> Unit,
     onOpenThemes: () -> Unit,
     onOpenDonate: () -> Unit
 ) {
@@ -337,6 +339,8 @@ fun CleanBarMainShell(
                     )
                     MainTab.SETTINGS -> AboutScreen(
                         onBack = { onSelectTab(MainTab.STATUS_BAR) },
+                        onOpenPermissions = onOpenPermissions,
+                        onOpenBackup = onOpenBackup,
                         onOpenThemes = onOpenThemes,
                         onOpenDonate = onOpenDonate,
                         themeModeLabel = themeModeLabel,

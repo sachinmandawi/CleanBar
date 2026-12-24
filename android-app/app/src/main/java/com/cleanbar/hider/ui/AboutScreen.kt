@@ -1,18 +1,13 @@
 package com.cleanbar.hider.ui
 
-import android.app.AlarmManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import android.service.quicksettings.TileService
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,8 +27,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
@@ -41,15 +37,13 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -80,7 +75,6 @@ import com.cleanbar.hider.R
 import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.service.StatusBarTileService
 import com.cleanbar.hider.shizuku.ImmersiveController
-import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.shizuku.SystemTweaksController
 import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
@@ -100,10 +94,14 @@ import kotlinx.coroutines.launch
 
 private const val GITHUB_REPO_URL = "https://github.com/sachinmandawi/CleanBar"
 private const val GITHUB_ISSUES_URL = "https://github.com/sachinmandawi/CleanBar/issues"
+private const val NETCORDON_REPO_URL = "https://github.com/sachinmandawi/NetCordon"
+private const val NOTISPOOL_REPO_URL = "https://github.com/sachinmandawi/Notispool"
 
 @Composable
 fun AboutScreen(
     onBack: () -> Unit,
+    onOpenPermissions: () -> Unit = {},
+    onOpenBackup: () -> Unit = {},
     onOpenThemes: () -> Unit = {},
     onOpenDonate: () -> Unit = {},
     themeModeLabel: String = "Light",
@@ -138,29 +136,17 @@ fun AboutScreen(
         error = c.coral
     )
 
-    fun currentCanExactAlarm(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
-        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-        return am?.canScheduleExactAlarms() ?: false
-    }
-
     var isBatteryOptimized by remember {
-        mutableStateOf(
-            runCatching {
-                val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-                pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
-            }.getOrDefault(false)
-        )
+        mutableStateOf(isIgnoringBatteryOptimizationsCompat(context))
     }
-    var canExactAlarm by remember { mutableStateOf(currentCanExactAlarm()) }
+    var canExactAlarm by remember { mutableStateOf(canScheduleExactAlarmsCompat(context)) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-                isBatteryOptimized = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
-                canExactAlarm = currentCanExactAlarm()
+                isBatteryOptimized = isIgnoringBatteryOptimizationsCompat(context)
+                canExactAlarm = canScheduleExactAlarmsCompat(context)
                 onRefreshShizukuStatus()
             }
         }
@@ -180,104 +166,6 @@ fun AboutScreen(
         coroutineScope.launch {
             delay(2500)
             if (bottomToastMessage == message) bottomToastMessage = null
-        }
-    }
-
-    // Settings export / import (feature: backup). Export writes JSON via SAF,
-    // import reads it back and re-syncs the live status bar state.
-    val exportSettingsLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(PreferencesHelper.exportSettingsJson(context).toByteArray())
-                } ?: error("Could not open file")
-            }.onSuccess {
-                triggerBottomToast("Settings exported")
-            }.onFailure { err ->
-                triggerBottomToast("Export failed: ${err.message ?: "Unknown error"}")
-            }
-        }
-    }
-
-    val importSettingsLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    input.bufferedReader().readText()
-                } ?: error("Could not open file")
-            }.mapCatching { json ->
-                PreferencesHelper.importSettingsJson(context, json).getOrThrow()
-            }.onSuccess {
-                coroutineScope.launch {
-                    runCatching {
-                        // Reconcile schedule alarms with imported settings.
-                        if (PreferencesHelper.isScheduleEnabled(context)) {
-                            ScheduleHelper.scheduleDaily(context)
-                        } else {
-                            ScheduleHelper.cancelDaily(context)
-                        }
-
-                        // Apply the imported visibility FIRST (starting the
-                        // service first would let its start-reconcile race
-                        // this apply). Clear any stale pending up front; a
-                        // failed apply records the desired state as pending
-                        // for reconcile to retry.
-                        PreferencesHelper.setPendingTargetHidden(context, null)
-                        val hadAnyGroup = PreferencesHelper.hasAnyHiddenGroup(context)
-                        val desiredHidden = PreferencesHelper.isTargetHidden(context) && hadAnyGroup
-                        val applyRes = if (desiredHidden) {
-                            ImmersiveController.applyQuietHide(context, refreshPolicy = true)
-                        } else {
-                            ImmersiveController.resetToDefault(context)
-                        }
-                        if (applyRes.isSuccess) {
-                            if (!desiredHidden && PreferencesHelper.isTargetHidden(context)) {
-                                PreferencesHelper.setTargetHidden(context, false)
-                            }
-                        } else {
-                            PreferencesHelper.setPendingTargetHidden(context, desiredHidden)
-                        }
-
-                        if (PreferencesHelper.shouldKeepAlive(context) ||
-                            PreferencesHelper.getPendingTargetHidden(context) != null
-                        ) {
-                            KeepAliveService.startWithRetry(
-                                context,
-                                skipInitialReapply = true,
-                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
-                            )
-                        } else if (KeepAliveService.isRunning) {
-                            KeepAliveService.syncAppRules(context)
-                        } else {
-                            KeepAliveService.stop(context, markVisible = false)
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                            try {
-                                TileService.requestListeningState(
-                                    context,
-                                    ComponentName(context, StatusBarTileService::class.java)
-                                )
-                            } catch (_: Throwable) {
-                            }
-                        }
-                        if (applyRes.isFailure) {
-                            triggerBottomToast(
-                                "Settings imported (status bar sync pending: ${applyRes.exceptionOrNull()?.message ?: "check Shizuku"})"
-                            )
-                        } else {
-                            triggerBottomToast("Settings imported")
-                        }
-                    }.onFailure { err ->
-                        triggerBottomToast("Import sync failed: ${err.message ?: "Unknown error"}")
-                    }
-                }
-            }.onFailure { err ->
-                triggerBottomToast("Import failed: ${err.message ?: "Invalid file"}")
-            }
         }
     }
 
@@ -727,140 +615,94 @@ fun AboutScreen(
             }
         }
 
-        // Themes
+        val grantedCount = listOf(hasShizukuPermission, isBatteryOptimized, canExactAlarm).count { it }
+        val allGranted = grantedCount == 3
+        val permColor = if (allGranted) c.mint else c.amber
+        val permBg = iconTintBg(permColor, c.isDark)
+
+        // Permissions summary entry (opens dedicated Permissions toggle subpage)
+        CleanBarGroupCard {
+            CleanBarActionRow(
+                icon = Icons.Default.Shield,
+                iconBg = permBg,
+                iconTint = permColor,
+                title = "Permissions",
+                trailingContent = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(permBg)
+                                .padding(horizontal = 8.5.dp, vertical = 3.5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(permColor)
+                            )
+                            Text(
+                                text = "$grantedCount/3",
+                                color = permColor,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = c.muted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                },
+                onClick = {
+                    doVibrate(context)
+                    onOpenPermissions()
+                }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Themes & Backup
         CleanBarGroupCard {
             CleanBarActionRow(
                 icon = Icons.Default.Palette,
                 iconBg = iconTintBg(c.accent, c.isDark),
                 iconTint = c.accent,
                 title = "Themes",
-                badgeText = "$themeModeLabel • $activeThemeName",
-                badgeTint = c.accent,
                 showChevron = true,
                 onClick = {
                     doVibrate(context)
                     onOpenThemes()
                 }
             )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // System Permissions
-        CleanBarGroupCard {
-            val shizukuColor = when {
-                hasShizukuPermission -> c.mint
-                isShizukuActive -> c.accent
-                else -> c.amber
-            }
-            val shizukuBadge = when {
-                hasShizukuPermission -> "Active"
-                isShizukuActive -> "Allow"
-                else -> "Stopped"
-            }
-            CleanBarActionRow(
-                icon = Icons.Default.Terminal,
-                iconBg = iconTintBg(shizukuColor, c.isDark),
-                iconTint = shizukuColor,
-                title = "Shizuku Permission",
-                badgeText = shizukuBadge,
-                badgeTint = shizukuColor,
-                onClick = {
-                    doVibrate(context)
-                    if (!isShizukuActive) {
-                        if (ShizukuManager.isShizukuInstalled(context)) {
-                            triggerBottomToast("Please start Shizuku service. Opening Shizuku...")
-                            ShizukuManager.openShizuku(context)
-                        } else {
-                            triggerBottomToast("Shizuku app not found. Opening Play Store...")
-                            ShizukuManager.openShizukuPlayStore(context)
-                        }
-                    } else if (!hasShizukuPermission) {
-                        onRequestShizukuPermission()
-                        triggerBottomToast("Please allow Shizuku popup permission")
-                    } else {
-                        ShizukuManager.openShizuku(context)
-                        triggerBottomToast("To revoke, toggle CleanBar off in Shizuku")
-                    }
-                }
-            )
 
             CleanBarGroupDivider()
 
-            val batteryColor = if (isBatteryOptimized) c.mint else c.amber
             CleanBarActionRow(
-                icon = Icons.Default.Bolt,
-                iconBg = iconTintBg(batteryColor, c.isDark),
-                iconTint = batteryColor,
-                title = "Battery Optimization",
-                badgeText = if (isBatteryOptimized) "Allowed" else "Allow",
-                badgeTint = batteryColor,
+                icon = Icons.Default.Backup,
+                iconBg = iconTintBg(c.mint, c.isDark),
+                iconTint = c.mint,
+                title = "Backup",
+                showChevron = true,
                 onClick = {
                     doVibrate(context)
-                    try {
-                        val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-                        if (pm != null && pm.isIgnoringBatteryOptimizations(context.packageName)) {
-                            triggerBottomToast("Battery optimization already unrestricted")
-                        } else {
-                            try {
-                                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                    data = Uri.parse("package:${context.packageName}")
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                context.startActivity(intent)
-                            } catch (_: Exception) {
-                                val fallbackIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                context.startActivity(fallbackIntent)
-                            }
-                        }
-                    } catch (_: Exception) {
-                        triggerBottomToast("Could not open battery settings")
-                    }
-                }
-            )
-
-            CleanBarGroupDivider()
-
-            val exactAlarmColor = if (canExactAlarm) c.mint else c.amber
-            CleanBarActionRow(
-                icon = Icons.Default.Timer,
-                iconBg = iconTintBg(exactAlarmColor, c.isDark),
-                iconTint = exactAlarmColor,
-                title = "Exact Alarms",
-                badgeText = if (canExactAlarm) "Allowed" else "Allow",
-                badgeTint = exactAlarmColor,
-                onClick = {
-                    doVibrate(context)
-                    if (currentCanExactAlarm()) {
-                        triggerBottomToast("Exact alarms already allowed")
-                    } else {
-                        try {
-                            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                                data = Uri.parse("package:${context.packageName}")
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            context.startActivity(intent)
-                        } catch (_: Exception) {
-                            try {
-                                val fallbackIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                    data = Uri.parse("package:${context.packageName}")
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                context.startActivity(fallbackIntent)
-                            } catch (_: Exception) {
-                                triggerBottomToast("Could not open alarm settings")
-                            }
-                        }
-                    }
+                    onOpenBackup()
                 }
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // Maintenance
+        // Diagnostic Logs & Restore All Defaults
         CleanBarGroupCard {
             CleanBarActionRow(
                 icon = Icons.Default.BugReport,
@@ -881,8 +723,7 @@ fun AboutScreen(
                 iconBg = iconTintBg(c.coral, c.isDark),
                 iconTint = c.coral,
                 title = "Restore All Defaults",
-                badgeText = "Reset",
-                badgeTint = c.coral,
+                showChevron = true,
                 onClick = {
                     doVibrate(context)
                     showRestoreConfirmDialog = true
@@ -890,50 +731,28 @@ fun AboutScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // Backup
-        CleanBarGroupCard {
-            CleanBarActionRow(
-                icon = Icons.Default.Share,
-                iconBg = iconTintBg(c.mint, c.isDark),
-                iconTint = c.mint,
-                title = "Export Settings",
-                badgeText = "JSON",
-                badgeTint = c.muted,
-                onClick = {
-                    doVibrate(context)
-                    runCatching {
-                        exportSettingsLauncher.launch("cleanbar-settings.json")
-                    }.onFailure {
-                        triggerBottomToast("No file picker available")
-                    }
-                }
-            )
-
-            CleanBarGroupDivider()
-
-            CleanBarActionRow(
-                icon = Icons.Default.Restore,
-                iconBg = iconTintBg(c.amber, c.isDark),
-                iconTint = c.amber,
-                title = "Import Settings",
-                showChevron = true,
-                onClick = {
-                    doVibrate(context)
-                    runCatching {
-                        importSettingsLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                    }.onFailure {
-                        triggerBottomToast("No file picker available")
-                    }
-                }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Support (from sachinmandawi/bmc-donate-compose)
-        CleanBarGroupCard {
+        // Donate (subtle warm tint matching approved preview)
+        val donateCardBg = themeCardBg()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            DonatePalette.BmcYellow.copy(alpha = if (c.isDark) 0.11f else 0.16f),
+                            donateCardBg
+                        )
+                    )
+                )
+                .border(
+                    width = 1.dp,
+                    color = DonatePalette.BmcYellow.copy(alpha = if (c.isDark) 0.24f else 0.38f),
+                    shape = RoundedCornerShape(20.dp)
+                )
+        ) {
             CleanBarActionRow(
                 drawableId = R.drawable.ic_buymeacoffee,
                 useRawDrawable = true,
@@ -947,7 +766,56 @@ fun AboutScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // More apps (NetCordon & Notispool)
+        CleanBarGroupCard {
+            CleanBarActionRow(
+                drawableId = R.drawable.ic_netcordon_promo,
+                useRawDrawable = true,
+                rawDrawableSize = 36.dp,
+                iconBg = Color.Transparent,
+                title = "NetCordon",
+                subtitle = "Rootless firewall via Shizuku",
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        tint = c.muted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                onClick = {
+                    doVibrate(context)
+                    openExternalUrl(context, NETCORDON_REPO_URL)
+                }
+            )
+
+            CleanBarGroupDivider()
+
+            CleanBarActionRow(
+                drawableId = R.drawable.ic_notispool_promo,
+                useRawDrawable = true,
+                rawDrawableSize = 36.dp,
+                iconBg = Color.Transparent,
+                title = "Notispool",
+                subtitle = "Notification history & recovery",
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        tint = c.muted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                onClick = {
+                    doVibrate(context)
+                    openExternalUrl(context, NOTISPOOL_REPO_URL)
+                }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
 
         // About
         CleanBarGroupCard {
@@ -964,9 +832,11 @@ fun AboutScreen(
                             modifier = Modifier.size(16.dp)
                         )
                     } else {
-                        CleanBarBadge(
-                            text = "v${UpdateChecker.CURRENT_VERSION}",
-                            tint = c.muted
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = c.muted,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 },

@@ -29,9 +29,11 @@ import androidx.core.view.WindowCompat
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.ui.AboutScreen
 import com.cleanbar.hider.ui.AppRulesScreen
+import com.cleanbar.hider.ui.BackupScreen
 import com.cleanbar.hider.ui.CleanBarMainShell
 import com.cleanbar.hider.ui.DonatePage
 import com.cleanbar.hider.ui.MainTab
+import com.cleanbar.hider.ui.PermissionsScreen
 import com.cleanbar.hider.ui.ThemesScreen
 import com.cleanbar.hider.ui.theme.CleanBarTheme
 import com.cleanbar.hider.ui.tintedInsetBg
@@ -43,6 +45,8 @@ import rikka.shizuku.Shizuku
 enum class AppScreen {
     MAIN,
     APP_RULES,
+    PERMISSIONS,
+    BACKUP,
     THEMES,
     DONATE
 }
@@ -190,6 +194,8 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onRequestNotificationPermission = { requestNotificationPermission() },
                                     onOpenAppRules = { currentScreen = AppScreen.APP_RULES },
+                                    onOpenPermissions = { currentScreen = AppScreen.PERMISSIONS },
+                                    onOpenBackup = { currentScreen = AppScreen.BACKUP },
                                     onOpenThemes = { currentScreen = AppScreen.THEMES },
                                     onOpenDonate = { currentScreen = AppScreen.DONATE }
                                 )
@@ -203,6 +209,28 @@ class MainActivity : ComponentActivity() {
                                     onRequestNotificationPermission = { requestNotificationPermission() },
                                     onBack = {
                                         selectedTab = MainTab.STATUS_BAR
+                                        currentScreen = AppScreen.MAIN
+                                    }
+                                )
+                            }
+                            AppScreen.PERMISSIONS -> {
+                                PermissionsScreen(
+                                    isShizukuActive = isShizukuActive,
+                                    hasShizukuPermission = hasShizukuPermission,
+                                    onRequestShizukuPermission = {
+                                        ShizukuManager.requestPermission(requestPermissionResultListener)
+                                    },
+                                    onRefreshShizukuStatus = { checkShizukuStatus() },
+                                    onBack = {
+                                        selectedTab = MainTab.SETTINGS
+                                        currentScreen = AppScreen.MAIN
+                                    }
+                                )
+                            }
+                            AppScreen.BACKUP -> {
+                                BackupScreen(
+                                    onBack = {
+                                        selectedTab = MainTab.SETTINGS
                                         currentScreen = AppScreen.MAIN
                                     }
                                 )

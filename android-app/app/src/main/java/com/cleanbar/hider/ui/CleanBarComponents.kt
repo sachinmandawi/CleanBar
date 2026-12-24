@@ -443,6 +443,7 @@ fun CleanBarActionRow(
     iconBg: Color,
     iconTint: Color = Color.Unspecified,
     useRawDrawable: Boolean = false,
+    rawDrawableSize: androidx.compose.ui.unit.Dp = 20.dp,
     title: String,
     subtitle: String? = null,
     badgeText: String? = null,
@@ -480,7 +481,7 @@ fun CleanBarActionRow(
                         Image(
                             painter = painterResource(id = drawableId),
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(rawDrawableSize)
                         )
                     } else {
                         Icon(
