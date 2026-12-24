@@ -365,7 +365,11 @@ class KeepAliveService : Service() {
                         refreshQsTile()
                         if (res.isFailure || PreferencesHelper.shouldKeepAlive(this@KeepAliveService)) {
                             withContext(Dispatchers.Main) {
-                                startInForeground()
+                                if (!startInForeground()) {
+                                    isRunning = false
+                                    stopSelf()
+                                    return@withContext
+                                }
                                 startShadeWatcher()
                                 startPeriodicWatcher()
                                 startAppRuleWatcher(immediate = true)
@@ -393,7 +397,11 @@ class KeepAliveService : Service() {
                         refreshQsTile()
                         if (resetFailed || PreferencesHelper.shouldKeepAlive(this@KeepAliveService)) {
                             withContext(Dispatchers.Main) {
-                                startInForeground()
+                                if (!startInForeground()) {
+                                    isRunning = false
+                                    stopSelf()
+                                    return@withContext
+                                }
                                 startShadeWatcher()
                                 startPeriodicWatcher()
                             }
@@ -418,7 +426,11 @@ class KeepAliveService : Service() {
                             AppLogger.w("KeepAliveService", "Stop-all restore failed, keeping pending show")
                             refreshQsTile()
                             withContext(Dispatchers.Main) {
-                                startInForeground()
+                                if (!startInForeground()) {
+                                    isRunning = false
+                                    stopSelf()
+                                    return@withContext
+                                }
                                 startPeriodicWatcher()
                             }
                         }
@@ -442,7 +454,11 @@ class KeepAliveService : Service() {
                         }
                     }
                     withContext(Dispatchers.Main) {
-                        startInForeground()
+                        if (!startInForeground()) {
+                            isRunning = false
+                            stopSelf()
+                            return@withContext
+                        }
                         startPeriodicWatcher()
                     }
                 } catch (_: Throwable) {

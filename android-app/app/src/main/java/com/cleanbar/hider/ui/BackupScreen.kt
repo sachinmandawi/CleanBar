@@ -21,8 +21,10 @@ import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleHelper
 import com.sachinmandawi.themes.AppThemePalette
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun BackupScreen(
@@ -33,6 +35,7 @@ fun BackupScreen(
     val c = AppThemePalette
 
     var toastMessage by remember { mutableStateOf<String?>(null) }
+    var isBusy by remember { mutableStateOf(false) }
 
     fun showToast(msg: String) {
         toastMessage = msg
@@ -45,15 +48,23 @@ fun BackupScreen(
     val exportSettingsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(PreferencesHelper.exportSettingsJson(context).toByteArray())
-                } ?: error("Could not open file")
-            }.onSuccess {
-                showToast("Settings exported")
-            }.onFailure { err ->
-                showToast("Export failed: ${err.message ?: "Unknown error"}")
+        if (uri != null && !isBusy) {
+            isBusy = true
+            coroutineScope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val json = PreferencesHelper.exportSettingsJson(context)
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(json.toByteArray())
+                        } ?: error("Could not open file")
+                    }
+                }
+                isBusy = false
+                res.onSuccess {
+                    showToast("Settings exported")
+                }.onFailure { err ->
+                    showToast("Export failed: ${err.message ?: "Unknown error"}")
+                }
             }
         }
     }
@@ -61,60 +72,69 @@ fun BackupScreen(
     val importSettingsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    input.bufferedReader().readText()
-                } ?: error("Could not open file")
-            }.mapCatching { json ->
-                PreferencesHelper.importSettingsJson(context, json).getOrThrow()
-            }.onSuccess {
-                coroutineScope.launch {
+        if (uri != null && !isBusy) {
+            isBusy = true
+            coroutineScope.launch {
+                val importRes = withContext(Dispatchers.IO) {
                     runCatching {
-                        if (PreferencesHelper.isScheduleEnabled(context)) {
-                            ScheduleHelper.scheduleDaily(context)
-                        } else {
-                            ScheduleHelper.cancelDaily(context)
-                        }
-
-                        PreferencesHelper.setPendingTargetHidden(context, null)
-                        val hadAnyGroup = PreferencesHelper.hasAnyHiddenGroup(context)
-                        val desiredHidden = PreferencesHelper.isTargetHidden(context) && hadAnyGroup
-                        val applyRes = if (desiredHidden) {
-                            ImmersiveController.applyQuietHide(context, refreshPolicy = true)
-                        } else {
-                            ImmersiveController.resetToDefault(context)
-                        }
-                        if (applyRes.isSuccess) {
-                            if (!desiredHidden && PreferencesHelper.isTargetHidden(context)) {
-                                PreferencesHelper.setTargetHidden(context, false)
+                        val json = context.contentResolver.openInputStream(uri)?.use { input ->
+                            input.bufferedReader().readText()
+                        } ?: error("Could not open file")
+                        PreferencesHelper.importSettingsJson(context, json).getOrThrow()
+                    }
+                }
+                importRes.onSuccess {
+                    val syncRes = withContext(Dispatchers.IO) {
+                        runCatching {
+                            if (PreferencesHelper.isScheduleEnabled(context)) {
+                                ScheduleHelper.scheduleDaily(context)
+                            } else {
+                                ScheduleHelper.cancelDaily(context)
                             }
-                        } else {
-                            PreferencesHelper.setPendingTargetHidden(context, desiredHidden)
-                        }
 
-                        if (PreferencesHelper.shouldKeepAlive(context) ||
-                            PreferencesHelper.getPendingTargetHidden(context) != null
-                        ) {
-                            KeepAliveService.startWithRetry(
-                                context,
-                                skipInitialReapply = true,
-                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
-                            )
-                        } else if (KeepAliveService.isRunning) {
-                            KeepAliveService.syncAppRules(context)
-                        } else {
-                            KeepAliveService.stop(context, markVisible = false)
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                            try {
-                                TileService.requestListeningState(
+                            PreferencesHelper.setPendingTargetHidden(context, null)
+                            val hadAnyGroup = PreferencesHelper.hasAnyHiddenGroup(context)
+                            val desiredHidden = PreferencesHelper.isTargetHidden(context) && hadAnyGroup
+                            val applyRes = if (desiredHidden) {
+                                ImmersiveController.applyQuietHide(context, refreshPolicy = true)
+                            } else {
+                                ImmersiveController.resetToDefault(context)
+                            }
+                            if (applyRes.isSuccess) {
+                                if (!desiredHidden && PreferencesHelper.isTargetHidden(context)) {
+                                    PreferencesHelper.setTargetHidden(context, false)
+                                }
+                            } else {
+                                PreferencesHelper.setPendingTargetHidden(context, desiredHidden)
+                            }
+
+                            if (PreferencesHelper.shouldKeepAlive(context) ||
+                                PreferencesHelper.getPendingTargetHidden(context) != null
+                            ) {
+                                KeepAliveService.startWithRetry(
                                     context,
-                                    ComponentName(context, StatusBarTileService::class.java)
+                                    skipInitialReapply = true,
+                                    syncAppRules = PreferencesHelper.isAppRulesActive(context)
                                 )
-                            } catch (_: Throwable) {
+                            } else if (KeepAliveService.isRunning) {
+                                KeepAliveService.syncAppRules(context)
+                            } else {
+                                KeepAliveService.stop(context, markVisible = false)
                             }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                try {
+                                    TileService.requestListeningState(
+                                        context,
+                                        ComponentName(context, StatusBarTileService::class.java)
+                                    )
+                                } catch (_: Throwable) {
+                                }
+                            }
+                            applyRes
                         }
+                    }
+                    isBusy = false
+                    syncRes.onSuccess { applyRes ->
                         if (applyRes.isFailure) {
                             showToast(
                                 "Settings imported (status bar sync pending: ${applyRes.exceptionOrNull()?.message ?: "check Shizuku"})"
@@ -125,9 +145,10 @@ fun BackupScreen(
                     }.onFailure { err ->
                         showToast("Import sync failed: ${err.message ?: "Unknown error"}")
                     }
+                }.onFailure { err ->
+                    isBusy = false
+                    showToast("Import failed: ${err.message ?: "Invalid file"}")
                 }
-            }.onFailure { err ->
-                showToast("Import failed: ${err.message ?: "Invalid file"}")
             }
         }
     }
