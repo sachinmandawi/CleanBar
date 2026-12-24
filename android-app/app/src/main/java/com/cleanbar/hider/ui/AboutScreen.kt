@@ -797,6 +797,7 @@ fun AboutScreen(
         Spacer(modifier = Modifier.height(10.dp))
 
         // More apps (NetCordon & Notispool)
+        CleanBarSectionTitle("More apps")
         CleanBarGroupCard {
             CleanBarActionRow(
                 drawableId = R.drawable.ic_netcordon_promo,
