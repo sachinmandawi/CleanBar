@@ -184,7 +184,7 @@ fun AboutScreen(
     }
 
     fun startUpdateDownload(card: UpdateCardInfo) {
-        if (!card.downloadUrl.endsWith(".apk", ignoreCase = true)) {
+        if (!UpdateNotificationHelper.isDirectApkDownloadUrl(card.downloadUrl)) {
             openExternalUrl(context, card.htmlUrl.ifBlank { card.downloadUrl })
             updateDialogState = UpdateDialogState.Hidden
             return

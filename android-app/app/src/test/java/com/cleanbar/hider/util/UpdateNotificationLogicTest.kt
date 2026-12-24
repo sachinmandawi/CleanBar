@@ -4,6 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class UpdateNotificationLogicTest {
 
@@ -59,5 +62,58 @@ class UpdateNotificationLogicTest {
         assertEquals(50, UpdateNotificationHelper.computeDownloadPercent(500L, 1_000L))
         assertEquals(100, UpdateNotificationHelper.computeDownloadPercent(1_200L, 1_000L))
         assertEquals(0, UpdateNotificationHelper.computeDownloadPercent(-5L, 1_000L))
+    }
+
+    @Test
+    fun shouldCheckForInAppDialog_handlesCooldownAndClockRollback() {
+        val dayMs = UpdateNotificationHelper.IN_APP_UPDATE_CHECK_INTERVAL_MS
+        assertEquals(24L * 60L * 60L * 1000L, dayMs)
+        assertTrue(UpdateNotificationHelper.shouldCheckForInAppDialog(nowMs = 1_000L, lastCheckMs = 0L))
+        val base = 1_700_000_000_000L
+        assertFalse(UpdateNotificationHelper.shouldCheckForInAppDialog(nowMs = base + dayMs - 1L, lastCheckMs = base))
+        assertTrue(UpdateNotificationHelper.shouldCheckForInAppDialog(nowMs = base + dayMs, lastCheckMs = base))
+        assertTrue(UpdateNotificationHelper.shouldCheckForInAppDialog(nowMs = base - 10_000L, lastCheckMs = base))
+    }
+
+    @Test
+    fun isDirectApkDownloadUrl_requiresHttpsAndApkPath() {
+        assertTrue(UpdateNotificationHelper.isDirectApkDownloadUrl("https://github.com/sachinmandawi/CleanBar/releases/download/v1.14.7/CleanBar-v1.14.7.apk"))
+        assertTrue(UpdateNotificationHelper.isDirectApkDownloadUrl("https://objects.githubusercontent.com/app.APK?response-content-disposition=attachment"))
+        assertFalse(UpdateNotificationHelper.isDirectApkDownloadUrl("http://example.com/CleanBar.apk"))
+        assertFalse(UpdateNotificationHelper.isDirectApkDownloadUrl("https://github.com/sachinmandawi/CleanBar/releases/latest"))
+        assertFalse(UpdateNotificationHelper.isDirectApkDownloadUrl("javascript:alert(1)"))
+    }
+
+    @Test
+    fun isValidDownloadedApk_validatesSizeAndManifestEntry() {
+        val tempDir = File(System.getProperty("java.io.tmpdir"), "cleanbar-apk-test-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val emptyFile = File(tempDir, "empty.apk").apply { createNewFile() }
+            assertFalse(UpdateChecker.isValidDownloadedApk(emptyFile, 0L, -1L, null))
+
+            val corruptFile = File(tempDir, "corrupt.apk").apply { writeText("not a zip") }
+            assertFalse(UpdateChecker.isValidDownloadedApk(corruptFile, corruptFile.length(), corruptFile.length(), null))
+
+            val zipNoManifest = File(tempDir, "no-manifest.apk")
+            ZipOutputStream(zipNoManifest.outputStream()).use { zos ->
+                zos.putNextEntry(ZipEntry("other.txt"))
+                zos.write("hello".toByteArray())
+                zos.closeEntry()
+            }
+            assertFalse(UpdateChecker.isValidDownloadedApk(zipNoManifest, zipNoManifest.length(), zipNoManifest.length(), null))
+
+            val validApk = File(tempDir, "valid.apk")
+            ZipOutputStream(validApk.outputStream()).use { zos ->
+                zos.putNextEntry(ZipEntry("AndroidManifest.xml"))
+                zos.write(byteArrayOf(1, 2, 3, 4))
+                zos.closeEntry()
+            }
+            assertTrue(UpdateChecker.isValidDownloadedApk(validApk, validApk.length(), validApk.length(), null))
+            assertTrue(UpdateChecker.isValidDownloadedApk(validApk, validApk.length(), -1L, null))
+            assertFalse(UpdateChecker.isValidDownloadedApk(validApk, validApk.length(), validApk.length() + 10L, null))
+            assertTrue(UpdateChecker.isValidDownloadedApk(validApk, validApk.length(), validApk.length() + 10L, "gzip"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

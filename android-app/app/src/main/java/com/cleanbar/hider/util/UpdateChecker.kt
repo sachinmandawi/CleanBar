@@ -10,6 +10,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.zip.ZipFile
 
 object UpdateChecker {
 
@@ -151,9 +152,30 @@ object UpdateChecker {
         if (total > 0L) onProgress((done.toFloat() / total.toFloat()).coerceIn(0f, 1f))
     }
 
+    internal fun isValidDownloadedApk(
+        file: File,
+        downloadedBytes: Long,
+        expectedTotalBytes: Long,
+        contentEncoding: String?
+    ): Boolean {
+        if (downloadedBytes <= 0L || !file.exists() || !file.isFile) return false
+        if (file.length() != downloadedBytes) return false
+        val isIdentityEncoding = contentEncoding.isNullOrBlank() ||
+            contentEncoding.equals("identity", ignoreCase = true)
+        if (expectedTotalBytes > 0L && isIdentityEncoding && downloadedBytes != expectedTotalBytes) {
+            return false
+        }
+        return try {
+            ZipFile(file).use { zip -> zip.getEntry("AndroidManifest.xml") != null }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /**
      * Downloads the release APK into cache/updates and reports throttled byte progress
-     * on the main thread. Deletes partial files on error or cancellation.
+     * on the main thread. Writes to a temp file, validates APK integrity, and deletes
+     * partial files on error or cancellation.
      */
     suspend fun downloadUpdateWithProgress(
         context: Context,
@@ -163,6 +185,7 @@ object UpdateChecker {
         var connection: HttpURLConnection? = null
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val outFile = File(dir, "cleanbar-update.apk")
+        val tempFile = File(dir, "cleanbar-update.apk.part")
         try {
             var currentUrl = downloadUrl
             if (!currentUrl.startsWith("https://", ignoreCase = true)) {
@@ -209,10 +232,11 @@ object UpdateChecker {
             }
 
             val total = finalConn.contentLengthLong
+            val encoding = finalConn.contentEncoding
             var downloaded = 0L
             var lastReportAt = 0L
             finalConn.inputStream.use { input ->
-                outFile.outputStream().use { out ->
+                tempFile.outputStream().use { out ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         val read = input.read(buffer)
@@ -232,16 +256,25 @@ object UpdateChecker {
                     }
                 }
             }
+            if (!isValidDownloadedApk(tempFile, downloaded, total, encoding)) {
+                tempFile.delete()
+                return@withContext Result.failure(Exception("Downloaded update package is incomplete or corrupted"))
+            }
+            if (outFile.exists()) outFile.delete()
+            if (!tempFile.renameTo(outFile)) {
+                tempFile.copyTo(outFile, overwrite = true)
+                tempFile.delete()
+            }
             val finalTotal = if (total > 0L) total else downloaded
             withContext(Dispatchers.Main) {
                 onProgress(downloaded, finalTotal)
             }
             Result.success(outFile)
         } catch (e: CancellationException) {
-            outFile.delete()
+            tempFile.delete()
             throw e
         } catch (e: Exception) {
-            outFile.delete()
+            tempFile.delete()
             Result.failure(e)
         } finally {
             connection?.disconnect()

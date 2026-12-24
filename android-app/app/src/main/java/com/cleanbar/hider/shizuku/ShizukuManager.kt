@@ -110,7 +110,13 @@ object ShizukuManager {
 
     fun requestPermission(listener: Shizuku.OnRequestPermissionResultListener) {
         if (!isShizukuAvailable()) return
-        if (Shizuku.isPreV11()) return
+        val isPreV11 = try {
+            Shizuku.isPreV11()
+        } catch (e: Throwable) {
+            AppLogger.w("ShizukuManager", "Failed to query Shizuku version", e)
+            return
+        }
+        if (isPreV11) return
 
         try {
             Shizuku.removeRequestPermissionResultListener(listener)

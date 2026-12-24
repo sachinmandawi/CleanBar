@@ -29,13 +29,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
-import androidx.lifecycle.lifecycleScope
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.util.AppLogger
-import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.UpdateChecker
 import com.cleanbar.hider.util.UpdateNotificationHelper
-import kotlinx.coroutines.launch
 import java.io.File
 import com.cleanbar.hider.ui.AboutScreen
 import com.cleanbar.hider.ui.AppRulesScreen
@@ -134,14 +131,6 @@ class MainActivity : ComponentActivity() {
 
         handleInstallUpdateIntent(intent)
         UpdateNotificationHelper.schedulePeriodicCheck(applicationContext)
-        val nowMs = System.currentTimeMillis()
-        val lastCheckMs = PreferencesHelper.getLastUpdateCheckMs(applicationContext)
-        val updateNotifsEnabled = PreferencesHelper.isUpdateNotificationsEnabled(applicationContext)
-        if (UpdateNotificationHelper.shouldCheckForUpdate(nowMs, lastCheckMs, updateNotifsEnabled)) {
-            lifecycleScope.launch {
-                UpdateNotificationHelper.checkAndNotifyIfNeeded(applicationContext)
-            }
-        }
 
         setContent {
             val themePrefs = remember { ThemePreferences(applicationContext) }

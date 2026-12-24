@@ -47,6 +47,7 @@ object PreferencesHelper {
     private const val KEY_APP_RULES_ENABLED = "key_app_rules_enabled"
     private const val KEY_APP_RULES_MODE = "key_app_rules_mode"
     private const val KEY_LAST_UPDATE_CHECK_MS = "key_last_update_check_ms"
+    private const val KEY_LAST_UPDATE_NOTIF_CHECK_MS = "key_last_update_notif_check_ms"
     private const val KEY_LAST_SEEN_WHATS_NEW = "key_last_seen_whats_new_version"
     private const val KEY_UPDATE_NOTIFICATIONS_ENABLED = "key_update_notifications_enabled"
     private const val KEY_LAST_NOTIFIED_UPDATE_VERSION = "key_last_notified_update_version"
@@ -496,6 +497,13 @@ object PreferencesHelper {
         getPrefs(context).edit().putLong(KEY_LAST_UPDATE_CHECK_MS, value).apply()
     }
 
+    fun getLastUpdateNotifCheckMs(context: Context): Long =
+        getPrefs(context).getLong(KEY_LAST_UPDATE_NOTIF_CHECK_MS, 0L)
+
+    fun setLastUpdateNotifCheckMs(context: Context, value: Long) {
+        getPrefs(context).edit().putLong(KEY_LAST_UPDATE_NOTIF_CHECK_MS, value).apply()
+    }
+
     fun getLastSeenWhatsNewVersion(context: Context): String? =
         getPrefs(context).getString(KEY_LAST_SEEN_WHATS_NEW, null)
 
@@ -775,6 +783,7 @@ object PreferencesHelper {
             .remove(KEY_APP_RULES_MODE)
             .remove(KEY_SINGLE_ICON_EXPANDED)
             .remove(KEY_LAST_UPDATE_CHECK_MS)
+            .remove(KEY_LAST_UPDATE_NOTIF_CHECK_MS)
             .remove(KEY_LAST_SEEN_WHATS_NEW)
             .remove(KEY_PENDING_TARGET_HIDDEN)
             .remove(KEY_PENDING_SET_AT_MS)

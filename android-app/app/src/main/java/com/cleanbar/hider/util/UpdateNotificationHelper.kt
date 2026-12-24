@@ -11,16 +11,21 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.cleanbar.hider.BuildConfig
 import com.cleanbar.hider.MainActivity
 import com.cleanbar.hider.R
 import com.cleanbar.hider.receiver.UpdateNotificationReceiver
+import kotlinx.coroutines.sync.Mutex
 import java.io.File
 
 object UpdateNotificationHelper {
 
     const val UPDATE_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
+    const val IN_APP_UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+    private const val RELEASES_FALLBACK_URL = "https://github.com/sachinmandawi/CleanBar/releases/latest"
+    private val checkMutex = Mutex()
 
     const val CHANNEL_ID = "app_updates"
     const val CHANNEL_NAME = "App Updates"
@@ -56,6 +61,22 @@ object UpdateNotificationHelper {
         return (nowMs - lastCheckMs) >= UPDATE_CHECK_INTERVAL_MS
     }
 
+    internal fun shouldCheckForInAppDialog(
+        nowMs: Long,
+        lastCheckMs: Long
+    ): Boolean {
+        if (lastCheckMs <= 0L) return true
+        if (nowMs < lastCheckMs) return true
+        return (nowMs - lastCheckMs) >= IN_APP_UPDATE_CHECK_INTERVAL_MS
+    }
+
+    internal fun isDirectApkDownloadUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("https://", ignoreCase = true)) return false
+        val pathOnly = trimmed.substringBefore('?').substringBefore('#')
+        return pathOnly.endsWith(".apk", ignoreCase = true)
+    }
+
     internal fun shouldNotifyForVersion(
         latestTag: String,
         currentVersion: String,
@@ -77,14 +98,26 @@ object UpdateNotificationHelper {
     }
 
     fun canPostNotifications(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return false
+            }
         }
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            val channel = nm?.getNotificationChannel(CHANNEL_ID)
+            if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
+                return false
+            }
+        }
+        return true
     }
 
     fun ensureChannel(context: Context) {
@@ -185,7 +218,7 @@ object UpdateNotificationHelper {
         latestTag: String,
         downloadUrl: String
     ): Boolean {
-        val updateActionPi = if (downloadUrl.endsWith(".apk", ignoreCase = true)) {
+        val updateActionPi = if (isDirectApkDownloadUrl(downloadUrl)) {
             val downloadIntent = Intent(context, UpdateNotificationReceiver::class.java).apply {
                 action = ACTION_DOWNLOAD_UPDATE
                 putExtra(EXTRA_DOWNLOAD_URL, downloadUrl)
@@ -198,7 +231,15 @@ object UpdateNotificationHelper {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         } else {
-            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)).apply {
+            val safeBrowserUrl = if (
+                downloadUrl.startsWith("https://", ignoreCase = true) ||
+                downloadUrl.startsWith("http://", ignoreCase = true)
+            ) {
+                downloadUrl
+            } else {
+                RELEASES_FALLBACK_URL
+            }
+            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(safeBrowserUrl)).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
             PendingIntent.getActivity(
@@ -325,37 +366,49 @@ object UpdateNotificationHelper {
         }
     }
 
-    suspend fun checkAndNotifyIfNeeded(context: Context) {
+    internal fun notifyIfNeeded(context: Context, update: UpdateChecker.UpdateResult): Boolean {
         val appContext = context.applicationContext
-        val enabled = PreferencesHelper.isUpdateNotificationsEnabled(appContext)
-        val nowMs = System.currentTimeMillis()
-        val lastCheckMs = PreferencesHelper.getLastUpdateCheckMs(appContext)
-        if (!shouldCheckForUpdate(nowMs, lastCheckMs, enabled)) return
+        val stillEnabled = PreferencesHelper.isUpdateNotificationsEnabled(appContext)
+        val lastNotified = PreferencesHelper.getLastNotifiedUpdateVersion(appContext)
+        if (!update.hasUpdate ||
+            !shouldNotifyForVersion(
+                latestTag = update.latestVersion,
+                currentVersion = UpdateChecker.CURRENT_VERSION,
+                lastNotifiedTag = lastNotified,
+                enabled = stillEnabled
+            )
+        ) {
+            return false
+        }
+        val posted = showUpdateAvailable(
+            context = appContext,
+            latestTag = update.latestVersion,
+            downloadUrl = update.downloadUrl
+        )
+        if (posted) {
+            PreferencesHelper.setLastNotifiedUpdateVersion(appContext, update.latestVersion)
+        }
+        return posted
+    }
 
-        val result = UpdateChecker.checkForUpdates(UpdateChecker.CURRENT_VERSION)
-        result.onSuccess { update ->
-            PreferencesHelper.setLastUpdateCheckMs(appContext, System.currentTimeMillis())
-            val stillEnabled = PreferencesHelper.isUpdateNotificationsEnabled(appContext)
-            val lastNotified = PreferencesHelper.getLastNotifiedUpdateVersion(appContext)
-            if (update.hasUpdate &&
-                shouldNotifyForVersion(
-                    latestTag = update.latestVersion,
-                    currentVersion = UpdateChecker.CURRENT_VERSION,
-                    lastNotifiedTag = lastNotified,
-                    enabled = stillEnabled
-                )
-            ) {
-                val posted = showUpdateAvailable(
-                    context = appContext,
-                    latestTag = update.latestVersion,
-                    downloadUrl = update.downloadUrl
-                )
-                if (posted) {
-                    PreferencesHelper.setLastNotifiedUpdateVersion(appContext, update.latestVersion)
-                }
+    suspend fun checkAndNotifyIfNeeded(context: Context) {
+        if (!checkMutex.tryLock()) return
+        try {
+            val appContext = context.applicationContext
+            val enabled = PreferencesHelper.isUpdateNotificationsEnabled(appContext)
+            val nowMs = System.currentTimeMillis()
+            val lastCheckMs = PreferencesHelper.getLastUpdateNotifCheckMs(appContext)
+            if (!shouldCheckForUpdate(nowMs, lastCheckMs, enabled)) return
+
+            val result = UpdateChecker.checkForUpdates(UpdateChecker.CURRENT_VERSION)
+            result.onSuccess { update ->
+                PreferencesHelper.setLastUpdateNotifCheckMs(appContext, System.currentTimeMillis())
+                notifyIfNeeded(appContext, update)
+            }.onFailure { err ->
+                AppLogger.w("UpdateNotifier", "Background update check failed: ${err.message}")
             }
-        }.onFailure { err ->
-            AppLogger.w("UpdateNotifier", "Background update check failed: ${err.message}")
+        } finally {
+            checkMutex.unlock()
         }
     }
 }

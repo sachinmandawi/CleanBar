@@ -35,6 +35,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.abs
@@ -478,12 +481,18 @@ fun SeasonalParticlesOverlay(
 @Composable
 private fun rememberFrameClockSeconds(): androidx.compose.runtime.State<Float> {
     val timeSec = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        var startNanos = -1L
-        while (true) {
-            withFrameNanos { frameNanos ->
-                if (startNanos < 0L) startNanos = frameNanos
-                timeSec.floatValue = (frameNanos - startNanos) / 1_000_000_000f
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastNanos = 0L
+            while (true) {
+                withFrameNanos { frameNanos ->
+                    if (lastNanos != 0L) {
+                        val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                        timeSec.floatValue += dt
+                    }
+                    lastNanos = frameNanos
+                }
             }
         }
     }

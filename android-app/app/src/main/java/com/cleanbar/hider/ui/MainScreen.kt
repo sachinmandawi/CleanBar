@@ -57,6 +57,7 @@ import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.UpdateChecker
+import com.cleanbar.hider.util.UpdateNotificationHelper
 import com.sachinmandawi.themes.AppThemeMeta
 import com.sachinmandawi.themes.AppThemePalette
 import com.sachinmandawi.themes.themeScreenWallpaper
@@ -140,7 +141,7 @@ fun CleanBarMainShell(
     )
 
     fun startUpdateDownload(card: UpdateCardInfo) {
-        if (!card.downloadUrl.endsWith(".apk", ignoreCase = true)) {
+        if (!UpdateNotificationHelper.isDirectApkDownloadUrl(card.downloadUrl)) {
             openExternalUrl(context, card.htmlUrl.ifBlank { card.downloadUrl })
             updateDialogState = UpdateDialogState.Hidden
             return
@@ -164,25 +165,43 @@ fun CleanBarMainShell(
         }
     }
 
-    // 24h background update check
+    // Single coordinated launch update check (24h in-app dialog + 12h notification check)
     LaunchedEffect(Unit) {
         val now = System.currentTimeMillis()
-        val last = PreferencesHelper.getLastUpdateCheckMs(context)
-        if (now - last < 24L * 60L * 60L * 1000L) return@LaunchedEffect
+        val lastDialogCheck = PreferencesHelper.getLastUpdateCheckMs(context)
+        val needDialogCheck = UpdateNotificationHelper.shouldCheckForInAppDialog(now, lastDialogCheck)
+        val lastNotifCheck = PreferencesHelper.getLastUpdateNotifCheckMs(context)
+        val notifsEnabled = PreferencesHelper.isUpdateNotificationsEnabled(context)
+        val needNotifCheck = UpdateNotificationHelper.shouldCheckForUpdate(now, lastNotifCheck, notifsEnabled)
+        if (!needDialogCheck && !needNotifCheck) return@LaunchedEffect
+
         val res = UpdateChecker.checkForUpdates(UpdateChecker.CURRENT_VERSION)
-        // Only start the 24h cooldown on a successful check; a transient
+        // Only start cooldowns on a successful check; a transient
         // offline/GitHub failure must retry on the next launch.
         res.onSuccess { update ->
-            PreferencesHelper.setLastUpdateCheckMs(context, System.currentTimeMillis())
+            val checkedAt = System.currentTimeMillis()
+            if (needDialogCheck) {
+                PreferencesHelper.setLastUpdateCheckMs(context, checkedAt)
+            }
+            if (needNotifCheck || (needDialogCheck && notifsEnabled)) {
+                PreferencesHelper.setLastUpdateNotifCheckMs(context, checkedAt)
+            }
             if (update.hasUpdate) {
-                updateDialogState = UpdateDialogState.Available(
-                    UpdateCardInfo(
-                        latestVersion = update.latestVersion,
-                        downloadUrl = update.downloadUrl,
-                        releaseNotes = update.releaseNotes,
-                        htmlUrl = "https://github.com/sachinmandawi/CleanBar/releases/latest"
+                if (needDialogCheck) {
+                    if (notifsEnabled) {
+                        PreferencesHelper.setLastNotifiedUpdateVersion(context, update.latestVersion)
+                    }
+                    updateDialogState = UpdateDialogState.Available(
+                        UpdateCardInfo(
+                            latestVersion = update.latestVersion,
+                            downloadUrl = update.downloadUrl,
+                            releaseNotes = update.releaseNotes,
+                            htmlUrl = "https://github.com/sachinmandawi/CleanBar/releases/latest"
+                        )
                     )
-                )
+                } else if (needNotifCheck) {
+                    UpdateNotificationHelper.notifyIfNeeded(context, update)
+                }
             }
         }
     }

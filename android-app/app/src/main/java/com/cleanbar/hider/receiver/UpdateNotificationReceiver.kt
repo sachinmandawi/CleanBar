@@ -8,14 +8,21 @@ import com.cleanbar.hider.util.UpdateChecker
 import com.cleanbar.hider.util.UpdateNotificationHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 
 class UpdateNotificationReceiver : BroadcastReceiver() {
 
     companion object {
+        private const val BROADCAST_TIMEOUT_MS = 8_500L
+        private const val DOWNLOAD_TIMEOUT_MS = 120_000L
         private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         @Volatile
@@ -31,11 +38,16 @@ class UpdateNotificationReceiver : BroadcastReceiver() {
                 val pendingResult = goAsync()
                 downloadScope.launch {
                     try {
-                        UpdateNotificationHelper.checkAndNotifyIfNeeded(appContext)
+                        withTimeoutOrNull(BROADCAST_TIMEOUT_MS) {
+                            UpdateNotificationHelper.checkAndNotifyIfNeeded(appContext)
+                        }
                     } catch (e: Throwable) {
                         AppLogger.e("UpdateNotifReceiver", "Periodic update check failed", e)
                     } finally {
-                        pendingResult.finish()
+                        try {
+                            pendingResult.finish()
+                        } catch (_: Throwable) {
+                        }
                     }
                 }
             }
@@ -44,28 +56,49 @@ class UpdateNotificationReceiver : BroadcastReceiver() {
                 val downloadUrl = intent.getStringExtra(UpdateNotificationHelper.EXTRA_DOWNLOAD_URL)
                 val latestTag = intent.getStringExtra(UpdateNotificationHelper.EXTRA_LATEST_TAG)
                 if (downloadUrl.isNullOrBlank() || latestTag.isNullOrBlank()) return
+                if (!UpdateNotificationHelper.isDirectApkDownloadUrl(downloadUrl)) {
+                    UpdateNotificationHelper.showDownloadError(appContext)
+                    return
+                }
 
                 activeDownloadJob?.cancel()
                 val pendingResult = goAsync()
+                val finished = AtomicBoolean(false)
+                fun finishOnce() {
+                    if (finished.compareAndSet(false, true)) {
+                        try {
+                            pendingResult.finish()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+                val watchdog = downloadScope.launch {
+                    delay(BROADCAST_TIMEOUT_MS)
+                    finishOnce()
+                }
                 UpdateNotificationHelper.showDownloading(appContext, latestTag, 0)
 
                 var lastPct = 0
                 var lastNotifyAtMs = System.currentTimeMillis()
-                val job = downloadScope.launch {
+                val job = downloadScope.launch(start = CoroutineStart.LAZY) {
                     val selfJob = coroutineContext[Job]
                     try {
-                        val res = UpdateChecker.downloadUpdateWithProgress(
-                            appContext,
-                            downloadUrl
-                        ) { done, total ->
-                            val pct = UpdateNotificationHelper.computeDownloadPercent(done, total)
-                            val now = System.currentTimeMillis()
-                            if (pct != lastPct && (pct == 100 || pct - lastPct >= 2 || now - lastNotifyAtMs >= 400L)) {
-                                lastPct = pct
-                                lastNotifyAtMs = now
-                                UpdateNotificationHelper.showDownloading(appContext, latestTag, pct)
+                        val res = withTimeoutOrNull(DOWNLOAD_TIMEOUT_MS) {
+                            UpdateChecker.downloadUpdateWithProgress(
+                                appContext,
+                                downloadUrl
+                            ) { done, total ->
+                                if (activeDownloadJob !== selfJob) return@downloadUpdateWithProgress
+                                val pct = UpdateNotificationHelper.computeDownloadPercent(done, total)
+                                val now = System.currentTimeMillis()
+                                if (pct != lastPct && (pct == 100 || pct - lastPct >= 2 || now - lastNotifyAtMs >= 400L)) {
+                                    lastPct = pct
+                                    lastNotifyAtMs = now
+                                    UpdateNotificationHelper.showDownloading(appContext, latestTag, pct)
+                                }
                             }
-                        }
+                        } ?: Result.failure(Exception("Download timed out"))
+                        if (!isActive || activeDownloadJob !== selfJob) return@launch
                         res.onSuccess { apkFile ->
                             UpdateNotificationHelper.showUpdateReady(appContext, latestTag, apkFile)
                         }.onFailure { err ->
@@ -75,7 +108,9 @@ class UpdateNotificationReceiver : BroadcastReceiver() {
                                 }
                             } else {
                                 AppLogger.e("UpdateNotifReceiver", "Update download failed", err)
-                                UpdateNotificationHelper.showDownloadError(appContext)
+                                if (activeDownloadJob === selfJob) {
+                                    UpdateNotificationHelper.showDownloadError(appContext)
+                                }
                             }
                         }
                     } catch (_: CancellationException) {
@@ -84,15 +119,19 @@ class UpdateNotificationReceiver : BroadcastReceiver() {
                         }
                     } catch (e: Throwable) {
                         AppLogger.e("UpdateNotifReceiver", "Unexpected error downloading update", e)
-                        UpdateNotificationHelper.showDownloadError(appContext)
+                        if (activeDownloadJob === selfJob) {
+                            UpdateNotificationHelper.showDownloadError(appContext)
+                        }
                     } finally {
+                        watchdog.cancel()
                         if (activeDownloadJob === selfJob) {
                             activeDownloadJob = null
                         }
-                        pendingResult.finish()
+                        finishOnce()
                     }
                 }
                 activeDownloadJob = job
+                job.start()
             }
 
             UpdateNotificationHelper.ACTION_CANCEL_DOWNLOAD -> {
