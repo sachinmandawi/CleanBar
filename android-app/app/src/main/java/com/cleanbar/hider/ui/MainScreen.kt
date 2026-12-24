@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -107,6 +108,7 @@ fun CleanBarMainShell(
     var updateDialogState by remember { mutableStateOf<UpdateDialogState>(UpdateDialogState.Hidden) }
     var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
     var whatsNewBullets by remember { mutableStateOf<List<String>?>(null) }
+    var isChristmas by remember { mutableStateOf(isChristmasSeasonNow()) }
 
     val updateColors = UpdateDialogColors(
         isDark = c.isDark,
@@ -209,6 +211,7 @@ fun CleanBarMainShell(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                isChristmas = isChristmasSeasonNow()
                 onRefreshStatus()
                 ensureBackgroundService()
             }
@@ -294,17 +297,28 @@ fun CleanBarMainShell(
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = buildAnnotatedString {
-                        withStyle(SpanStyle(color = c.text)) { append("Clean") }
-                        withStyle(SpanStyle(color = c.accent)) { append("Bar") }
-                    },
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.45).sp
-                )
+                Box {
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(color = c.text)) { append("Clean") }
+                            withStyle(SpanStyle(color = c.accent)) { append("Bar") }
+                        },
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.45).sp
+                    )
+                    if (isChristmas) {
+                        SantaHatOverlay(
+                            modifier = Modifier.offset(x = (-7).dp, y = (-8).dp)
+                        )
+                    }
+                }
+                if (isChristmas) {
+                    MerryXmasPill(isDark = c.isDark)
+                }
             }
 
             // Tab content (no cross-fade blink on static badges/toggles)
@@ -363,6 +377,13 @@ fun CleanBarMainShell(
                         onSelectTab(tab)
                     }
                 }
+            )
+        }
+
+        if (isChristmas) {
+            ChristmasSnowOverlay(
+                isDark = c.isDark,
+                accentColor = c.accent
             )
         }
     }
