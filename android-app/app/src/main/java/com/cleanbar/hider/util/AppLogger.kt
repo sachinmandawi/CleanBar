@@ -13,12 +13,13 @@ import java.text.SimpleDateFormat
 import java.util.ArrayDeque
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 object AppLogger {
 
     private const val MAX_LOGS = 150
     private const val CRASH_FILE = "last_crash.txt"
-    @Volatile private var crashCaptureInstalled = false
+    private val crashCaptureInstalled = AtomicBoolean(false)
     private val logQueue = ArrayDeque<LogEntry>()
     private val lock = Any()
     // NOTE: no shared SimpleDateFormat field — it is not thread-safe and
@@ -75,8 +76,7 @@ object AppLogger {
      * per process, as early as possible (MainActivity.onCreate).
      */
     fun installCrashCapture(context: Context) {
-        if (crashCaptureInstalled) return
-        crashCaptureInstalled = true
+        if (!crashCaptureInstalled.compareAndSet(false, true)) return
         val appContext = context.applicationContext
 
         try {
@@ -147,6 +147,8 @@ object AppLogger {
         sb.append("App Rules Enabled: ").append(PreferencesHelper.isAppRulesEnabled(context)).append("\n")
         sb.append("App Rules Mode: ").append(PreferencesHelper.getAppRulesGlobalMode(context).name).append("\n")
         sb.append("App Rules Count: ").append(PreferencesHelper.getSelectedAppPackages(context).size).append("\n")
+        sb.append("Pending Target Hidden: ").append(PreferencesHelper.getPendingTargetHidden(context) ?: "none").append("\n")
+        sb.append("Single Icon Hidden: ").append(PreferencesHelper.getSingleIconHidden(context).sorted().joinToString(",").ifEmpty { "none" }).append("\n")
         val resetAt = PreferencesHelper.getBatteryResetAtMillis(context)
         sb.append("Battery Spoof Pref: ").append(PreferencesHelper.isBatterySpoofEnabled(context)).append("\n")
         sb.append("Battery Auto-Reset: ").append(

@@ -117,6 +117,7 @@ fun CleanBarMainShell(
         accent = c.accent,
         onAccent = c.onAccent,
         success = c.mint,
+        onSuccess = readableOn(c.mint),
         error = c.coral
     )
 
@@ -226,7 +227,7 @@ fun CleanBarMainShell(
             .then(wallpaperMod)
     ) {
         val bullets = whatsNewBullets
-        if (bullets != null) {
+        if (bullets != null && updateDialogState == UpdateDialogState.Hidden) {
             WhatsNewDialog(
                 version = UpdateChecker.CURRENT_VERSION,
                 notes = bullets,

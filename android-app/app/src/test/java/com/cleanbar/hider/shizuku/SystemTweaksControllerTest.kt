@@ -94,7 +94,8 @@ class SystemTweaksControllerTest {
         val parsed = SystemTweaksController.parseAnimationScalesDump(
             "===W===\n0.0\n===T===\n0.5\n===A===\nnull\n"
         )
-        assertEquals(0f, parsed.window, 0.001f)
+        assertNotNull(parsed)
+        assertEquals(0f, parsed!!.window, 0.001f)
         assertEquals(0.5f, parsed.transition, 0.001f)
         assertEquals(1f, parsed.animator, 0.001f)
         assertEquals("Mix", parsed.badgeLabelOrNull())
@@ -105,5 +106,18 @@ class SystemTweaksControllerTest {
         val allDefault = SystemTweaksController.AnimationScalesState(1f, 1f, 1f)
         assertTrue(allDefault.isDefault())
         assertNull(allDefault.badgeLabelOrNull())
+    }
+
+    @Test
+    fun parseAnimationScalesDump_returnsNullOnMalformedOutputAndRejectsNonFinite() {
+        assertNull(SystemTweaksController.parseAnimationScalesDump(""))
+        assertNull(SystemTweaksController.parseAnimationScalesDump("===W===\n0.5\n===A===\n1.0"))
+        assertNull(SystemTweaksController.parseAnimationScalesDump("===T===\n0.5\n===W===\n0.0\n===A===\n1.0"))
+
+        assertEquals(1f, SystemTweaksController.parseScaleValue("NaN"), 0.001f)
+        assertEquals(1f, SystemTweaksController.parseScaleValue("Infinity"), 0.001f)
+        assertEquals(1f, SystemTweaksController.parseScaleValue("-Infinity"), 0.001f)
+        assertEquals(0f, SystemTweaksController.parseScaleValue("-2.0"), 0.001f)
+        assertEquals(10f, SystemTweaksController.parseScaleValue("99.0"), 0.001f)
     }
 }

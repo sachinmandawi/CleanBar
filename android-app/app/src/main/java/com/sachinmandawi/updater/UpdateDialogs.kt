@@ -251,25 +251,34 @@ fun UpdateDownloadDialog(
     }
     val pct = (fraction * 100f).toInt()
 
-    val infiniteTransition = rememberInfiniteTransition(label = "updaterSpin")
-    val spinAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "updaterSpinAngle"
-    )
-    val pulseOffset by infiniteTransition.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1150, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "updaterIndeterminate"
-    )
+    val spinAngle: Float
+    val pulseOffset: Float
+    if (isDownloading) {
+        val infiniteTransition = rememberInfiniteTransition(label = "updaterSpin")
+        val animatedSpin by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "updaterSpinAngle"
+        )
+        val animatedPulse by infiniteTransition.animateFloat(
+            initialValue = -0.35f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1150, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "updaterIndeterminate"
+        )
+        spinAngle = animatedSpin
+        pulseOffset = animatedPulse
+    } else {
+        spinAngle = 0f
+        pulseOffset = 0f
+    }
 
     Dialog(
         onDismissRequest = { if (!isDownloading) onDismiss() },

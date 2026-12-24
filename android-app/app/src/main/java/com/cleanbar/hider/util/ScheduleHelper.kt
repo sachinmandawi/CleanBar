@@ -143,9 +143,9 @@ object ScheduleHelper {
                     val pi = buildPendingIntent(context, REQ_BATTERY_RESET, ScheduleReceiver.ACTION_BATTERY_RESET)
                     setAlarmSafe(alarmManager, resetAt, pi)
                 }
-            } else {
-                PreferencesHelper.clearBatteryResetAt(context)
             }
+            // Keep an expired resetAt intact until hardware battery reset succeeds
+            // so BootReceiver/TIME_SET retries instead of silently forgetting it.
         }
     }
 }

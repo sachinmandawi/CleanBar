@@ -297,7 +297,7 @@ fun StatusBarScreen(
      * Applies the current visibility target: full hide/show from the master
      * switch, or a quiet re-apply after an icon-group toggle changes.
      */
-    fun applyVisibility(wantHidden: Boolean, announce: Boolean = true) {
+    fun applyVisibility(wantHidden: Boolean, announce: Boolean = true, successToast: String? = null) {
         if (isProcessing) return
         if (!ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
             return
@@ -331,7 +331,8 @@ fun StatusBarScreen(
                                     PreferencesHelper.setPendingTargetHidden(context, true)
                                 }
                             }
-                            if (announce) showToast("Status bar hidden")
+                            if (successToast != null) showToast(successToast)
+                            else if (announce) showToast("Status bar hidden")
                         } else {
                             KeepAliveService.stopIfNotNeeded(context, markVisible = true)
                             showToast("Status bar visible")
@@ -382,16 +383,17 @@ fun StatusBarScreen(
             return
         }
         doVibrate(context)
+        if (!ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
+            return
+        }
+        val hadSlot = item.slot in singleHidden
         PreferencesHelper.setSingleIconHiddenSlot(context, item.slot, hide)
         singleHidden = PreferencesHelper.getSingleIconHidden(context)
-        if (!ShizukuManager.hasPermission()) {
-            if (!ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
-                return
-            }
-        }
         coroutineScope.launch {
             val res = ImmersiveController.applySingleIconBlacklist(context)
             if (res.isFailure) {
+                PreferencesHelper.setSingleIconHiddenSlot(context, item.slot, hadSlot)
+                singleHidden = PreferencesHelper.getSingleIconHidden(context)
                 showToast(res.exceptionOrNull()?.message ?: "Failed to apply icon setting")
             } else {
                 showToast(if (hide) "${item.title} hidden" else "${item.title} visible")
@@ -402,8 +404,7 @@ fun StatusBarScreen(
 
     fun onIconGroupChanged() {
         if (isHidden) {
-            applyVisibility(true, announce = false)
-            showToast("Icons updated")
+            applyVisibility(true, announce = false, successToast = "Icons updated")
             return
         }
         val appRulesOn = rulesEnabled && rulesCount > 0
@@ -481,6 +482,9 @@ fun StatusBarScreen(
                     showMinute = newMinute
                 }
                 persistSchedule(true)
+                if (hideHour == showHour && hideMinute == showMinute) {
+                    showToast("Hide and Show times must differ")
+                }
                 editingTimeTarget = null
             }
         )

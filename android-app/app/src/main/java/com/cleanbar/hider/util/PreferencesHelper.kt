@@ -72,6 +72,16 @@ object PreferencesHelper {
     private const val KEY_SINGLE_ICON_EXPANDED = "key_single_icon_expanded"
 
     private val BLACKLIST_NAMESPACES = listOf("secure", "system", "global")
+    internal val SAFE_BLACKLIST_SLOT_REGEX = Regex("^[A-Za-z0-9_.-]+$")
+
+    internal fun isSafeBlacklistSlot(slot: String): Boolean =
+        slot.isNotEmpty() && SAFE_BLACKLIST_SLOT_REGEX.matches(slot)
+
+    internal fun sanitizeBlacklistSlots(rawSlots: Collection<String>): Set<String> =
+        rawSlots.map { it.trim() }.filter { isSafeBlacklistSlot(it) }.toSet()
+
+    internal fun sanitizeAnimScale(raw: Double): Float? =
+        if (raw.isFinite()) raw.toFloat().coerceIn(0f, 10f) else null
 
     // Cached animation scales (prevents 1x -> actual flash when opening Animation page)
     private const val KEY_ANIM_WINDOW = "key_anim_window"
@@ -493,19 +503,35 @@ object PreferencesHelper {
 
     /* ── Applied icon_blacklist ownership (CleanBar-written slots only) ── */
 
+    private fun migrateLegacyBlacklistSlotsIfNeeded(prefs: SharedPreferences) {
+        if (!prefs.contains(KEY_APPLIED_BLACKLIST_SLOTS)) return
+        val legacy = prefs.getStringSet(KEY_APPLIED_BLACKLIST_SLOTS, emptySet())
+            ?.toSet().orEmpty()
+        val editor = prefs.edit()
+        if (legacy.isNotEmpty()) {
+            for (ns in BLACKLIST_NAMESPACES) {
+                val key = KEY_APPLIED_BLACKLIST_PREFIX + ns
+                if (!prefs.contains(key)) {
+                    editor.putStringSet(key, legacy)
+                }
+            }
+        }
+        editor.remove(KEY_APPLIED_BLACKLIST_SLOTS).apply()
+    }
+
     fun getAppliedBlacklistSlots(context: Context, namespace: String): Set<String> {
         val prefs = getPrefs(context)
-        val perNamespace = prefs.getStringSet(KEY_APPLIED_BLACKLIST_PREFIX + namespace, emptySet())
-        if (!perNamespace.isNullOrEmpty()) return perNamespace
-        // Legacy single-set installs wrote the same list to every namespace;
-        // seed per-namespace ownership from it once.
-        return prefs.getStringSet(KEY_APPLIED_BLACKLIST_SLOTS, emptySet()) ?: emptySet()
+        migrateLegacyBlacklistSlotsIfNeeded(prefs)
+        return prefs.getStringSet(KEY_APPLIED_BLACKLIST_PREFIX + namespace, emptySet())
+            ?.toSet().orEmpty()
     }
 
     fun setAppliedBlacklistSlots(context: Context, namespace: String, slots: Set<String>) {
-        val editor = getPrefs(context).edit()
+        val prefs = getPrefs(context)
+        migrateLegacyBlacklistSlotsIfNeeded(prefs)
+        val editor = prefs.edit()
         val key = KEY_APPLIED_BLACKLIST_PREFIX + namespace
-        if (slots.isEmpty()) editor.remove(key) else editor.putStringSet(key, slots)
+        if (slots.isEmpty()) editor.remove(key) else editor.putStringSet(key, slots.toSet())
         editor.apply()
     }
 
@@ -543,7 +569,9 @@ object PreferencesHelper {
     /* ── Single-icon hide (per-slot choices + ROM support detection) ── */
 
     fun getSingleIconHidden(context: Context): Set<String> =
-        getPrefs(context).getStringSet(KEY_SINGLE_ICON_HIDDEN, emptySet()) ?: emptySet()
+        sanitizeBlacklistSlots(
+            getPrefs(context).getStringSet(KEY_SINGLE_ICON_HIDDEN, emptySet())?.toSet().orEmpty()
+        )
 
     fun setSingleIconHiddenSlot(context: Context, slot: String, hidden: Boolean) {
         val updated = getSingleIconHidden(context).toMutableSet()
@@ -609,7 +637,6 @@ object PreferencesHelper {
         val days = JSONArray()
         getScheduleDays(context).sorted().forEach { days.put(it) }
         root.put("scheduleDays", days)
-        root.put("batterySpoofEnabled", isBatterySpoofEnabled(context))
         root.put("batterySpoofLevel", getBatterySpoofLevel(context))
         root.put("batterySpoofCharging", isBatterySpoofCharging(context))
         root.put("batteryResetMinutes", getBatteryResetMinutes(context))
@@ -655,17 +682,21 @@ object PreferencesHelper {
                 }
                 if (days.isNotEmpty()) e.putStringSet(KEY_SCHEDULE_DAYS, days)
             }
-            if (root.has("batterySpoofEnabled")) e.putBoolean(KEY_BATTERY_SPOOF_ENABLED, root.optBoolean("batterySpoofEnabled"))
-            if (root.has("batterySpoofLevel")) e.putInt(KEY_BATTERY_SPOOF_LEVEL, root.optInt("batterySpoofLevel").coerceIn(0, 100))
+            if (root.has("batterySpoofLevel")) e.putInt(KEY_BATTERY_SPOOF_LEVEL, root.optInt("batterySpoofLevel").coerceIn(1, 100))
             if (root.has("batterySpoofCharging")) e.putBoolean(KEY_BATTERY_SPOOF_CHARGING, root.optBoolean("batterySpoofCharging"))
             if (root.has("batteryResetMinutes")) {
                 val mins = root.optInt("batteryResetMinutes", 15)
                 e.putInt(KEY_BATTERY_RESET_MINUTES, if (mins in ALLOWED_RESET_MINUTES) mins else 15)
             }
             if (root.has("animWindow") && root.has("animTransition") && root.has("animAnimator")) {
-                e.putFloat(KEY_ANIM_WINDOW, root.optDouble("animWindow", 1.0).toFloat())
-                e.putFloat(KEY_ANIM_TRANSITION, root.optDouble("animTransition", 1.0).toFloat())
-                e.putFloat(KEY_ANIM_ANIMATOR, root.optDouble("animAnimator", 1.0).toFloat())
+                val w = sanitizeAnimScale(root.optDouble("animWindow", Double.NaN))
+                val t = sanitizeAnimScale(root.optDouble("animTransition", Double.NaN))
+                val a = sanitizeAnimScale(root.optDouble("animAnimator", Double.NaN))
+                if (w != null && t != null && a != null) {
+                    e.putFloat(KEY_ANIM_WINDOW, w)
+                    e.putFloat(KEY_ANIM_TRANSITION, t)
+                    e.putFloat(KEY_ANIM_ANIMATOR, a)
+                }
             }
             if (root.has("appRulesEnabled")) {
                 e.putBoolean(KEY_APP_RULES_ENABLED, root.optBoolean("appRulesEnabled", true))
@@ -681,11 +712,9 @@ object PreferencesHelper {
                 e.putStringSet(KEY_APP_RULES, serializeAppRules(parseAppRules(entries)))
             }
             root.optJSONArray("singleIconHidden")?.let { arr ->
-                val slots = mutableSetOf<String>()
-                for (i in 0 until arr.length()) {
-                    val slot = arr.optString(i).trim()
-                    if (slot.isNotEmpty()) slots.add(slot)
-                }
+                val rawSlots = mutableListOf<String>()
+                for (i in 0 until arr.length()) rawSlots.add(arr.optString(i))
+                val slots = sanitizeBlacklistSlots(rawSlots)
                 if (slots.isEmpty()) e.remove(KEY_SINGLE_ICON_HIDDEN)
                 else e.putStringSet(KEY_SINGLE_ICON_HIDDEN, slots)
             }
@@ -699,8 +728,8 @@ object PreferencesHelper {
         }
     }
 
-    fun resetAllSettings(context: Context) {
-        getPrefs(context).edit()
+    fun resetAllSettings(context: Context, keepBlacklistTracking: Boolean = false) {
+        val editor = getPrefs(context).edit()
             .remove(KEY_TARGET_HIDDEN)
             .remove(KEY_PERSISTENT_MODE)
             .remove(KEY_REVEAL_IN_SHADE)
@@ -723,16 +752,18 @@ object PreferencesHelper {
             .remove(KEY_APP_RULES)
             .remove(KEY_APP_RULES_ENABLED)
             .remove(KEY_APP_RULES_MODE)
-            .remove(KEY_SINGLE_ICON_HIDDEN)
             .remove(KEY_SINGLE_ICON_EXPANDED)
             .remove(KEY_LAST_UPDATE_CHECK_MS)
             .remove(KEY_LAST_SEEN_WHATS_NEW)
             .remove(KEY_PENDING_TARGET_HIDDEN)
             .remove(KEY_PENDING_SET_AT_MS)
-            .remove(KEY_APPLIED_BLACKLIST_SLOTS)
-            .remove(KEY_APPLIED_BLACKLIST_PREFIX + "secure")
-            .remove(KEY_APPLIED_BLACKLIST_PREFIX + "system")
-            .remove(KEY_APPLIED_BLACKLIST_PREFIX + "global")
-            .apply()
+        if (!keepBlacklistTracking) {
+            editor.remove(KEY_SINGLE_ICON_HIDDEN)
+                .remove(KEY_APPLIED_BLACKLIST_SLOTS)
+                .remove(KEY_APPLIED_BLACKLIST_PREFIX + "secure")
+                .remove(KEY_APPLIED_BLACKLIST_PREFIX + "system")
+                .remove(KEY_APPLIED_BLACKLIST_PREFIX + "global")
+        }
+        editor.apply()
     }
 }

@@ -165,6 +165,9 @@ object UpdateChecker {
         val outFile = File(dir, "cleanbar-update.apk")
         try {
             var currentUrl = downloadUrl
+            if (!currentUrl.startsWith("https://", ignoreCase = true)) {
+                return@withContext Result.failure(IllegalArgumentException("Only HTTPS update downloads are allowed"))
+            }
             var redirectCount = 0
             while (redirectCount < 5) {
                 val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
@@ -175,6 +178,7 @@ object UpdateChecker {
                     readTimeout = 30000
                     instanceFollowRedirects = false
                 }
+                connection = conn
                 val code = conn.responseCode
                 if (code == HttpURLConnection.HTTP_MOVED_PERM ||
                     code == HttpURLConnection.HTTP_MOVED_TEMP ||
@@ -183,13 +187,17 @@ object UpdateChecker {
                 ) {
                     val nextUrl = conn.getHeaderField("Location")
                     conn.disconnect()
+                    connection = null
                     if (nextUrl.isNullOrBlank()) {
                         return@withContext Result.failure(Exception("Invalid redirect URL"))
                     }
-                    currentUrl = URL(URL(currentUrl), nextUrl).toString()
+                    val resolved = URL(URL(currentUrl), nextUrl).toString()
+                    if (!resolved.startsWith("https://", ignoreCase = true)) {
+                        return@withContext Result.failure(SecurityException("Refusing non-HTTPS redirect"))
+                    }
+                    currentUrl = resolved
                     redirectCount++
                 } else {
-                    connection = conn
                     break
                 }
             }
@@ -208,8 +216,9 @@ object UpdateChecker {
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         val read = input.read(buffer)
-                        if (read <= 0) break
+                        if (read == -1) break
                         if (!isActive) throw CancellationException("Download cancelled")
+                        if (read == 0) continue
                         out.write(buffer, 0, read)
                         downloaded += read
                         val now = System.currentTimeMillis()
@@ -263,10 +272,12 @@ object UpdateChecker {
         }
     }
 
-    private fun isNewerVersion(latest: String, current: String): Boolean {
+    internal fun isNewerVersion(latest: String, current: String): Boolean {
         if (latest.isEmpty()) return false
-        val lParts = latest.removePrefix("v").split(".").mapNotNull { it.toIntOrNull() }
-        val cParts = current.removePrefix("v").split(".").mapNotNull { it.toIntOrNull() }
+        val lParts = latest.removePrefix("v").removePrefix("V")
+            .split(".").mapNotNull { it.substringBefore("-").toIntOrNull() }
+        val cParts = current.removePrefix("v").removePrefix("V")
+            .split(".").mapNotNull { it.substringBefore("-").toIntOrNull() }
 
         val maxLen = maxOf(lParts.size, cParts.size)
         for (i in 0 until maxLen) {

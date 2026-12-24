@@ -134,6 +134,7 @@ fun AboutScreen(
         accent = c.accent,
         onAccent = c.onAccent,
         success = c.mint,
+        onSuccess = readableOn(c.mint),
         error = c.coral
     )
 
@@ -226,9 +227,14 @@ fun AboutScreen(
                         // failed apply records the desired state as pending
                         // for reconcile to retry.
                         PreferencesHelper.setPendingTargetHidden(context, null)
-                        val applyRes = if (PreferencesHelper.isTargetHidden(context)) {
+                        val applyRes = if (PreferencesHelper.isTargetHidden(context) &&
+                            PreferencesHelper.hasAnyHiddenGroup(context)
+                        ) {
                             ImmersiveController.applyQuietHide(context, refreshPolicy = true)
                         } else {
+                            if (PreferencesHelper.isTargetHidden(context)) {
+                                PreferencesHelper.setTargetHidden(context, false)
+                            }
                             ImmersiveController.resetToDefault(context)
                         }
                         if (applyRes.isFailure) {
@@ -249,6 +255,20 @@ fun AboutScreen(
                             KeepAliveService.syncAppRules(context)
                         } else {
                             KeepAliveService.stop(context, markVisible = false)
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            try {
+                                TileService.requestListeningState(
+                                    context,
+                                    ComponentName(context, StatusBarTileService::class.java)
+                                )
+                            } catch (_: Throwable) {
+                            }
+                        }
+                        if (applyRes.isFailure) {
+                            triggerBottomToast(
+                                "Settings imported (status bar sync pending: ${applyRes.exceptionOrNull()?.message ?: "check Shizuku"})"
+                            )
                         }
                     }
                 }
@@ -409,12 +429,20 @@ fun AboutScreen(
                                 doVibrate(context)
                                 coroutineScope.launch {
                                     try {
-                                        val barRes = ImmersiveController.resetToDefault(context)
+                                        val barRes = ImmersiveController.resetToDefault(
+                                            context,
+                                            preserveSingleIconSlots = false
+                                        )
                                         val batRes = SystemTweaksController.resetBattery(context)
                                         val animRes = SystemTweaksController.resetAnimationScales(context)
 
-                                        // Clear all app settings (including app rules / icon groups / schedule).
-                                        PreferencesHelper.resetAllSettings(context)
+                                        // Clear all app settings. Keep blacklist ownership tracking
+                                        // when the bar restore failed so deferred reconcile can
+                                        // still remove CleanBar's slots once Shizuku returns.
+                                        PreferencesHelper.resetAllSettings(
+                                            context,
+                                            keepBlacklistTracking = barRes.isFailure
+                                        )
                                         ScheduleHelper.cancelDaily(context)
                                         ScheduleHelper.cancelBatteryResetTimer(context)
                                         if (barRes.isSuccess) {
@@ -603,6 +631,7 @@ fun AboutScreen(
                                 clipboardManager.setText(AnnotatedString(logsReportText))
                                 triggerBottomToast("Diagnostic logs copied")
                             },
+                            enabled = !isLoadingLogs && logsReportText.isNotEmpty(),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = c.accent,
                                 contentColor = c.onAccent
@@ -639,6 +668,7 @@ fun AboutScreen(
                                     triggerBottomToast("Could not open share menu")
                                 }
                             },
+                            enabled = !isLoadingLogs && logsReportText.isNotEmpty(),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = c.text),
                             border = BorderStroke(1.dp, c.line),
                             shape = RoundedCornerShape(12.dp),

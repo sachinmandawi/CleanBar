@@ -3,6 +3,7 @@ package com.cleanbar.hider.shizuku
 import android.content.Context
 import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
+import com.cleanbar.hider.util.ScheduleHelper
 import kotlin.math.abs
 
 object SystemTweaksController {
@@ -67,7 +68,7 @@ object SystemTweaksController {
     internal fun parseScaleValue(raw: String): Float {
         val cleaned = raw.trim()
         if (cleaned.isEmpty() || cleaned.equals("null", ignoreCase = true)) return 1f
-        return (cleaned.toFloatOrNull() ?: 1f).coerceIn(0f, 10f)
+        return (cleaned.toFloatOrNull()?.takeIf { it.isFinite() } ?: 1f).coerceIn(0f, 10f)
     }
 
     internal fun formatScaleArg(scale: Float): String {
@@ -111,7 +112,11 @@ object SystemTweaksController {
             "settings put global $KEY_ANIMATOR_SCALE 1"
     }
 
-    internal fun parseAnimationScalesDump(output: String): AnimationScalesState {
+    internal fun parseAnimationScalesDump(output: String): AnimationScalesState? {
+        val wIdx = output.indexOf("===W===")
+        val tIdx = output.indexOf("===T===")
+        val aIdx = output.indexOf("===A===")
+        if (wIdx < 0 || tIdx <= wIdx || aIdx <= tIdx) return null
         val wRaw = output.substringAfter("===W===", "").substringBefore("===T===", "")
         val tRaw = output.substringAfter("===T===", "").substringBefore("===A===", "")
         val aRaw = output.substringAfter("===A===", "")
@@ -168,6 +173,7 @@ object SystemTweaksController {
         val parsed = parseBatteryDump(raw) ?: return null
         if (context != null) {
             if (!parsed.isSpoofed && PreferencesHelper.isBatterySpoofEnabled(context)) {
+                ScheduleHelper.cancelBatteryResetTimer(context)
                 PreferencesHelper.clearBatterySpoofState(context)
             }
         }
@@ -219,7 +225,7 @@ object SystemTweaksController {
             "echo \"===A===\"; settings get global $KEY_ANIMATOR_SCALE 2>/dev/null"
         val res = ShizukuManager.executeCommand(script, timeoutSeconds = 4L)
         val raw = res.getOrNull() ?: return null
-        val parsed = parseAnimationScalesDump(raw)
+        val parsed = parseAnimationScalesDump(raw) ?: return null
         if (context != null) {
             PreferencesHelper.setCachedAnimationScales(
                 context,

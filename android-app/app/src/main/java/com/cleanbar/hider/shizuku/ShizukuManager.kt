@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import com.cleanbar.hider.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
@@ -120,7 +121,7 @@ object ShizukuManager {
             Shizuku.addRequestPermissionResultListener(listener)
             Shizuku.requestPermission(SHIZUKU_REQ_CODE)
         } catch (e: Throwable) {
-            e.printStackTrace()
+            AppLogger.w("ShizukuManager", "Failed to request Shizuku permission", e)
         }
     }
 
@@ -173,7 +174,8 @@ object ShizukuManager {
             }
         }.apply { isDaemon = true; start() }
 
-        waiterThread.join(timeoutSeconds * 1000L)
+        val safeTimeoutSeconds = timeoutSeconds.coerceAtLeast(1L)
+        waiterThread.join(safeTimeoutSeconds * 1000L)
 
         if (!finished.get()) {
             val waitError = waitErrorRef.get()
@@ -184,7 +186,8 @@ object ShizukuManager {
                 process.destroy()
             } catch (_: Throwable) {
             }
-            return Result.failure(RuntimeException("Command timed out after ${timeoutSeconds}s"))
+            waiterThread.interrupt()
+            return Result.failure(RuntimeException("Command timed out after ${safeTimeoutSeconds}s"))
         }
 
         stdoutThread.join(500)

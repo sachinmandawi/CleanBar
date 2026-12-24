@@ -8,6 +8,7 @@ import androidx.annotation.RequiresApi
 import com.cleanbar.hider.R
 import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
+import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +72,14 @@ class StatusBarTileService : TileService() {
                         )
                     }
                 } else {
+                    if (!PreferencesHelper.hasAnyHiddenGroup(this@StatusBarTileService)) {
+                        tile.state = Tile.STATE_INACTIVE
+                        tile.label = "CleanBar"
+                        setTileSubtitle(tile, "Select icons in app")
+                        tile.icon = Icon.createWithResource(this@StatusBarTileService, R.drawable.ic_cleanbar_logo_vector)
+                        tile.updateTile()
+                        return@launch
+                    }
                     PreferencesHelper.setTargetHidden(this@StatusBarTileService, true)
                     val res = ImmersiveController.hideStatusBar(
                         context = this@StatusBarTileService,
@@ -105,7 +114,7 @@ class StatusBarTileService : TileService() {
                 tile.icon = Icon.createWithResource(this@StatusBarTileService, R.drawable.ic_cleanbar_logo_vector)
                 tile.updateTile()
             } catch (e: Throwable) {
-                e.printStackTrace()
+                AppLogger.e("StatusBarTileService", "Tile click failed", e)
             } finally {
                 isProcessing.set(false)
             }
@@ -134,7 +143,7 @@ class StatusBarTileService : TileService() {
                 tile.icon = Icon.createWithResource(this@StatusBarTileService, R.drawable.ic_cleanbar_logo_vector)
                 tile.updateTile()
             } catch (e: Throwable) {
-                e.printStackTrace()
+                AppLogger.e("StatusBarTileService", "Tile state update failed", e)
             }
         }
     }

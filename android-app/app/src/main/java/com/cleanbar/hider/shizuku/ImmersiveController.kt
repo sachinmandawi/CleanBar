@@ -72,13 +72,15 @@ object ImmersiveController {
     internal fun parseBlacklistSlots(raw: String?): Set<String> {
         val value = raw?.trim().orEmpty()
         if (value.isEmpty() || value.equals("null", ignoreCase = true)) return emptySet()
-        return value.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        return PreferencesHelper.sanitizeBlacklistSlots(value.split(","))
     }
 
     internal fun buildBlacklistString(slots: Set<String>): String {
         val order = ALL_ICON_SLOTS_WITH_CLOCK.split(",")
         val rank = order.withIndex().associate { (index, slot) -> slot to index }
-        return slots.sortedWith(compareBy({ rank[it] ?: Int.MAX_VALUE }, { it })).joinToString(",")
+        return PreferencesHelper.sanitizeBlacklistSlots(slots)
+            .sortedWith(compareBy({ rank[it] ?: Int.MAX_VALUE }, { it }))
+            .joinToString(",")
     }
 
     /**
@@ -271,6 +273,7 @@ object ImmersiveController {
         singleIconSlots: Set<String>,
         slotToRemove: String
     ): String {
+        val safeRemove = if (PreferencesHelper.isSafeBlacklistSlot(slotToRemove)) slotToRemove else ""
         val parts = mutableListOf<String>()
         for (ns in listOf("secure", "system", "global")) {
             val raw = existingBlacklists[ns] ?: continue
@@ -278,7 +281,7 @@ object ImmersiveController {
                 previousOwnedByNamespace[ns] ?: emptySet(), raw
             )
             val target = (mergedBlacklistSlots(raw, ownedPrev, emptySet()) +
-                singleIconSlots - slotToRemove)
+                PreferencesHelper.sanitizeBlacklistSlots(singleIconSlots) - safeRemove)
             if (target.isEmpty()) {
                 parts.add("settings delete $ns icon_blacklist >/dev/null 2>&1 || true")
             } else {
@@ -323,6 +326,25 @@ object ImmersiveController {
         return parseIsPolicyHidden(policyControl) ||
             parseIsBlacklistHidden(secureBlacklist) ||
             parseIsDisabledFlagActive(statusBarDump)
+    }
+
+    internal fun isHiddenStateExcludingSingleIcons(
+        policyControl: String,
+        secureBlacklist: String,
+        statusBarDump: String,
+        singleIconSlots: Set<String>
+    ): Boolean {
+        val remainingBlacklist = if (singleIconSlots.isEmpty()) {
+            secureBlacklist
+        } else {
+            val remaining = parseBlacklistSlots(secureBlacklist) - singleIconSlots
+            if (remaining.isEmpty()) "null" else remaining.joinToString(",")
+        }
+        return parseIsHiddenState(
+            policyControl = policyControl,
+            secureBlacklist = remainingBlacklist,
+            statusBarDump = statusBarDump
+        )
     }
 
     internal fun buildPolicyRefreshOnlyCommand(): String {
@@ -376,45 +398,47 @@ object ImmersiveController {
         }
         AppLogger.i("ImmersiveController", "Applying hide sequence ($modeDesc)")
 
-        val existing = readBlacklists()
         val namespaces = listOf("secure", "system", "global")
-        val previousOwned = namespaces.associateWith {
-            PreferencesHelper.getAppliedBlacklistSlots(context, it)
-        }
-        val singleSlots = PreferencesHelper.getSingleIconHidden(context)
-        val cmd = buildHideCommand(
-            hideClock = hideClock,
-            keepIconsInShade = keepIconsInShade,
-            resetFirst = resetFirst,
-            refreshPolicy = refreshPolicy,
-            exitDemo = exitDemo,
-            hideSystemIcons = hideSystemIcons,
-            hideNotificationIcons = hideNotificationIcons,
-            existingBlacklists = existing,
-            previousOwnedBlacklists = previousOwned,
-            singleIconSlots = singleSlots
-        )
-        val res = visibilityMutex.withLock { ShizukuManager.executeCommand(cmd) }
-        return if (res.isSuccess) {
-            if (existing != null) {
-                val ownedNow = ownedBlacklistSlotsForHide(hideClock, keepIconsInShade) + singleSlots
-                for (ns in namespaces) {
-                    val raw = existing[ns] ?: continue
-                    PreferencesHelper.setAppliedBlacklistSlots(
-                        context, ns,
-                        newlyOwnedBlacklistSlotsForNamespace(
-                            existingRaw = raw,
-                            previousOwnedForNamespace = previousOwned[ns] ?: emptySet(),
-                            ownedNow = ownedNow
-                        )
-                    )
-                }
+        return visibilityMutex.withLock {
+            val existing = readBlacklists()
+            val previousOwned = namespaces.associateWith {
+                PreferencesHelper.getAppliedBlacklistSlots(context, it)
             }
-            AppLogger.i("ImmersiveController", "✓ Status bar hidden ($modeDesc)")
-            Result.success("Status bar hidden")
-        } else {
-            AppLogger.w("ImmersiveController", "Hide command returned error: ${res.exceptionOrNull()?.message}")
-            res
+            val singleSlots = PreferencesHelper.getSingleIconHidden(context)
+            val cmd = buildHideCommand(
+                hideClock = hideClock,
+                keepIconsInShade = keepIconsInShade,
+                resetFirst = resetFirst,
+                refreshPolicy = refreshPolicy,
+                exitDemo = exitDemo,
+                hideSystemIcons = hideSystemIcons,
+                hideNotificationIcons = hideNotificationIcons,
+                existingBlacklists = existing,
+                previousOwnedBlacklists = previousOwned,
+                singleIconSlots = singleSlots
+            )
+            val res = ShizukuManager.executeCommand(cmd)
+            if (res.isSuccess) {
+                if (existing != null) {
+                    val ownedNow = ownedBlacklistSlotsForHide(hideClock, keepIconsInShade) + singleSlots
+                    for (ns in namespaces) {
+                        val raw = existing[ns] ?: continue
+                        PreferencesHelper.setAppliedBlacklistSlots(
+                            context, ns,
+                            newlyOwnedBlacklistSlotsForNamespace(
+                                existingRaw = raw,
+                                previousOwnedForNamespace = previousOwned[ns] ?: emptySet(),
+                                ownedNow = ownedNow
+                            )
+                        )
+                    }
+                }
+                AppLogger.i("ImmersiveController", "✓ Status bar hidden ($modeDesc)")
+                Result.success("Status bar hidden")
+            } else {
+                AppLogger.w("ImmersiveController", "Hide command returned error: ${res.exceptionOrNull()?.message}")
+                res
+            }
         }
     }
 
@@ -458,52 +482,59 @@ object ImmersiveController {
      * 100% Complete Factory Restore: restores all status bar icons, clock, policies,
      * and deletes blacklist keys in a single atomic shell call.
      */
-    suspend fun resetToDefault(context: Context? = null): Result<String> {
+    suspend fun resetToDefault(
+        context: Context? = null,
+        preserveSingleIconSlots: Boolean = true
+    ): Result<String> {
         if (!ShizukuManager.hasPermission()) {
             AppLogger.w("ImmersiveController", "resetToDefault called but Shizuku permission missing")
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
 
         AppLogger.i("ImmersiveController", "Executing 100% factory restore sequence...")
-        val existing = if (context != null) readBlacklists() else null
-        val trackedOwned = context?.let { ctx ->
-            listOf("secure", "system", "global").associateWith {
-                PreferencesHelper.getAppliedBlacklistSlots(ctx, it)
+        return visibilityMutex.withLock {
+            val existing = if (context != null) readBlacklists() else null
+            val trackedOwned = context?.let { ctx ->
+                listOf("secure", "system", "global").associateWith {
+                    PreferencesHelper.getAppliedBlacklistSlots(ctx, it)
+                }
+            } ?: emptyMap()
+            val singleSlots = if (context != null && preserveSingleIconSlots) {
+                PreferencesHelper.getSingleIconHidden(context)
+            } else {
+                emptySet()
             }
-        } ?: emptyMap()
-        val singleSlots = context?.let { PreferencesHelper.getSingleIconHidden(it) } ?: emptySet()
-        val res = visibilityMutex.withLock {
-            ShizukuManager.executeCommand(
+            val res = ShizukuManager.executeCommand(
                 buildResetCommand(
                     existingBlacklists = existing,
                     ownedSlotsByNamespace = trackedOwned,
                     singleIconSlots = singleSlots
                 )
             )
-        }
-        return if (res.isSuccess) {
-            if (context != null && existing != null) {
-                // Tracked ownership is cleared only for namespaces actually
-                // merged above — and re-seeded with the single-icon slots
-                // this restore deliberately kept applied, so a later
-                // unhide toggle can still remove exactly those.
-                for (ns in existing.keys) {
-                    val raw = existing[ns] ?: continue
-                    PreferencesHelper.setAppliedBlacklistSlots(
-                        context, ns,
-                        newlyOwnedBlacklistSlotsForNamespace(
-                            existingRaw = raw,
-                            previousOwnedForNamespace = trackedOwned[ns] ?: emptySet(),
-                            ownedNow = singleSlots
+            if (res.isSuccess) {
+                if (context != null && existing != null) {
+                    // Tracked ownership is cleared only for namespaces actually
+                    // merged above — and re-seeded with the single-icon slots
+                    // this restore deliberately kept applied, so a later
+                    // unhide toggle can still remove exactly those.
+                    for (ns in existing.keys) {
+                        val raw = existing[ns] ?: continue
+                        PreferencesHelper.setAppliedBlacklistSlots(
+                            context, ns,
+                            newlyOwnedBlacklistSlotsForNamespace(
+                                existingRaw = raw,
+                                previousOwnedForNamespace = trackedOwned[ns] ?: emptySet(),
+                                ownedNow = singleSlots
+                            )
                         )
-                    )
+                    }
                 }
+                AppLogger.i("ImmersiveController", "✓ Factory restore completed")
+                Result.success("Status bar restored to default")
+            } else {
+                AppLogger.w("ImmersiveController", "Factory restore warning: ${res.exceptionOrNull()?.message}")
+                res
             }
-            AppLogger.i("ImmersiveController", "✓ Factory restore completed")
-            Result.success("Status bar restored to default")
-        } else {
-            AppLogger.w("ImmersiveController", "Factory restore warning: ${res.exceptionOrNull()?.message}")
-            res
         }
     }
 
@@ -519,35 +550,37 @@ object ImmersiveController {
         if (!PreferencesHelper.isSingleIconHideSupported()) {
             return Result.failure(UnsupportedOperationException("Single-icon hide not supported on this ROM"))
         }
-        val existing = readBlacklists()
-            ?: return Result.failure(IllegalStateException("Could not read icon_blacklist; left unchanged"))
-        val namespaces = listOf("secure", "system", "global")
-        val previousOwned = namespaces.associateWith {
-            PreferencesHelper.getAppliedBlacklistSlots(context, it)
-        }
-        val singleSlots = PreferencesHelper.getSingleIconHidden(context)
-        val cmd = buildSingleIconCommand(existing, previousOwned, singleSlots)
-        if (cmd.isBlank()) {
-            return Result.failure(IllegalStateException("Nothing to apply"))
-        }
-        val res = visibilityMutex.withLock { ShizukuManager.executeCommand(cmd) }
-        if (res.isSuccess) {
-            for (ns in namespaces) {
-                val raw = existing[ns] ?: continue
-                PreferencesHelper.setAppliedBlacklistSlots(
-                    context, ns,
-                    newlyOwnedBlacklistSlotsForNamespace(
-                        existingRaw = raw,
-                        previousOwnedForNamespace = previousOwned[ns] ?: emptySet(),
-                        ownedNow = singleSlots
-                    )
-                )
+        return visibilityMutex.withLock {
+            val existing = readBlacklists()
+                ?: return@withLock Result.failure(IllegalStateException("Could not read icon_blacklist; left unchanged"))
+            val namespaces = listOf("secure", "system", "global")
+            val previousOwned = namespaces.associateWith {
+                PreferencesHelper.getAppliedBlacklistSlots(context, it)
             }
-            AppLogger.i("ImmersiveController", "Single-icon blacklist applied: $singleSlots")
-        } else {
-            AppLogger.w("ImmersiveController", "Single-icon apply failed: ${res.exceptionOrNull()?.message}")
+            val singleSlots = PreferencesHelper.getSingleIconHidden(context)
+            val cmd = buildSingleIconCommand(existing, previousOwned, singleSlots)
+            if (cmd.isBlank()) {
+                return@withLock Result.failure(IllegalStateException("Nothing to apply"))
+            }
+            val res = ShizukuManager.executeCommand(cmd)
+            if (res.isSuccess) {
+                for (ns in namespaces) {
+                    val raw = existing[ns] ?: continue
+                    PreferencesHelper.setAppliedBlacklistSlots(
+                        context, ns,
+                        newlyOwnedBlacklistSlotsForNamespace(
+                            existingRaw = raw,
+                            previousOwnedForNamespace = previousOwned[ns] ?: emptySet(),
+                            ownedNow = singleSlots
+                        )
+                    )
+                }
+                AppLogger.i("ImmersiveController", "Single-icon blacklist applied: $singleSlots")
+            } else {
+                AppLogger.w("ImmersiveController", "Single-icon apply failed: ${res.exceptionOrNull()?.message}")
+            }
+            res
         }
-        return res
     }
 
     /**
@@ -569,33 +602,38 @@ object ImmersiveController {
         if (!ShizukuManager.hasPermission()) {
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
-        val existing = readBlacklists()
-            ?: return Result.failure(IllegalStateException("Could not read icon_blacklist; left unchanged"))
-        val namespaces = listOf("secure", "system", "global")
-        val previousOwned = namespaces.associateWith {
-            PreferencesHelper.getAppliedBlacklistSlots(context, it)
+        if (!PreferencesHelper.isSafeBlacklistSlot(slot)) {
+            return Result.failure(IllegalArgumentException("Invalid icon slot name"))
         }
-        val singleSlots = PreferencesHelper.getSingleIconHidden(context) - slot
-        val cmd = buildForceRemoveSlotCommand(existing, previousOwned, singleSlots, slot)
-        if (cmd.isBlank()) {
-            return Result.failure(IllegalStateException("Nothing to apply"))
-        }
-        val res = visibilityMutex.withLock { ShizukuManager.executeCommand(cmd) }
-        if (res.isSuccess) {
-            for (ns in namespaces) {
-                val raw = existing[ns] ?: continue
-                PreferencesHelper.setAppliedBlacklistSlots(
-                    context, ns,
-                    newlyOwnedBlacklistSlotsForNamespace(
-                        existingRaw = raw,
-                        previousOwnedForNamespace = previousOwned[ns] ?: emptySet(),
-                        ownedNow = singleSlots
-                    )
-                )
+        return visibilityMutex.withLock {
+            val existing = readBlacklists()
+                ?: return@withLock Result.failure(IllegalStateException("Could not read icon_blacklist; left unchanged"))
+            val namespaces = listOf("secure", "system", "global")
+            val previousOwned = namespaces.associateWith {
+                PreferencesHelper.getAppliedBlacklistSlots(context, it)
             }
-            AppLogger.i("ImmersiveController", "Force-removed blacklist slot (user takeover): $slot")
+            val singleSlots = PreferencesHelper.getSingleIconHidden(context) - slot
+            val cmd = buildForceRemoveSlotCommand(existing, previousOwned, singleSlots, slot)
+            if (cmd.isBlank()) {
+                return@withLock Result.failure(IllegalStateException("Nothing to apply"))
+            }
+            val res = ShizukuManager.executeCommand(cmd)
+            if (res.isSuccess) {
+                for (ns in namespaces) {
+                    val raw = existing[ns] ?: continue
+                    PreferencesHelper.setAppliedBlacklistSlots(
+                        context, ns,
+                        newlyOwnedBlacklistSlotsForNamespace(
+                            existingRaw = raw,
+                            previousOwnedForNamespace = previousOwned[ns] ?: emptySet(),
+                            ownedNow = singleSlots
+                        )
+                    )
+                }
+                AppLogger.i("ImmersiveController", "Force-removed blacklist slot (user takeover): $slot")
+            }
+            res
         }
-        return res
     }
 
     /**
@@ -635,6 +673,17 @@ object ImmersiveController {
         return parseBlacklistsOutput(raw)
     }
 
+    internal fun parseSystemStateOutput(raw: String): Triple<String, String, String>? {
+        val pIdx = raw.indexOf("===P===")
+        val bIdx = raw.indexOf("===B===")
+        val dIdx = raw.indexOf("===D===")
+        if (pIdx < 0 || bIdx <= pIdx || dIdx <= bIdx) return null
+        val policy = raw.substringAfter("===P===", "").substringBefore("===B===").trim()
+        val blacklist = raw.substringAfter("===B===", "").substringBefore("===D===").trim()
+        val disabled = raw.substringAfter("===D===", "").trim()
+        return Triple(policy, blacklist, disabled)
+    }
+
     /**
      * Probes policy_control, icon_blacklist, and StatusBar mDisabled1 in a single shell call.
      */
@@ -645,10 +694,7 @@ object ImmersiveController {
             "echo \"===D===\"; dumpsys statusbar 2>/dev/null | grep -m2 'mDisabled1' || true"
         val res = ShizukuManager.executeCommand(script, timeoutSeconds = 4L)
         val raw = res.getOrNull() ?: return null
-        val policy = raw.substringAfter("===P===", "").substringBefore("===B===").trim()
-        val blacklist = raw.substringAfter("===B===", "").substringBefore("===D===").trim()
-        val disabled = raw.substringAfter("===D===", "").trim()
-        return Triple(policy, blacklist, disabled)
+        return parseSystemStateOutput(raw)
     }
 
     /**
@@ -660,10 +706,11 @@ object ImmersiveController {
         }
         return try {
             val state = readSystemState() ?: return PreferencesHelper.isTargetHidden(context)
-            parseIsHiddenState(
+            isHiddenStateExcludingSingleIcons(
                 policyControl = state.first,
                 secureBlacklist = state.second,
-                statusBarDump = state.third
+                statusBarDump = state.third,
+                singleIconSlots = PreferencesHelper.getSingleIconHidden(context)
             )
         } catch (_: Throwable) {
             PreferencesHelper.isTargetHidden(context)

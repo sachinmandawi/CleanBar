@@ -92,7 +92,7 @@ fun AnimationScreen(
         if (animatorScale != state.animator) animatorScale = state.animator
     }
 
-    fun applyScale(label: String, key: String, value: Float, onUpdateLocal: (Float) -> Unit, getCurrent: () -> Float?) {
+    fun applyScale(label: String, key: String, value: Float, onUpdateLocal: (Float?) -> Unit, getCurrent: () -> Float?) {
         doVibrate(context)
         if (!ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
             return
@@ -108,7 +108,7 @@ fun AnimationScreen(
                 if (res.isSuccess) {
                     showToast("$label: ${SystemTweaksController.formatScaleLabel(value)}")
                 } else {
-                    if (keyGenerations[key] == myKeyGen && previous != null) {
+                    if (keyGenerations[key] == myKeyGen) {
                         onUpdateLocal(previous)
                     }
                     showToast(res.exceptionOrNull()?.message ?: "Failed to update scale")

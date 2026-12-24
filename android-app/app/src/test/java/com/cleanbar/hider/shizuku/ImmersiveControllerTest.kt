@@ -598,4 +598,74 @@ class ImmersiveControllerTest {
         // Unknown/AOSP defaults to supported.
         assertTrue(PreferencesHelper.isSingleIconHideSupported(null, null, "aosp/generic"))
     }
+
+    @Test
+    fun parseSystemStateOutput_requiresAllMarkersInOrder() {
+        val ok = ImmersiveController.parseSystemStateOutput(
+            "===P===\nimmersive.status=*\n===B===\nnull\n===D===\nmDisabled1=0x920000"
+        )
+        assertEquals(Triple("immersive.status=*", "null", "mDisabled1=0x920000"), ok)
+        // Empty disabled section is valid when grep finds no mDisabled1 line
+        val emptyDisabled = ImmersiveController.parseSystemStateOutput(
+            "===P===\nnull\n===B===\nnull\n===D===\n"
+        )
+        assertEquals(Triple("null", "null", ""), emptyDisabled)
+        assertNull(ImmersiveController.parseSystemStateOutput(""))
+        assertNull(ImmersiveController.parseSystemStateOutput("===P===\nnull\n===D===\n"))
+        assertNull(ImmersiveController.parseSystemStateOutput("===B===\nnull\n===P===\nnull\n===D===\n"))
+    }
+
+    @Test
+    fun blacklistSlotSanitization_blocksShellInjectionPayloads() {
+        assertTrue(PreferencesHelper.isSafeBlacklistSlot("wifi"))
+        assertTrue(PreferencesHelper.isSafeBlacklistSlot("user_only_slot"))
+        assertFalse(PreferencesHelper.isSafeBlacklistSlot(""))
+        assertFalse(PreferencesHelper.isSafeBlacklistSlot("vpn\"; id; \""))
+        assertFalse(PreferencesHelper.isSafeBlacklistSlot("$(reboot)"))
+        assertFalse(PreferencesHelper.isSafeBlacklistSlot("`whoami`"))
+        assertFalse(PreferencesHelper.isSafeBlacklistSlot("wifi\nrm"))
+
+        val sanitized = ImmersiveController.parseBlacklistSlots("vpn,bad\";id,clock,\$(ls),nfc")
+        assertEquals(setOf("vpn", "clock", "nfc"), sanitized)
+
+        val cmd = ImmersiveController.buildSingleIconCommand(
+            existingBlacklists = mapOf("secure" to "null", "system" to "null", "global" to "null"),
+            previousOwnedByNamespace = emptyMap(),
+            singleIconSlots = setOf("vpn", "evil\";reboot;\"")
+        )
+        assertTrue(cmd.contains("settings put secure icon_blacklist \"vpn\""))
+        assertFalse(cmd.contains("reboot"))
+        assertFalse(cmd.contains("evil"))
+    }
+
+    @Test
+    fun isHiddenStateExcludingSingleIcons_ignoresCleanBarSingleIconChoices() {
+        // Two single icons hidden individually must not flip Global Hide ON
+        assertFalse(
+            ImmersiveController.isHiddenStateExcludingSingleIcons(
+                policyControl = "null",
+                secureBlacklist = "battery,wifi",
+                statusBarDump = "mDisabled1=0x0",
+                singleIconSlots = setOf("battery", "wifi")
+            )
+        )
+        // A legacy full hide still reads hidden when only vpn is a single icon choice
+        assertTrue(
+            ImmersiveController.isHiddenStateExcludingSingleIcons(
+                policyControl = "null",
+                secureBlacklist = "battery,wifi,clock,vpn",
+                statusBarDump = "mDisabled1=0x0",
+                singleIconSlots = setOf("vpn")
+            )
+        )
+        // Active policy or disable flag still reads hidden regardless of single icon choices
+        assertTrue(
+            ImmersiveController.isHiddenStateExcludingSingleIcons(
+                policyControl = "immersive.status=*",
+                secureBlacklist = "battery,wifi",
+                statusBarDump = "mDisabled1=0x0",
+                singleIconSlots = setOf("battery", "wifi")
+            )
+        )
+    }
 }

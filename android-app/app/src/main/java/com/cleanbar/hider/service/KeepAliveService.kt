@@ -140,6 +140,12 @@ class KeepAliveService : Service() {
             }
         }
 
+        internal fun shouldStopIdleService(
+            cleanupFailed: Boolean,
+            shouldKeepAlive: Boolean,
+            hasPendingTransition: Boolean
+        ): Boolean = !cleanupFailed && !shouldKeepAlive && !hasPendingTransition
+
         /**
          * Stops KeepAliveService only when no active App Rules require it.
          * Always sets targetHidden=false when [markVisible] is true.
@@ -256,7 +262,11 @@ class KeepAliveService : Service() {
         super.onCreate()
         isRunning = true
         AppLogger.i("KeepAliveService", "Service created, starting in foreground...")
-        startInForeground()
+        if (!startInForeground()) {
+            isRunning = false
+            stopSelf()
+            return
+        }
         registerScreenReceiver()
         registerShizukuListener()
         startShadeWatcher()
@@ -265,7 +275,11 @@ class KeepAliveService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startInForeground()
+        if (!startInForeground()) {
+            isRunning = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val action = intent?.action
         if (action == ACTION_NOTI_SHOW_BAR ||
             action == ACTION_NOTI_PAUSE_RULES ||
@@ -516,12 +530,18 @@ class KeepAliveService : Service() {
                 AppLogger.i("KeepAliveService", "Pending reconcile ($reason) superseded during apply; not persisting")
                 return
             }
+            val effectiveHidden = if (pendingAtStart) {
+                PreferencesHelper.hasAnyHiddenGroup(this)
+            } else {
+                false
+            }
             PreferencesHelper.setPendingTargetHidden(this, null)
-            PreferencesHelper.setTargetHidden(this, pendingAtStart)
-            val pending = pendingAtStart
-            AppLogger.i("KeepAliveService", "Pending reconcile ($reason) applied hidden=$pending")
+            PreferencesHelper.setTargetHidden(this, effectiveHidden)
+            ruleOverride = RULE_NONE
+            lastFgPackage = null
+            AppLogger.i("KeepAliveService", "Pending reconcile ($reason) applied hidden=$effectiveHidden")
             refreshQsTile()
-            if (pending || PreferencesHelper.shouldKeepAlive(this)) {
+            if (PreferencesHelper.shouldKeepAlive(this)) {
                 if (restartWatchers) {
                     withContext(Dispatchers.Main) {
                         startInForeground()
@@ -540,7 +560,7 @@ class KeepAliveService : Service() {
         }
     }
 
-    private fun startInForeground() {
+    private fun startInForeground(): Boolean {
         createNotificationChannel()
 
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
@@ -614,15 +634,21 @@ class KeepAliveService : Service() {
 
         val notification: Notification = builder.build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                } else {
+                    0
+                }
+                startForeground(NOTIFICATION_ID, notification, type)
             } else {
-                0
+                startForeground(NOTIFICATION_ID, notification)
             }
-            startForeground(NOTIFICATION_ID, notification, type)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+            true
+        } catch (e: Throwable) {
+            AppLogger.e("KeepAliveService", "startForeground failed (${e.javaClass.simpleName})", e)
+            false
         }
     }
 
@@ -854,8 +880,13 @@ class KeepAliveService : Service() {
                                     refreshPolicy = false
                                 )
                             } else {
-                                // MagicOS 9 / OneUI 6 (#9): refresh policy_control only without resetting mDisabled1
-                                ImmersiveController.refreshPolicyOnly()
+                                val fullHide = PreferencesHelper.isHideClockGroup(this@KeepAliveService) &&
+                                    PreferencesHelper.isHideSystemIcons(this@KeepAliveService) &&
+                                    PreferencesHelper.isHideNotificationIcons(this@KeepAliveService)
+                                if (fullHide) {
+                                    // MagicOS 9 / OneUI 6 (#9): refresh policy_control only without resetting mDisabled1
+                                    ImmersiveController.refreshPolicyOnly()
+                                }
                             }
                         }
                     }
@@ -964,8 +995,13 @@ class KeepAliveService : Service() {
                         } else {
                             lastFgPackage = null
                         }
-                        if (!cleanupFailed && !PreferencesHelper.shouldKeepAlive(this@KeepAliveService)) {
-                            AppLogger.i("KeepAliveService", "No active app rules or persistent hide -> stopping")
+                        if (shouldStopIdleService(
+                                cleanupFailed = cleanupFailed,
+                                shouldKeepAlive = PreferencesHelper.shouldKeepAlive(this@KeepAliveService),
+                                hasPendingTransition = PreferencesHelper.getPendingTargetHidden(this@KeepAliveService) != null
+                            )
+                        ) {
+                            AppLogger.i("KeepAliveService", "No active app rules, persistent hide, or pending transition -> stopping")
                             stopSelf()
                             break
                         }

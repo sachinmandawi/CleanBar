@@ -92,7 +92,7 @@ fun doVibrate(context: Context) {
             }
         }
     } catch (e: Exception) {
-        e.printStackTrace()
+        com.cleanbar.hider.util.AppLogger.w("CleanBarUI", "Vibration failed", e)
     }
 }
 
@@ -426,7 +426,7 @@ fun CleanBarSwitchRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = c.onAccent,
+                checkedThumbColor = if (activeTrackColor == c.accent) c.onAccent else readableOn(activeTrackColor),
                 checkedTrackColor = activeTrackColor,
                 uncheckedThumbColor = c.muted,
                 uncheckedTrackColor = c.surface2,

@@ -36,16 +36,18 @@ class BootReceiver : BroadcastReceiver() {
             PreferencesHelper.clearBatterySpoofState(context)
         }
 
+        val nowMs = System.currentTimeMillis()
+        val resetAtBeforeReschedule = PreferencesHelper.getBatteryResetAtMillis(context)
+        val batteryResetExpired = !isBoot &&
+            PreferencesHelper.isBatterySpoofEnabled(context) &&
+            resetAtBeforeReschedule in 1L..nowMs
+
         // Restore daily schedule and pending battery auto-reset alarms
         try {
             ScheduleHelper.rescheduleAll(context)
         } catch (e: Throwable) {
             AppLogger.e("BootReceiver", "Failed to reschedule alarms", e)
         }
-
-        val batteryResetExpired = !isBoot &&
-            PreferencesHelper.isBatterySpoofEnabled(context) &&
-            PreferencesHelper.getBatteryResetAtMillis(context) <= System.currentTimeMillis()
 
         val wasHidden = PreferencesHelper.isTargetHidden(context)
         var shouldBeHidden = wasHidden
@@ -121,17 +123,22 @@ class BootReceiver : BroadcastReceiver() {
                                 context, resetFirst = true, refreshPolicy = true
                             )
                             if (res.isSuccess) {
-                                PreferencesHelper.setTargetHidden(context, true)
+                                val anyGroup = PreferencesHelper.hasAnyHiddenGroup(context)
+                                PreferencesHelper.setTargetHidden(context, anyGroup)
                                 PreferencesHelper.setPendingTargetHidden(context, null)
-                                if (PreferencesHelper.shouldKeepAlive(context) &&
-                                    !KeepAliveService.startWithRetry(
-                                        context,
-                                        skipInitialReapply = true,
-                                        syncAppRules = PreferencesHelper.isAppRulesActive(context)
-                                    )
-                                ) {
-                                    PreferencesHelper.setPendingTargetHidden(context, true)
-                                    AppLogger.w("BootReceiver", "KeepAliveService start failed after boot hide; pending hide kept")
+                                if (anyGroup) {
+                                    if (PreferencesHelper.shouldKeepAlive(context) &&
+                                        !KeepAliveService.startWithRetry(
+                                            context,
+                                            skipInitialReapply = true,
+                                            syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                                        )
+                                    ) {
+                                        PreferencesHelper.setPendingTargetHidden(context, true)
+                                        AppLogger.w("BootReceiver", "KeepAliveService start failed after boot hide; pending hide kept")
+                                    }
+                                } else {
+                                    KeepAliveService.stopIfNotNeeded(context, markVisible = true)
                                 }
                             } else {
                                 PreferencesHelper.setPendingTargetHidden(context, true)

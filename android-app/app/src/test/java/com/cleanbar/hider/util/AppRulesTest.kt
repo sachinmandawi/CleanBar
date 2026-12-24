@@ -1,5 +1,6 @@
 package com.cleanbar.hider.util
 
+import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.shizuku.ImmersiveController
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -278,5 +279,33 @@ class AppRulesTest {
     fun parseForegroundPackage_handlesSystemUiFocus() {
         val output = "mCurrentFocus=Window{abc u0 com.android.systemui/com.android.systemui.shade.NotificationShadeWindowView}"
         assertEquals("com.android.systemui", ImmersiveController.parseForegroundPackage(output))
+    }
+
+    @Test
+    fun shouldStopIdleService_staysAliveForPendingTransition() {
+        assertTrue(KeepAliveService.shouldStopIdleService(cleanupFailed = false, shouldKeepAlive = false, hasPendingTransition = false))
+        assertFalse(KeepAliveService.shouldStopIdleService(cleanupFailed = false, shouldKeepAlive = false, hasPendingTransition = true))
+        assertFalse(KeepAliveService.shouldStopIdleService(cleanupFailed = false, shouldKeepAlive = true, hasPendingTransition = false))
+        assertFalse(KeepAliveService.shouldStopIdleService(cleanupFailed = true, shouldKeepAlive = false, hasPendingTransition = false))
+    }
+
+    @Test
+    fun sanitizeAnimScale_clampsFiniteAndRejectsNonFinite() {
+        assertNull(PreferencesHelper.sanitizeAnimScale(Double.NaN))
+        assertNull(PreferencesHelper.sanitizeAnimScale(Double.POSITIVE_INFINITY))
+        assertNull(PreferencesHelper.sanitizeAnimScale(Double.NEGATIVE_INFINITY))
+        assertEquals(0f, PreferencesHelper.sanitizeAnimScale(-3.0)!!, 0.001f)
+        assertEquals(10f, PreferencesHelper.sanitizeAnimScale(42.0)!!, 0.001f)
+        assertEquals(0.5f, PreferencesHelper.sanitizeAnimScale(0.5)!!, 0.001f)
+    }
+
+    @Test
+    fun isNewerVersion_handlesPrefixAndPrereleaseSuffixes() {
+        assertTrue(UpdateChecker.isNewerVersion("v1.14.1", "1.14.0"))
+        assertTrue(UpdateChecker.isNewerVersion("v2.0", "1.14.9"))
+        assertFalse(UpdateChecker.isNewerVersion("v1.14.0", "1.14.0"))
+        assertFalse(UpdateChecker.isNewerVersion("v1.13.9", "1.14.0"))
+        assertTrue(UpdateChecker.isNewerVersion("v1.14.1-rc1", "1.14.0"))
+        assertFalse(UpdateChecker.isNewerVersion("v1.14.0-rc1", "1.14.0"))
     }
 }

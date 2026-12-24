@@ -32,15 +32,23 @@ class ScheduleReceiver : BroadcastReceiver() {
 
         if (action == ACTION_BATTERY_RESET) {
             AppLogger.i("ScheduleReceiver", "Battery auto-reset timer triggered")
-            PreferencesHelper.clearBatterySpoofState(context)
             val pendingResult = goAsync()
             val wakeLock = acquireWakeLock(context, "CleanBar:BatteryResetWakeLock")
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     if (ShizukuManager.hasPermission()) {
-                        SystemTweaksController.resetBattery(context)
+                        val res = SystemTweaksController.resetBattery(context)
+                        if (res.isFailure) {
+                            AppLogger.w(
+                                "ScheduleReceiver",
+                                "Battery auto-reset failed; keeping spoof state active: ${res.exceptionOrNull()?.message}"
+                            )
+                        }
                     } else {
-                        AppLogger.w("ScheduleReceiver", "Shizuku permission missing for battery auto-reset")
+                        AppLogger.w(
+                            "ScheduleReceiver",
+                            "Shizuku permission missing for battery auto-reset; keeping spoof state active"
+                        )
                     }
                 } catch (e: Throwable) {
                     AppLogger.e("ScheduleReceiver", "Error handling battery auto-reset", e)
@@ -77,17 +85,23 @@ class ScheduleReceiver : BroadcastReceiver() {
                         PreferencesHelper.setTargetHidden(context, true)
                         val res = ImmersiveController.hideStatusBar(context, resetFirst = true, refreshPolicy = true)
                         if (res.isSuccess) {
+                            val anyGroup = PreferencesHelper.hasAnyHiddenGroup(context)
+                            PreferencesHelper.setTargetHidden(context, anyGroup)
                             PreferencesHelper.setPendingTargetHidden(context, null)
-                            if (PreferencesHelper.shouldKeepAlive(context) &&
-                                !KeepAliveService.startWithRetry(
-                                    context,
-                                    skipInitialReapply = true,
-                                    syncAppRules = PreferencesHelper.isAppRulesActive(context)
-                                )
-                            ) {
-                                // Watcher could not start: retry on next start.
-                                PreferencesHelper.setPendingTargetHidden(context, true)
-                                AppLogger.w("ScheduleReceiver", "KeepAliveService start failed after scheduled hide; pending hide kept")
+                            if (anyGroup) {
+                                if (PreferencesHelper.shouldKeepAlive(context) &&
+                                    !KeepAliveService.startWithRetry(
+                                        context,
+                                        skipInitialReapply = true,
+                                        syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                                    )
+                                ) {
+                                    // Watcher could not start: retry on next start.
+                                    PreferencesHelper.setPendingTargetHidden(context, true)
+                                    AppLogger.w("ScheduleReceiver", "KeepAliveService start failed after scheduled hide; pending hide kept")
+                                }
+                            } else {
+                                KeepAliveService.stopIfNotNeeded(context, markVisible = true)
                             }
                         } else {
                             // Roll back to the pre-alarm state (not a hardcoded
