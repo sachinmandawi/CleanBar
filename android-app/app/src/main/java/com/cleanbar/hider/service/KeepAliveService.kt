@@ -624,7 +624,7 @@ class KeepAliveService : Service() {
             .setContentTitle("CleanBar Active")
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_cleanbar_logo_vector)
-            .setColor(0xFF2563EB.toInt())
+            .setColor(0xFF529CCA.toInt())
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)

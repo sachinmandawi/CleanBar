@@ -1,0 +1,82 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- #3 Face + Icons centered cleanly inside the 66dp adaptive safe zone -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.78"
+        android:scaleY="0.78"
+        android:translateY="1.5">
+        <!-- Status Bar Pill -->
+        <path
+            android:fillColor="#171B24"
+            android:strokeColor="#2D3545"
+            android:strokeWidth="2.2"
+            android:pathData="M30,25 h48 a11,11 0 0,1 11,11 a11,11 0 0,1 -11,11 h-48 a11,11 0 0,1 -11,-11 a11,11 0 0,1 11,-11 z" />
+        <!-- Filled Mint Wi-Fi -->
+        <group
+            android:translateX="36"
+            android:translateY="35"
+            android:scaleX="0.88"
+            android:scaleY="0.88">
+            <path
+                android:fillColor="#3DDC84"
+                android:pathData="M-10,-2.2 A14,14 0 0,1 10,-2.2 L0,8.2 Z" />
+        </group>
+        <!-- Filled Blue Signal Bars -->
+        <group
+            android:translateX="54.5"
+            android:translateY="35.2"
+            android:scaleX="0.82"
+            android:scaleY="0.82">
+            <path
+                android:fillColor="#529CCA"
+                android:pathData="M-6.8,3 h1.4 a1.2,1.2 0 0,1 1.2,1.2 v3.6 a1.2,1.2 0 0,1 -1.2,1.2 h-1.4 a1.2,1.2 0 0,1 -1.2,-1.2 v-3.6 a1.2,1.2 0 0,1 1.2,-1.2 z" />
+            <path
+                android:fillColor="#529CCA"
+                android:pathData="M-1.2,-1.5 h1.4 a1.2,1.2 0 0,1 1.2,1.2 v8.1 a1.2,1.2 0 0,1 -1.2,1.2 h-1.4 a1.2,1.2 0 0,1 -1.2,-1.2 v-8.1 a1.2,1.2 0 0,1 1.2,-1.2 z" />
+            <path
+                android:fillColor="#529CCA"
+                android:pathData="M4.4,-6 h1.4 a1.2,1.2 0 0,1 1.2,1.2 v12.6 a1.2,1.2 0 0,1 -1.2,1.2 h-1.4 a1.2,1.2 0 0,1 -1.2,-1.2 v-12.6 a1.2,1.2 0 0,1 1.2,-1.2 z" />
+        </group>
+        <!-- Filled Silver Battery -->
+        <group
+            android:translateX="72.5"
+            android:translateY="36"
+            android:scaleX="0.78"
+            android:scaleY="0.78">
+            <path
+                android:fillColor="#CBD5E1"
+                android:pathData="M-6.2,-5.5 h10.9 a2.8,2.8 0 0,1 2.8,2.8 v5.4 a2.8,2.8 0 0,1 -2.8,2.8 h-10.9 a2.8,2.8 0 0,1 -2.8,-2.8 v-5.4 a2.8,2.8 0 0,1 2.8,-2.8 z" />
+            <path
+                android:fillColor="#CBD5E1"
+                android:pathData="M9.2,-2.5 h0.4 a1,1 0 0,1 1,1 v3 a1,1 0 0,1 -1,1 h-0.4 a1,1 0 0,1 -1,-1 v-3 a1,1 0 0,1 1,-1 z" />
+        </group>
+        <!-- White Nose Dot -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M54,56.5 a4.5,4.5 0 1,0 0,9 a4.5,4.5 0 1,0 0,-9 z" />
+        <!-- Mint to Blue Gradient Smile -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeWidth="5.6"
+            android:strokeLineCap="round"
+            android:pathData="M31,71 C40,86 68,86 77,71">
+            <aapt:attr name="android:strokeColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="31"
+                    android:startY="74"
+                    android:endX="77"
+                    android:endY="74">
+                    <item android:offset="0" android:color="#3DDC84" />
+                    <item android:offset="1" android:color="#529CCA" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+</vector>
