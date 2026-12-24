@@ -24,8 +24,17 @@ class SeasonalEventTest {
     }
 
     @Test
+    fun `republic day window is Jan 24 through Jan 27 inclusive`() {
+        assertEquals(SeasonalEvent.NONE, resolveSeasonalEvent(1, 23))
+        assertEquals(SeasonalEvent.REPUBLIC_DAY, resolveSeasonalEvent(1, 24))
+        assertEquals(SeasonalEvent.REPUBLIC_DAY, resolveSeasonalEvent(1, 26))
+        assertEquals(SeasonalEvent.REPUBLIC_DAY, resolveSeasonalEvent(1, 27))
+        assertEquals(SeasonalEvent.NONE, resolveSeasonalEvent(1, 28))
+    }
+
+    @Test
     fun `inactive in all other months`() {
-        assertEquals(SeasonalEvent.NONE, resolveSeasonalEvent(1, 25))
+        assertEquals(SeasonalEvent.NONE, resolveSeasonalEvent(1, 15))
         assertEquals(SeasonalEvent.NONE, resolveSeasonalEvent(2, 14))
         assertEquals(SeasonalEvent.NONE, resolveSeasonalEvent(6, 25))
         assertEquals(SeasonalEvent.NONE, resolveSeasonalEvent(11, 25))

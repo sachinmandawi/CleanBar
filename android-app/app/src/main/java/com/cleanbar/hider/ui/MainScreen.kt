@@ -300,26 +300,34 @@ fun CleanBarMainShell(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box {
-                    Text(
-                        text = buildAnnotatedString {
-                            withStyle(SpanStyle(color = c.text)) { append("Clean") }
-                            withStyle(SpanStyle(color = c.accent)) { append("Bar") }
-                        },
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.45).sp
-                    )
-                    when (seasonalEvent) {
-                        SeasonalEvent.CHRISTMAS -> SantaHatOverlay(
-                            modifier = Modifier.offset(x = (-7).dp, y = (-8).dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Box {
+                        Text(
+                            text = buildAnnotatedString {
+                                withStyle(SpanStyle(color = c.text)) { append("Clean") }
+                                withStyle(SpanStyle(color = c.accent)) { append("Bar") }
+                            },
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.45).sp
                         )
-                        SeasonalEvent.NEW_YEAR -> NewYearSparkleOverlay(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .offset(x = 12.dp, y = (-4).dp)
-                        )
-                        SeasonalEvent.NONE -> Unit
+                        when (seasonalEvent) {
+                            SeasonalEvent.CHRISTMAS -> SantaHatOverlay(
+                                modifier = Modifier.offset(x = (-7).dp, y = (-8).dp)
+                            )
+                            SeasonalEvent.NEW_YEAR -> NewYearSparkleOverlay(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 12.dp, y = (-4).dp)
+                            )
+                            SeasonalEvent.REPUBLIC_DAY, SeasonalEvent.NONE -> Unit
+                        }
+                    }
+                    if (seasonalEvent == SeasonalEvent.REPUBLIC_DAY) {
+                        WavingFlagOverlay()
                     }
                 }
                 if (seasonalEvent != SeasonalEvent.NONE) {

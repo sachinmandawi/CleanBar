@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,7 +45,8 @@ import kotlin.random.Random
 enum class SeasonalEvent {
     NONE,
     CHRISTMAS,
-    NEW_YEAR
+    NEW_YEAR,
+    REPUBLIC_DAY
 }
 
 private data class ParticleSpec(
@@ -63,11 +66,13 @@ private data class ParticleSpec(
  * Pure date resolver (device local calendar):
  * - Dec 20..Dec 27: CHRISTMAS
  * - Dec 28..Dec 31 and Jan 1..Jan 5: NEW_YEAR
+ * - Jan 24..Jan 27: REPUBLIC_DAY
  * - All other days: NONE (completely unmounted, 0% CPU)
  */
 internal fun resolveSeasonalEvent(month1Based: Int, dayOfMonth: Int): SeasonalEvent = when {
     month1Based == 12 && dayOfMonth in 20..27 -> SeasonalEvent.CHRISTMAS
     (month1Based == 12 && dayOfMonth in 28..31) || (month1Based == 1 && dayOfMonth in 1..5) -> SeasonalEvent.NEW_YEAR
+    month1Based == 1 && dayOfMonth in 24..27 -> SeasonalEvent.REPUBLIC_DAY
     else -> SeasonalEvent.NONE
 }
 
@@ -86,49 +91,79 @@ fun SeasonalHeaderPill(
     modifier: Modifier = Modifier
 ) {
     if (event == SeasonalEvent.NONE) return
-    val isXmas = event == SeasonalEvent.CHRISTMAS
-    val bgColor = if (isXmas) {
-        if (isDark) Color(0x24F87171) else Color(0x1ADC2626)
-    } else {
-        if (isDark) Color(0x24FBBF24) else Color(0x1CD97706)
+    val bgBrush = when (event) {
+        SeasonalEvent.CHRISTMAS -> Brush.horizontalGradient(
+            if (isDark) listOf(Color(0x24F87171), Color(0x24F87171))
+            else listOf(Color(0x1ADC2626), Color(0x1ADC2626))
+        )
+        SeasonalEvent.NEW_YEAR -> Brush.horizontalGradient(
+            if (isDark) listOf(Color(0x24FBBF24), Color(0x24FBBF24))
+            else listOf(Color(0x1CD97706), Color(0x1CD97706))
+        )
+        SeasonalEvent.REPUBLIC_DAY -> Brush.horizontalGradient(
+            if (isDark) listOf(Color(0x38FF9933), Color(0x18FFFFFF), Color(0x3D138808))
+            else listOf(Color(0x29FF9933), Color(0xDBFFFFFF), Color(0x29138808))
+        )
+        SeasonalEvent.NONE -> return
     }
-    val borderColor = if (isXmas) {
-        if (isDark) Color(0x42F87171) else Color(0x38DC2626)
-    } else {
-        if (isDark) Color(0x4DFBBF24) else Color(0x42D97706)
+    val borderColor = when (event) {
+        SeasonalEvent.CHRISTMAS -> if (isDark) Color(0x42F87171) else Color(0x38DC2626)
+        SeasonalEvent.NEW_YEAR -> if (isDark) Color(0x4DFBBF24) else Color(0x42D97706)
+        SeasonalEvent.REPUBLIC_DAY -> if (isDark) Color(0x4793C5FD) else Color(0x381D4ED8)
+        SeasonalEvent.NONE -> return
     }
-    val fgColor = if (isXmas) {
-        if (isDark) Color(0xFFFCA5A5) else Color(0xFFDC2626)
-    } else {
-        if (isDark) Color(0xFFFCD34D) else Color(0xFFB45309)
+    val fgColor = when (event) {
+        SeasonalEvent.CHRISTMAS -> if (isDark) Color(0xFFFCA5A5) else Color(0xFFDC2626)
+        SeasonalEvent.NEW_YEAR -> if (isDark) Color(0xFFFCD34D) else Color(0xFFB45309)
+        SeasonalEvent.REPUBLIC_DAY -> if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E3A8A)
+        SeasonalEvent.NONE -> return
     }
-    val label = if (isXmas) "Merry Xmas" else "Happy New Year"
+    val chakraColor = if (isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8)
+    val label = when (event) {
+        SeasonalEvent.CHRISTMAS -> "Merry Xmas"
+        SeasonalEvent.NEW_YEAR -> "Happy New Year"
+        SeasonalEvent.REPUBLIC_DAY -> "Republic Day"
+        SeasonalEvent.NONE -> return
+    }
+    val chakraAngle = if (event == SeasonalEvent.REPUBLIC_DAY) {
+        val timeSec by rememberFrameClockSeconds()
+        (timeSec * 36f) % 360f
+    } else {
+        0f
+    }
 
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(bgColor)
+            .background(bgBrush)
             .border(1.dp, borderColor, RoundedCornerShape(999.dp))
             .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.5.dp)
     ) {
-        Canvas(modifier = Modifier.size(10.5.dp)) {
-            if (isXmas) {
-                drawCrystalFlake(
+        Canvas(modifier = Modifier.size(11.dp)) {
+            when (event) {
+                SeasonalEvent.CHRISTMAS -> drawCrystalFlake(
                     center = center,
                     radius = size.minDimension * 0.46f,
                     rotationDeg = 0f,
                     color = fgColor,
                     strokeWidth = 1.25.dp.toPx()
                 )
-            } else {
-                drawFourPointSparkle(
+                SeasonalEvent.NEW_YEAR -> drawFourPointSparkle(
                     center = center,
                     radius = size.minDimension * 0.48f,
                     rotationDeg = 0f,
                     color = fgColor
                 )
+                SeasonalEvent.REPUBLIC_DAY -> drawAshokaChakra(
+                    center = center,
+                    radius = size.minDimension * 0.46f,
+                    rotationDeg = chakraAngle,
+                    color = chakraColor,
+                    spokeCount = 12
+                )
+                SeasonalEvent.NONE -> Unit
             }
         }
         Text(
@@ -222,9 +257,44 @@ fun NewYearSparkleOverlay(modifier: Modifier = Modifier) {
 }
 
 /**
+ * Mini waving Indian tricolor flag beside the "CleanBar" wordmark (Jan 24–27).
+ * Uses [withFrameNanos] so waving stays smooth even when animator scale is 0x.
+ */
+@Composable
+fun WavingFlagOverlay(modifier: Modifier = Modifier) {
+    val timeSec by rememberFrameClockSeconds()
+    val wave = sin(timeSec * (2.0 * PI / 2.4)).toFloat()
+
+    Canvas(
+        modifier = modifier
+            .size(width = 22.dp, height = 15.dp)
+            .graphicsLayer {
+                rotationY = 2f + wave * 10f
+                rotationZ = -1f + wave * 1.6f
+                cameraDistance = 8f * density
+            }
+            .clip(RoundedCornerShape(3.dp))
+            .border(0.5.dp, Color(0x28000000), RoundedCornerShape(3.dp))
+    ) {
+        val stripeH = size.height / 3f
+        drawRect(color = Color(0xFFFF9933), topLeft = Offset.Zero, size = Size(size.width, stripeH))
+        drawRect(color = Color.White, topLeft = Offset(0f, stripeH), size = Size(size.width, stripeH))
+        drawRect(color = Color(0xFF138808), topLeft = Offset(0f, stripeH * 2f), size = Size(size.width, stripeH))
+        drawAshokaChakra(
+            center = Offset(size.width / 2f, size.height / 2f),
+            radius = stripeH * 0.36f,
+            rotationDeg = 0f,
+            color = Color(0xFF000080),
+            spokeCount = 12
+        )
+    }
+}
+
+/**
  * Non-interactive seasonal full-screen particle overlay:
  * - CHRISTMAS: rotating crystal snowflakes + tiny dots
  * - NEW_YEAR: gentle tumbling confetti ribbons + golden sparkles + dots
+ * - REPUBLIC_DAY: soft drifting saffron/white/green petals
  * Driven via [withFrameNanos] so animation works smoothly even with animator scale = 0x.
  */
 @Composable
@@ -237,36 +307,46 @@ fun SeasonalParticlesOverlay(
     if (event == SeasonalEvent.NONE) return
 
     val particles = remember(event) {
-        val rng = Random(if (event == SeasonalEvent.CHRISTMAS) 20261225 else 20270101)
-        List(24) { i ->
-            val kind = if (event == SeasonalEvent.CHRISTMAS) {
-                if (i % 5 == 0) 1 else 0
-            } else {
-                when {
+        val seed = when (event) {
+            SeasonalEvent.CHRISTMAS -> 20261225
+            SeasonalEvent.NEW_YEAR -> 20270101
+            else -> 20270126
+        }
+        val count = if (event == SeasonalEvent.REPUBLIC_DAY) 22 else 24
+        val rng = Random(seed)
+        List(count) { i ->
+            val kind = when (event) {
+                SeasonalEvent.CHRISTMAS -> if (i % 5 == 0) 1 else 0
+                SeasonalEvent.NEW_YEAR -> when {
                     i % 6 == 0 -> 2
                     i % 3 == 0 -> 1
                     else -> 0
                 }
+                SeasonalEvent.REPUBLIC_DAY -> 3 // tricolor petal
+                SeasonalEvent.NONE -> 0
             }
             ParticleSpec(
-                baseXFraction = ((i + 0.5f) / 24f + (rng.nextFloat() - 0.5f) * 0.04f).coerceIn(0.02f, 0.98f),
+                baseXFraction = ((i + 0.5f) / count + (rng.nextFloat() - 0.5f) * 0.04f).coerceIn(0.02f, 0.98f),
                 startYFraction = rng.nextFloat(),
-                speedPerSec = if (event == SeasonalEvent.CHRISTMAS) {
-                    0.085f + rng.nextFloat() * 0.095f
-                } else {
+                speedPerSec = if (event == SeasonalEvent.NEW_YEAR) {
                     0.105f + rng.nextFloat() * 0.095f
+                } else {
+                    0.085f + rng.nextFloat() * 0.090f
                 },
                 swayAmplitudeDp = 8f + rng.nextFloat() * 14f,
                 swayFreqRad = 0.9f + rng.nextFloat() * 0.9f,
                 phase = rng.nextFloat() * (2f * PI.toFloat()),
-                radiusDp = if (event == SeasonalEvent.CHRISTMAS) {
-                    3.8f + rng.nextFloat() * 2.8f
-                } else {
-                    4.2f + rng.nextFloat() * 2.2f
+                radiusDp = when (event) {
+                    SeasonalEvent.CHRISTMAS -> 3.8f + rng.nextFloat() * 2.8f
+                    SeasonalEvent.REPUBLIC_DAY -> 3.0f + rng.nextFloat() * 1.4f
+                    else -> 4.2f + rng.nextFloat() * 2.2f
                 },
                 rotSpeedDegPerSec = (if (i % 2 == 0) 1f else -1f) * (
-                    if (event == SeasonalEvent.CHRISTMAS) 28f + rng.nextFloat() * 36f
-                    else 55f + rng.nextFloat() * 75f
+                    when (event) {
+                        SeasonalEvent.CHRISTMAS -> 28f + rng.nextFloat() * 36f
+                        SeasonalEvent.REPUBLIC_DAY -> 36f + rng.nextFloat() * 52f
+                        else -> 55f + rng.nextFloat() * 75f
+                    }
                 ),
                 kind = kind,
                 colorIndex = i
@@ -299,6 +379,13 @@ fun SeasonalParticlesOverlay(
             )
         }
     }
+    val triPalette = remember(isDark) {
+        if (isDark) {
+            listOf(Color(0xADFF9933), Color(0xADF8FAFC), Color(0xAD22C55E))
+        } else {
+            listOf(Color(0x70F97316), Color(0x7094A3B8), Color(0x7015803D))
+        }
+    }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
@@ -317,15 +404,28 @@ fun SeasonalParticlesOverlay(
                 else -> 1f
             }.coerceIn(0f, 1f)
 
-            val baseColor = if (event == SeasonalEvent.CHRISTMAS) {
-                if (p.colorIndex % 3 == 1) xmasAlt else xmasPrimary
-            } else {
-                nyPalette[p.colorIndex % nyPalette.size]
+            val baseColor = when (event) {
+                SeasonalEvent.CHRISTMAS -> if (p.colorIndex % 3 == 1) xmasAlt else xmasPrimary
+                SeasonalEvent.NEW_YEAR -> nyPalette[p.colorIndex % nyPalette.size]
+                SeasonalEvent.REPUBLIC_DAY -> triPalette[p.colorIndex % triPalette.size]
+                SeasonalEvent.NONE -> Color.Transparent
             }
             val color = baseColor.copy(alpha = baseColor.alpha * edgeAlpha)
             val center = Offset(x, y)
 
             when {
+                event == SeasonalEvent.REPUBLIC_DAY -> {
+                    val sz = (p.radiusDp * 1.9f).dp.toPx()
+                    rotate(degrees = timeSec * p.rotSpeedDegPerSec, pivot = center) {
+                        val petal = Path().apply {
+                            moveTo(center.x - sz * 0.45f, center.y)
+                            quadraticBezierTo(center.x, center.y - sz * 0.72f, center.x + sz * 0.45f, center.y)
+                            quadraticBezierTo(center.x, center.y + sz * 0.72f, center.x - sz * 0.45f, center.y)
+                            close()
+                        }
+                        drawPath(petal, color = color)
+                    }
+                }
                 event == SeasonalEvent.CHRISTMAS && p.kind == 1 -> {
                     drawCircle(
                         color = color,
@@ -463,5 +563,37 @@ private fun DrawScope.drawFourPointSparkle(
             close()
         }
         drawPath(path, color = color)
+    }
+}
+
+private fun DrawScope.drawAshokaChakra(
+    center: Offset,
+    radius: Float,
+    rotationDeg: Float,
+    color: Color,
+    spokeCount: Int
+) {
+    val rimWidth = (radius * 0.18f).coerceAtLeast(0.7f)
+    drawCircle(
+        color = color,
+        radius = radius,
+        center = center,
+        style = Stroke(width = rimWidth)
+    )
+    val hubRadius = radius * 0.22f
+    drawCircle(color = color, radius = hubRadius, center = center)
+    val rad0 = rotationDeg * (PI / 180.0)
+    val spokeStroke = (radius * 0.10f).coerceAtLeast(0.45f)
+    for (k in 0 until spokeCount) {
+        val angle = rad0 + k * (2.0 * PI / spokeCount)
+        val dx = cos(angle).toFloat()
+        val dy = sin(angle).toFloat()
+        drawLine(
+            color = color,
+            start = Offset(center.x + dx * hubRadius, center.y + dy * hubRadius),
+            end = Offset(center.x + dx * (radius - rimWidth * 0.35f), center.y + dy * (radius - rimWidth * 0.35f)),
+            strokeWidth = spokeStroke,
+            cap = StrokeCap.Round
+        )
     }
 }
