@@ -108,7 +108,7 @@ fun CleanBarMainShell(
     var updateDialogState by remember { mutableStateOf<UpdateDialogState>(UpdateDialogState.Hidden) }
     var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
     var whatsNewBullets by remember { mutableStateOf<List<String>?>(null) }
-    var isChristmas by remember { mutableStateOf(isChristmasSeasonNow()) }
+    var seasonalEvent by remember { mutableStateOf(currentSeasonalEvent()) }
 
     val updateColors = UpdateDialogColors(
         isDark = c.isDark,
@@ -211,7 +211,7 @@ fun CleanBarMainShell(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                isChristmas = isChristmasSeasonNow()
+                seasonalEvent = currentSeasonalEvent()
                 onRefreshStatus()
                 ensureBackgroundService()
             }
@@ -310,14 +310,20 @@ fun CleanBarMainShell(
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = (-0.45).sp
                     )
-                    if (isChristmas) {
-                        SantaHatOverlay(
+                    when (seasonalEvent) {
+                        SeasonalEvent.CHRISTMAS -> SantaHatOverlay(
                             modifier = Modifier.offset(x = (-7).dp, y = (-8).dp)
                         )
+                        SeasonalEvent.NEW_YEAR -> NewYearSparkleOverlay(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 12.dp, y = (-4).dp)
+                        )
+                        SeasonalEvent.NONE -> Unit
                     }
                 }
-                if (isChristmas) {
-                    MerryXmasPill(isDark = c.isDark)
+                if (seasonalEvent != SeasonalEvent.NONE) {
+                    SeasonalHeaderPill(event = seasonalEvent, isDark = c.isDark)
                 }
             }
 
@@ -380,8 +386,9 @@ fun CleanBarMainShell(
             )
         }
 
-        if (isChristmas) {
-            ChristmasSnowOverlay(
+        if (seasonalEvent != SeasonalEvent.NONE) {
+            SeasonalParticlesOverlay(
+                event = seasonalEvent,
                 isDark = c.isDark,
                 accentColor = c.accent
             )
