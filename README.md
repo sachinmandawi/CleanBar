@@ -27,16 +27,19 @@
 <div align="center">
   <table style="table-layout:fixed;width:100%;">
     <tr>
-      <td align="center" width="25%"><img src="screenshots/01_CleanBar_Status_Bar_Control.png" width="160" height="284" alt="Status Bar Control" /><br /><sub><b>Status Bar Control</b></sub></td>
-      <td align="center" width="25%"><img src="screenshots/02_CleanBar_Hide_Everything.png" width="160" height="284" alt="Hide Everything" /><br /><sub><b>Hide Everything</b></sub></td>
-      <td align="center" width="25%"><img src="screenshots/03_CleanBar_Individual_Icons.png" width="160" height="284" alt="Individual Icons" /><br /><sub><b>Individual Icons</b></sub></td>
-      <td align="center" width="25%"><img src="screenshots/04_CleanBar_Per_App_Rules.png" width="160" height="284" alt="Per-App Rules" /><br /><sub><b>Per-App Rules</b></sub></td>
+      <td align="center" width="33%"><img src="screenshots/01_CleanBar_Status_Bar_Visible.png" width="210" alt="Status Bar Control" /><br /><sub><b>Status Bar Control</b></sub></td>
+      <td align="center" width="33%"><img src="screenshots/02_CleanBar_Hide_Everything.png" width="210" alt="Hide Everything" /><br /><sub><b>Hide Everything</b></sub></td>
+      <td align="center" width="33%"><img src="screenshots/03_CleanBar_Individual_Icons.png" width="210" alt="Individual Icons" /><br /><sub><b>Individual Icons</b></sub></td>
     </tr>
     <tr>
-      <td align="center" width="25%"><img src="screenshots/05_CleanBar_Battery_Spoofing.png" width="160" height="284" alt="Battery Spoofing" /><br /><sub><b>Battery Spoofing</b></sub></td>
-      <td align="center" width="25%"><img src="screenshots/06_CleanBar_System_Animations.png" width="160" height="284" alt="System Animations" /><br /><sub><b>System Animations</b></sub></td>
-      <td align="center" width="25%"><img src="screenshots/07_CleanBar_Advanced_Settings.png" width="160" height="284" alt="Advanced Settings" /><br /><sub><b>Advanced Settings</b></sub></td>
-      <td align="center" width="25%"><img src="screenshots/08_CleanBar_Color_Themes.png" width="160" height="284" alt="Color Themes" /><br /><sub><b>Color Themes</b></sub></td>
+      <td align="center" width="33%"><img src="screenshots/04_CleanBar_Per_App_Rules.png" width="210" alt="Per-App Rules" /><br /><sub><b>Per-App Rules</b></sub></td>
+      <td align="center" width="33%"><img src="screenshots/05_CleanBar_Battery_Spoofing.png" width="210" alt="Battery Spoofing" /><br /><sub><b>Battery Spoofing</b></sub></td>
+      <td align="center" width="33%"><img src="screenshots/06_CleanBar_System_Animations.png" width="210" alt="System Animations" /><br /><sub><b>System Animations</b></sub></td>
+    </tr>
+    <tr>
+      <td align="center" width="33%"><img src="screenshots/07_CleanBar_Settings.png" width="210" alt="Clean Settings" /><br /><sub><b>Clean Settings</b></sub></td>
+      <td align="center" width="33%"><img src="screenshots/08_CleanBar_Restore_Defaults.png" width="210" alt="1-Tap Safe Reset" /><br /><sub><b>1-Tap Safe Reset</b></sub></td>
+      <td align="center" width="33%"><img src="screenshots/09_CleanBar_Color_Themes.png" width="210" alt="44 Color Themes" /><br /><sub><b>44 Color Themes</b></sub></td>
     </tr>
   </table>
 </div>
