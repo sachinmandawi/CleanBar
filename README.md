@@ -16,7 +16,7 @@
 [![Shizuku](https://img.shields.io/badge/Privilege-Shizuku%20API%2013.1.5-00B4D8)](https://shizuku.rikka.app/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[**Download APK**](https://github.com/sachinmandawi/CleanBar/releases/latest) • [**Features**](#-features) • [**Screenshots**](#-screenshots) • [**Setup**](#-installation--setup) • [**What's New**](#-whats-new-in-v1146) • [**Tech Stack**](#-tech-stack--architecture)
+[**Download APK**](https://github.com/sachinmandawi/CleanBar/releases/latest) • [**Features**](#-features) • [**Screenshots**](#-screenshots) • [**Setup**](#-installation--setup) • [**What's New**](#-whats-new-in-v1147) • [**Tech Stack**](#-tech-stack--architecture)
 
 </div>
 
@@ -78,7 +78,7 @@ CleanBar is organized into **4 focused tabs** — `Status Bar`, `Battery %`, `An
 2. Start Shizuku using **Wireless Debugging** (Android 11+) or via ADB on a PC.
 
 ### 2. Install CleanBar
-1. Download the latest **`CleanBar-v1.14.6.apk`** (~1.49 MB) from **[GitHub Releases](https://github.com/sachinmandawi/CleanBar/releases/latest)**.
+1. Download the latest **`CleanBar-v1.14.7.apk`** (~1.49 MB) from **[GitHub Releases](https://github.com/sachinmandawi/CleanBar/releases/latest)**.
 2. Install the APK on your Android device (`Android 8.0+` / API 26+).
 
 ### 3. Grant Permissions & Toggle
@@ -111,14 +111,13 @@ settings delete secure icon_blacklist
 
 ---
 
-## 🆕 What's New in v1.14.6
+## 🆕 What's New in v1.14.7
 
-- **12-Hour Direct Update Notifications:** Silent `App Updates` channel with `Update Now` / `Later` → live download progress → `Install` shortcut (no release notes clutter), plus an **Update Notifications** toggle right below **Check for Updates**.
-- **Normal `#3 Face + Icons` Launcher Icon:** Restored the clean permanent `#3 Face + Icons` adaptive icon (with Android 13+ `<monochrome>` themed layer).
-- **Swipe Navigation & Back Flow:** Added `HorizontalPager` left/right swipe across the 4 bottom tabs; Back returns subscreens to their tab and non-home tabs to `Status Bar` before exiting.
-- **Settings Polish & Smaller APK:** Added the **More apps** section header above NetCordon & Notispool, and enabled `isShrinkResources = true` (APK shrunk to ~`1.49 MB`).
+- **Update Notification & Integrity Hardening:** Full permission/muted-channel check (`POST_NOTIFICATIONS` + `areNotificationsEnabled` + channel importance), separate 12h notification vs 24h dialog timestamps, `goAsync()` timeout/race guards, strict HTTPS `.apk` validation, and atomic `.part` download verification (`AndroidManifest.xml` check).
+- **Reliability & Lifecycle Fixes:** Wrapped `Shizuku.isPreV11()` inside `try/catch` to avoid rare binder-death crashes, and paused `SeasonalOverlay` frames in background via `repeatOnLifecycle(RESUMED)`.
 
-### Recent Releases (`v1.14.1 – v1.14.5`)
+### Recent Releases (`v1.14.1 – v1.14.6`)
+- **v1.14.6:** Added 12-hour direct update notifications (no release notes clutter), restored normal `#3 Face + Icons` adaptive icon, added `HorizontalPager` swipe tabs & Back polish, **More apps** header, and `isShrinkResources = true` (~`1.49 MB`).
 - **v1.14.5:** Introduced crisp `108×108` adaptive launcher icon, Android 13+ `<monochrome>` layer, and redesigned `#3 Mini Icons Face` notification & QS tile icon tinted in CleanBar Blue (`#529CCA`).
 - **v1.14.4:** Added **Republic Day** tricolor flag wave header overlay (`Jan 24–27`).
 - **v1.14.3:** Added automatic **Christmas** (`Dec 20–27`) → **New Year** (`Dec 28–Jan 5`) seasonal header overlays (`withFrameNanos`, zero CPU when inactive).
@@ -135,7 +134,7 @@ settings delete secure icon_blacklist
 - **Privileged Backend:** Rikka Shizuku API `13.1.5` (`api` & `provider`)
 - **System Integration:** Quick Settings `TileService`, `specialUse` Foreground Service, `AlarmManager`, `BootReceiver`, Storage Access Framework (`SAF`)
 - **Async & Animations:** Kotlin Coroutines + frame-driven `withFrameNanos` animations
-- **Testing & CI:** JUnit `4.13.2` — **79 unit tests** running on GitHub Actions (`testDebugUnitTest`, `assembleDebug`, `assembleRelease`)
+- **Testing & CI:** JUnit `4.13.2` — **82 unit tests** running on GitHub Actions (`testDebugUnitTest`, `assembleDebug`, `assembleRelease`)
 
 ### Project Modules (Under `android-app/app/src/main/java/`)
 - `com.cleanbar.hider.shizuku` — `ShizukuManager`, `ImmersiveController`, `SystemTweaksController`
