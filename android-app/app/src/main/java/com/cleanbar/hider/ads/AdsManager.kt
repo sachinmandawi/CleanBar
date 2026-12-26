@@ -214,7 +214,7 @@ object AdsManager {
                 context.resources.displayMetrics.density).toInt().coerceAtLeast(320)
             AdView(context).apply {
                 adUnitId = bannerAdUnitId
-                setAdSize(AdSize.getLargeAnchoredAdaptiveBannerAdSize(context, widthDp))
+                setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp))
                 loadAd(AdRequest.Builder().build())
             }
         }
