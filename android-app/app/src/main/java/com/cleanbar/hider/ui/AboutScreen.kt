@@ -84,6 +84,7 @@ import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleHelper
 import com.cleanbar.hider.util.UpdateChecker
 import com.cleanbar.hider.util.UpdateNotificationHelper
+import com.cleanbar.hider.ads.findActivity
 import com.sachinmandawi.donate.DonatePalette
 import com.sachinmandawi.themes.AppThemePalette
 import com.sachinmandawi.updater.UpdateAvailableDialog
@@ -98,6 +99,7 @@ import kotlinx.coroutines.launch
 
 private const val GITHUB_REPO_URL = "https://github.com/sachinmandawi/CleanBar"
 private const val GITHUB_ISSUES_URL = "https://github.com/sachinmandawi/CleanBar/issues"
+private const val PRIVACY_POLICY_URL = "https://sachinmandawi.com/cleanbar-privacy/"
 private const val NETCORDON_REPO_URL = "https://github.com/sachinmandawi/NetCordon"
 private const val NOTISPOOL_REPO_URL = "https://github.com/sachinmandawi/Notispool"
 
@@ -994,6 +996,46 @@ fun AboutScreen(
                     openExternalUrl(context, GITHUB_ISSUES_URL)
                 }
             )
+
+            CleanBarGroupDivider()
+
+            CleanBarActionRow(
+                icon = Icons.Default.Shield,
+                iconBg = iconTintBg(c.accent, c.isDark),
+                iconTint = c.accent,
+                title = "Privacy Policy",
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        tint = c.muted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                onClick = {
+                    doVibrate(context)
+                    openExternalUrl(context, PRIVACY_POLICY_URL)
+                }
+            )
+
+            if (com.cleanbar.hider.ads.AdsManager.isPrivacyOptionsRequired) {
+                CleanBarGroupDivider()
+
+                CleanBarActionRow(
+                    icon = Icons.Default.Shield,
+                    iconBg = iconTintBg(c.violet, c.isDark),
+                    iconTint = c.violet,
+                    title = "Ad Privacy Choices",
+                    subtitle = "Manage ad consent preferences",
+                    showChevron = true,
+                    onClick = {
+                        doVibrate(context)
+                        context.findActivity()?.let { activity ->
+                            com.cleanbar.hider.ads.AdsManager.showPrivacyOptionsForm(activity)
+                        }
+                    }
+                )
+            }
         }
     }
 }

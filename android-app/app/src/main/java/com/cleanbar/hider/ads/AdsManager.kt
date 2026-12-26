@@ -24,6 +24,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.cleanbar.hider.BuildConfig
 import com.cleanbar.hider.util.AppLogger
 import com.google.android.gms.ads.AdError
+import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
@@ -71,6 +72,10 @@ object AdsManager {
     var canRequestAds by mutableStateOf(false)
         private set
 
+    /** True when UMP requires showing a privacy options entry point in Settings. */
+    var isPrivacyOptionsRequired by mutableStateOf(false)
+        private set
+
     private var interstitialAd: InterstitialAd? = null
     private var interstitialLoading = false
 
@@ -101,6 +106,7 @@ object AdsManager {
                             "UMP consent form error ${formError.errorCode}: ${formError.message}"
                         )
                     }
+                    updatePrivacyOptionsStatus(consentInformation)
                     if (consentInformation.canRequestAds()) {
                         initializeMobileAds(activity.applicationContext)
                     }
@@ -111,6 +117,7 @@ object AdsManager {
                     "AdsManager",
                     "UMP consent info update failed ${requestError.errorCode}: ${requestError.message}"
                 )
+                updatePrivacyOptionsStatus(consentInformation)
                 // A previous session may already have granted consent.
                 if (consentInformation.canRequestAds()) {
                     initializeMobileAds(activity.applicationContext)
@@ -118,9 +125,33 @@ object AdsManager {
             }
         )
 
+        updatePrivacyOptionsStatus(consentInformation)
         // Consent from a previous session may already allow ad requests.
         if (consentInformation.canRequestAds()) {
             initializeMobileAds(activity.applicationContext)
+        }
+    }
+
+    private fun updatePrivacyOptionsStatus(consentInformation: ConsentInformation) {
+        isPrivacyOptionsRequired =
+            consentInformation.privacyOptionsRequirementStatus ==
+                ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED
+    }
+
+    /** Reopens the UMP privacy options form so users can update ad consent choices. */
+    fun showPrivacyOptionsForm(activity: Activity) {
+        val consentInformation = UserMessagingPlatform.getConsentInformation(activity)
+        UserMessagingPlatform.showPrivacyOptionsForm(activity) { formError ->
+            if (formError != null) {
+                AppLogger.w(
+                    "AdsManager",
+                    "UMP privacy options error ${formError.errorCode}: ${formError.message}"
+                )
+            }
+            updatePrivacyOptionsStatus(consentInformation)
+            if (consentInformation.canRequestAds()) {
+                initializeMobileAds(activity.applicationContext)
+            }
         }
     }
 
@@ -220,6 +251,14 @@ object AdsManager {
             AdView(context).apply {
                 adUnitId = bannerAdUnitId
                 setAdSize(adSize)
+                adListener = object : AdListener() {
+                    override fun onAdFailedToLoad(error: LoadAdError) {
+                        AppLogger.w(
+                            "AdsManager",
+                            "Banner failed to load (${error.code}): ${error.message}"
+                        )
+                    }
+                }
             }
         }
 
