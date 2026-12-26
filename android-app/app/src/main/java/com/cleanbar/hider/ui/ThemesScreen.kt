@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cleanbar.hider.ads.findActivity
 import com.sachinmandawi.themes.AppThemeMeta
 import com.sachinmandawi.themes.AppThemePalette
 import com.sachinmandawi.themes.ThemeMode
@@ -126,7 +127,13 @@ fun ThemesScreen(
                 lightThemeId = lightThemeId,
                 darkThemeId = darkThemeId,
                 onSetThemeMode = onSetThemeMode,
-                onSelectTheme = onSelectTheme,
+                onSelectTheme = { spec ->
+                    onSelectTheme(spec)
+                    // Capped interstitial after theme applies (see AdsManager)
+                    context.findActivity()?.let { activity ->
+                        com.cleanbar.hider.ads.AdsManager.onThemeApplied(activity)
+                    }
+                },
                 modifier = Modifier.weight(1f)
             )
         }

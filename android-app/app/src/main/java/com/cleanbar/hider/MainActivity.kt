@@ -127,6 +127,9 @@ class MainActivity : ComponentActivity() {
 
         checkShizukuStatus()
 
+        // AdMob: gather UMP consent, then initialize ads
+        com.cleanbar.hider.ads.AdsManager.initialize(this)
+
         com.cleanbar.hider.util.AppLogger.installCrashCapture(this)
 
         handleInstallUpdateIntent(intent)

@@ -72,6 +72,10 @@ dependencies {
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
 
+    // AdMob ads + UMP consent
+    implementation(libs.play.services.ads)
+    implementation(libs.user.messaging.platform)
+
     // Unit Testing
     testImplementation(libs.junit)
 }

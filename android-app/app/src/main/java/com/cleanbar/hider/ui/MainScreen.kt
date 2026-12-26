@@ -424,6 +424,10 @@ fun CleanBarMainShell(
                 }
             }
 
+            // AdMob anchored adaptive banner (home screen bottom, above nav)
+            Spacer(modifier = Modifier.height(8.dp))
+            com.cleanbar.hider.ads.AdsManager.BannerAd()
+
             // Compact 4-tab bottom navigation bar
             CleanBarBottomNav(
                 selectedTab = tabs[pagerState.currentPage],
