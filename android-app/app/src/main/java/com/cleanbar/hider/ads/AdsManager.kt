@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
@@ -209,13 +211,22 @@ object AdsManager {
 
         val context = LocalContext.current
         val lifecycleOwner = LocalLifecycleOwner.current
-        val adView = remember {
+        val adSize = remember(context) {
             val widthDp = (context.resources.displayMetrics.widthPixels /
                 context.resources.displayMetrics.density).toInt().coerceAtLeast(320)
+            AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp)
+        }
+        val adView = remember(adSize) {
             AdView(context).apply {
                 adUnitId = bannerAdUnitId
-                setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp))
-                loadAd(AdRequest.Builder().build())
+                setAdSize(adSize)
+            }
+        }
+
+        // Defer WebView ad request past the initial frame to avoid startup/tab-switch stutter.
+        LaunchedEffect(adView) {
+            adView.post {
+                adView.loadAd(AdRequest.Builder().build())
             }
         }
 
@@ -234,8 +245,13 @@ object AdsManager {
             }
         }
 
-        val reservedHeight = adView.adSize?.height?.takeIf { it > 0 } ?: 50
-        Box(modifier = modifier.fillMaxWidth().height(reservedHeight.dp)) {
+        val reservedHeight = adSize.height.takeIf { it > 0 } ?: 50
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(reservedHeight.dp)
+                .graphicsLayer()
+        ) {
             AndroidView(factory = { adView }, modifier = Modifier.fillMaxWidth())
         }
     }

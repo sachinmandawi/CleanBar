@@ -373,6 +373,7 @@ fun CleanBarMainShell(
             // Swipeable tab content synced with bottom navigation
             HorizontalPager(
                 state = pagerState,
+                beyondViewportPageCount = 3,
                 key = { tabs[it].name },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -435,7 +436,7 @@ fun CleanBarMainShell(
                     if (pagerState.currentPage != tab.ordinal) {
                         performButtonFeedback(context, haptic)
                         coroutineScope.launch {
-                            pagerState.animateScrollToPage(tab.ordinal)
+                            pagerState.scrollToPage(tab.ordinal)
                         }
                     }
                 }
