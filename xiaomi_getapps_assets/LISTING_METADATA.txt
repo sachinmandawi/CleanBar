@@ -1,0 +1,111 @@
+================================================================
+XIAOMI GETAPPS SUBMISSION METADATA — CleanBar
+Console: https://global.developer.mi.com
+================================================================
+
+App Name:
+CleanBar
+
+Package Name (must match APK exactly):
+com.cleanbar.hider
+
+Version:
+1.14.7 (versionCode: 29)
+
+Category:
+Tools  (Secondary / Tag: Personalization, Utilities)
+
+Contains Ads:
+YES (Google AdMob banner + frequency-capped interstitial)
+
+In-App Purchases:
+NO
+
+Login Required:
+NO
+
+Age Rating / Content Rating:
+Everyone / All Ages (No violence, no mature content, no user-generated content)
+
+Privacy Policy URL:
+https://sachinmandawi.com/cleanbar-privacy/
+
+Official Website:
+https://sachinmandawi.com
+
+Support / Developer Email:
+sachinmandawi@gmail.com
+
+Source Code (GitHub):
+https://github.com/sachinmandawi/CleanBar
+
+----------------------------------------------------------------
+SHORT / ONE-LINE DESCRIPTION (<= 80 chars)
+----------------------------------------------------------------
+Hide status bar, manage system icons & tweak animations — zero root via Shizuku.
+
+----------------------------------------------------------------
+FULL DESCRIPTION
+----------------------------------------------------------------
+CleanBar is a sleek, lightweight, zero-root status bar utility powered by Shizuku. Take complete control of your Android status bar, system icons, and quick visual tweaks — ideal for clean screenshots, OLED care, gaming, and distraction-free reading.
+
+KEY FEATURES
+• Global Hide Status Bar — Instantly toggle immersive fullscreen mode with one tap or Quick Settings tile.
+• Clock & Icon Group Control — Hide clock, Wi-Fi/signal/battery system icons, or app notification icons.
+• Show Clock on Pull — Automatically reveal the clock when you pull down the notification shade.
+• Individual Icon Control — Toggle individual status bar icons on supported ROMs (Pixel, One UI, etc.).
+• Per-App Rules — Choose specific apps to automatically hide or show the status bar.
+• Battery Spoofing & Auto-Reset — Temporarily display a custom battery percentage with optional auto-reset timer (ideal for clean screenshots).
+• System Animation Scales — Adjust window, transition, and animator scales smoothly without digging into Developer Options.
+• Daily Schedule & Backup — Automate schedules and back up/restore all your settings anytime.
+• 44 Curated Themes — Auto, Light, Dark, Material You, and illustrated themes.
+
+PRIVACY & PERMISSIONS
+CleanBar works locally on your device using Shizuku (no root required, no account required, no backend server). Advertising is provided via Google AdMob (with Google UMP consent support).
+
+NOTE
+Shizuku (available on Google Play / GitHub) is required for status bar and system tweak commands. Some OEM ROMs (including Xiaomi HyperOS) may ignore Android's per-icon blacklist while fully supporting global hide mode, battery spoofing, and animation scales.
+
+----------------------------------------------------------------
+WHAT'S NEW (v1.14.7)
+----------------------------------------------------------------
+• Added Google AdMob banner and frequency-capped interstitial support (with UMP consent)
+• Improved bottom navigation tab switching smoothness
+• Added in-app Privacy Policy and Ad Privacy Choices links
+• General stability and UI polish
+
+----------------------------------------------------------------
+KEYWORDS / TAGS
+----------------------------------------------------------------
+status bar hider, cleanbar, shizuku, immersive mode, hide status bar, hide icons, battery spoof, animation scale, rootless, customization
+
+----------------------------------------------------------------
+NOTES FOR XIAOMI GETAPPS REVIEWERS (IMPORTANT — paste this!)
+----------------------------------------------------------------
+No login or account is required to test CleanBar.
+CleanBar is a rootless system utility powered by Shizuku (moe.shizuku.privileged.api).
+To test status bar hiding, battery display spoofing, and animation controls:
+1. Install and start Shizuku via Wireless Debugging (standard Android ADB API).
+2. Open CleanBar and grant Shizuku permission when prompted.
+Note: On Xiaomi HyperOS devices, Global Hide Status Bar, Battery Spoof, and Animation Scales work fully; Android's individual icon blacklist may be restricted by the ROM, which the app gracefully indicates in-UI.
+Privacy Policy: https://sachinmandawi.com/cleanbar-privacy/
+Ads: Banner ads appear at the bottom above navigation; interstitial ads are frequency-capped (3 theme applies + 90s minimum gap).
+
+----------------------------------------------------------------
+FILES IN THIS KIT
+----------------------------------------------------------------
+• CleanBar-v1.14.7-admob-release.apk   (signed V1+V2 release APK)
+• icon_512x512.png                     (512x512 solid RGB PNG, zero alpha)
+• feature_graphic_1024x500.png         (1024x500 RGB PNG banner)
+• screenshots/01..09_*.png             (9 crisp 1080x1920 RGB PNGs — upload top 5 or all 9)
+  Recommended top 5 order: 01, 02, 04, 05, 09
+
+----------------------------------------------------------------
+AFTER GETAPPS APPROVES CLEANBAR — LINK IN ADMOB
+----------------------------------------------------------------
+1. Copy your live Xiaomi GetApps listing URL.
+2. Open AdMob -> Apps -> CleanBar -> App settings -> App store details.
+3. Link the Xiaomi GetApps store listing (package: com.cleanbar.hider).
+4. AdMob already sees https://sachinmandawi.com/app-ads.txt (HTTP 200).
+5. Publish a GDPR form in AdMob -> Privacy & messaging -> European regulations
+   using Privacy Policy URL: https://sachinmandawi.com/cleanbar-privacy/
