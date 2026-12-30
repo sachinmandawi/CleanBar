@@ -81,7 +81,7 @@ CleanBar is organized into **4 focused tabs** — `Status Bar`, `Battery %`, `An
 2. Start Shizuku using **Wireless Debugging** (Android 11+) or via ADB on a PC.
 
 ### 2. Install CleanBar
-1. Download the latest **`CleanBar-v1.14.7.apk`** (~3.3 MB with AdMob rewarded SDK on `feat/admob-ads`) from **[GitHub Releases](https://github.com/sachinmandawi/CleanBar/releases/latest)**.
+1. Download the latest **`CleanBar-v1.15.0.apk`** (~3.3 MB with AdMob rewarded SDK) from **[GitHub Releases](https://github.com/sachinmandawi/CleanBar/releases/latest)**.
 2. Install the APK on your Android device (`Android 8.0+` / API 26+).
 
 ### 3. Grant Permissions & Toggle
@@ -114,19 +114,16 @@ settings delete secure icon_blacklist
 
 ---
 
-## 🆕 Branch Highlights (`feat/admob-ads`)
+## 🆕 What's New in v1.15.0
 
-- **Opt-In Rewarded Theme Unlocks:** Replaced banner/interstitial ads with voluntary Google AdMob **Rewarded Video** ads (`1 short ad = 1 theme unlocked permanently`; only `Sakura` starts unlocked, and all core features stay free).
-- **Header Themes Pill & Gallery Lock UI:** Added top-right **`Themes X/44`** pill on Home, locked mode/theme badges, live unlocked counter, and a clear opt-in unlock preview dialog.
-- **Streamlined UI:** Removed seasonal header overlays, JSON **Backup & Restore**, and the Settings **Donate** card (`android:allowBackup="true"` preserves only `cleanbar_theme_unlocks.xml` and `app_theme_prefs.xml` across updates/device transfers).
-- **Smooth Tab Switching & Compliance:** Cached pager pages (`beyondViewportPageCount = 3`), pinned `androidx.fragment:fragment:1.8.5` for `lintVitalRelease`, published live **[Privacy Policy](https://sachinmandawi.com/cleanbar-privacy/)** + `app-ads.txt`, and wired UMP consent (`Settings → Ad Privacy Choices`).
+- **Opt-In Rewarded Theme Unlocks:** Replaced banner/interstitial ads with voluntary Google AdMob **Rewarded Video** ads (`1 short ad = 1 theme unlocked permanently`; only **Sakura** starts unlocked, and all core features stay 100% free). Zero banners, zero auto-popups.
+- **Themes Gallery & Home Pill:** Added top-right **`Themes X/44`** pill on Home, locked mode/theme badges, live unlocked counter, opt-in unlock preview dialog with inline error feedback, and Android 12+ gating for Material You.
+- **Shizuku Permission Popup Fix:** Added typed permission request diagnostics and a **2.2s no-popup / denied fallback dialog** guiding Xiaomi/HyperOS users to authorize CleanBar inside Shizuku.
+- **2-Pass A-to-Z Audit Fixes:** Fixed `AdsManager` retry deadlock, timeout pausing during UMP consent form, `MainActivity` recreation reward sync, Auto-Backup allowlist (`cleanbar_theme_unlocks.xml` & `app_theme_prefs.xml`), `ImmersiveController` shell exit codes, `KeepAliveService` FGS/race fixes, `BootReceiver`/`ScheduleReceiver` ANR timeouts, `UpdateChecker` off-main cancel & version parsing, offline Restore All Defaults handling, async `LruCache` app icons, and TalkBack switch accessibility.
+- **Streamlined UI:** Removed seasonal header overlays, JSON **Backup & Restore**, and the Settings **Donate** card. Updated **[Privacy Policy](https://sachinmandawi.com/cleanbar-privacy/)** and Google UMP consent (**Settings → Ad Privacy Choices**).
 
-## 🆕 What's New in v1.14.7
-
-- **Update Notification & Integrity Hardening:** Full permission/muted-channel check (`POST_NOTIFICATIONS` + `areNotificationsEnabled` + channel importance), separate 12h notification vs 24h dialog timestamps, `goAsync()` timeout/race guards, strict HTTPS `.apk` validation, and atomic `.part` download verification (`AndroidManifest.xml` check).
-- **Reliability & Lifecycle Fixes:** Wrapped `Shizuku.isPreV11()` inside `try/catch` to avoid rare binder-death crashes *(the earlier `SeasonalOverlay` mentioned on `main` has been removed on `feat/admob-ads`)*.
-
-### Recent Releases (`v1.14.1 – v1.14.6`)
+### Recent Releases (`v1.14.1 – v1.14.7`)
+- **v1.14.7:** Hardened update notification checks (`POST_NOTIFICATIONS` + channel importance), separate 12h/24h timestamps, `goAsync()` guards, strict HTTPS `.apk` validation, and `Shizuku.isPreV11()` safety wrapper.
 - **v1.14.6:** Added 12-hour direct update notifications (no release notes clutter), restored normal `#3 Face + Icons` adaptive icon, added `HorizontalPager` swipe tabs & Back polish, **More apps** header, and `isShrinkResources = true` (~`1.49 MB`).
 - **v1.14.5:** Introduced crisp `108×108` adaptive launcher icon, Android 13+ `<monochrome>` layer, and redesigned `#3 Mini Icons Face` notification & QS tile icon tinted in CleanBar Blue (`#529CCA`).
 - **v1.14.4:** Added **Republic Day** tricolor flag wave header overlay (`Jan 24–27`).

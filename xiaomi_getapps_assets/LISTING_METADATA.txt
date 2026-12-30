@@ -10,13 +10,13 @@ Package Name (must match APK exactly):
 com.cleanbar.hider
 
 Version:
-1.14.7 (versionCode: 29)
+1.15.0 (versionCode: 30)
 
 Category:
 Tools  (Secondary / Tag: Personalization, Utilities)
 
 Contains Ads:
-YES (Google AdMob banner + frequency-capped interstitial)
+YES (Google AdMob — optional rewarded video ads only; zero banners, zero auto-interstitials)
 
 In-App Purchases:
 NO
@@ -57,22 +57,22 @@ KEY FEATURES
 • Per-App Rules — Choose specific apps to automatically hide or show the status bar.
 • Battery Spoofing & Auto-Reset — Temporarily display a custom battery percentage with optional auto-reset timer (ideal for clean screenshots).
 • System Animation Scales — Adjust window, transition, and animator scales smoothly without digging into Developer Options.
-• Daily Schedule & Backup — Automate schedules and back up/restore all your settings anytime.
-• 44 Curated Themes — Auto, Light, Dark, Material You, and illustrated themes.
+• Daily Schedule — Automate hide/restore schedules using exact alarms.
+• 44 Curated Themes — Default Sakura is free out of the box; unlock additional Light, Dark, or Material You themes permanently with 1 optional short video ad each.
 
 PRIVACY & PERMISSIONS
-CleanBar works locally on your device using Shizuku (no root required, no account required, no backend server). Advertising is provided via Google AdMob (with Google UMP consent support).
+CleanBar works locally on your device using Shizuku (no root required, no account required, no backend server). Advertising uses optional, user-initiated Google AdMob rewarded videos only (zero banner ads, zero automatic popups), with Google UMP consent support. Android Auto-Backup preserves only your unlocked theme IDs and theme selection.
 
 NOTE
 Shizuku (available on Google Play / GitHub) is required for status bar and system tweak commands. Some OEM ROMs (including Xiaomi HyperOS) may ignore Android's per-icon blacklist while fully supporting global hide mode, battery spoofing, and animation scales.
 
 ----------------------------------------------------------------
-WHAT'S NEW (v1.14.7)
+WHAT'S NEW (v1.15.0)
 ----------------------------------------------------------------
-• Added Google AdMob banner and frequency-capped interstitial support (with UMP consent)
-• Improved bottom navigation tab switching smoothness
-• Added in-app Privacy Policy and Ad Privacy Choices links
-• General stability and UI polish
+• Opt-in rewarded video ads only (1 short ad unlocks 1 theme permanently; Sakura is free, zero banners/auto-interstitials)
+• Added Shizuku permission popup fallback dialog for Xiaomi/HyperOS
+• 2-pass deep audit fixes for reliability, backup preservation, updater safety, and accessibility
+• Updated Privacy Policy and Ad Privacy Choices (UMP consent)
 
 ----------------------------------------------------------------
 KEYWORDS / TAGS
@@ -86,15 +86,15 @@ No login or account is required to test CleanBar.
 CleanBar is a rootless system utility powered by Shizuku (moe.shizuku.privileged.api).
 To test status bar hiding, battery display spoofing, and animation controls:
 1. Install and start Shizuku via Wireless Debugging (standard Android ADB API).
-2. Open CleanBar and grant Shizuku permission when prompted.
+2. Open CleanBar and grant Shizuku permission when prompted (if HyperOS suppresses the popup, enable "Display pop-up windows while running in the background" for Shizuku or authorize CleanBar inside Shizuku -> Authorized applications).
 Note: On Xiaomi HyperOS devices, Global Hide Status Bar, Battery Spoof, and Animation Scales work fully; Android's individual icon blacklist may be restricted by the ROM, which the app gracefully indicates in-UI.
 Privacy Policy: https://sachinmandawi.com/cleanbar-privacy/
-Ads: Banner ads appear at the bottom above navigation; interstitial ads are frequency-capped (3 theme applies + 90s minimum gap).
+Ads: Strictly optional rewarded video ads only — no banners and no automatic interstitials. Users may tap a locked theme in the Themes gallery and choose "Watch Ad" to unlock it permanently.
 
 ----------------------------------------------------------------
 FILES IN THIS KIT
 ----------------------------------------------------------------
-• CleanBar-v1.14.7-admob-release.apk   (signed V1+V2 release APK)
+• CleanBar-v1.15.0-release.apk         (signed V1+V2 release APK)
 • icon_512x512.png                     (512x512 solid RGB PNG, zero alpha)
 • feature_graphic_1024x500.png         (1024x500 RGB PNG banner)
 • screenshots/01..09_*.png             (9 crisp 1080x1920 RGB PNGs — upload top 5 or all 9)
