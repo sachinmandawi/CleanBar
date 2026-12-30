@@ -36,7 +36,6 @@ import com.cleanbar.hider.util.UpdateNotificationHelper
 import java.io.File
 import com.cleanbar.hider.ui.AboutScreen
 import com.cleanbar.hider.ui.AppRulesScreen
-import com.cleanbar.hider.ui.BackupScreen
 import com.cleanbar.hider.ui.CleanBarMainShell
 import com.cleanbar.hider.ui.DonatePage
 import com.cleanbar.hider.ui.MainTab
@@ -53,7 +52,6 @@ enum class AppScreen {
     MAIN,
     APP_RULES,
     PERMISSIONS,
-    BACKUP,
     THEMES,
     DONATE
 }
@@ -222,7 +220,6 @@ class MainActivity : ComponentActivity() {
                                     onRequestNotificationPermission = { requestNotificationPermission() },
                                     onOpenAppRules = { currentScreen = AppScreen.APP_RULES },
                                     onOpenPermissions = { currentScreen = AppScreen.PERMISSIONS },
-                                    onOpenBackup = { currentScreen = AppScreen.BACKUP },
                                     onOpenThemes = { currentScreen = AppScreen.THEMES },
                                     onOpenDonate = { currentScreen = AppScreen.DONATE },
                                     unlockedThemeCount = unlockedThemeCount,
@@ -253,18 +250,6 @@ class MainActivity : ComponentActivity() {
                                     onBack = {
                                         selectedTab = MainTab.SETTINGS
                                         currentScreen = AppScreen.MAIN
-                                    }
-                                )
-                            }
-                            AppScreen.BACKUP -> {
-                                BackupScreen(
-                                    onBack = {
-                                        selectedTab = MainTab.SETTINGS
-                                        currentScreen = AppScreen.MAIN
-                                    },
-                                    onSettingsImported = {
-                                        unlockManager.reload()
-                                        themePrefs.reload()
                                     }
                                 )
                             }

@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
@@ -106,7 +105,6 @@ private const val NOTISPOOL_REPO_URL = "https://github.com/sachinmandawi/Notispo
 fun AboutScreen(
     onBack: () -> Unit,
     onOpenPermissions: () -> Unit = {},
-    onOpenBackup: () -> Unit = {},
     onOpenThemes: () -> Unit = {},
     onOpenDonate: () -> Unit = {},
     themeModeLabel: String = "Light",
@@ -711,20 +709,6 @@ fun AboutScreen(
                 onClick = {
                     doVibrate(context)
                     onOpenThemes()
-                }
-            )
-
-            CleanBarGroupDivider()
-
-            CleanBarActionRow(
-                icon = Icons.Default.Backup,
-                iconBg = iconTintBg(c.mint, c.isDark),
-                iconTint = c.mint,
-                title = "Backup",
-                showChevron = true,
-                onClick = {
-                    doVibrate(context)
-                    onOpenBackup()
                 }
             )
         }

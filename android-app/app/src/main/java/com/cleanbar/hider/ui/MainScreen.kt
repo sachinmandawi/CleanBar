@@ -94,7 +94,6 @@ fun CleanBarMainShell(
     onRequestNotificationPermission: () -> Unit,
     onOpenAppRules: () -> Unit,
     onOpenPermissions: () -> Unit,
-    onOpenBackup: () -> Unit,
     onOpenThemes: () -> Unit,
     onOpenDonate: () -> Unit,
     unlockedThemeCount: Int = 1,
@@ -417,7 +416,6 @@ fun CleanBarMainShell(
                             }
                         },
                         onOpenPermissions = onOpenPermissions,
-                        onOpenBackup = onOpenBackup,
                         onOpenThemes = onOpenThemes,
                         onOpenDonate = onOpenDonate,
                         themeModeLabel = themeModeLabel,
