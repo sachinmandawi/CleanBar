@@ -85,7 +85,6 @@ import com.cleanbar.hider.util.ScheduleHelper
 import com.cleanbar.hider.util.UpdateChecker
 import com.cleanbar.hider.util.UpdateNotificationHelper
 import com.cleanbar.hider.ads.findActivity
-import com.sachinmandawi.donate.DonatePalette
 import com.sachinmandawi.themes.AppThemePalette
 import com.sachinmandawi.updater.UpdateAvailableDialog
 import com.sachinmandawi.updater.UpdateCardInfo
@@ -757,41 +756,6 @@ fun AboutScreen(
                 onClick = {
                     doVibrate(context)
                     showRestoreConfirmDialog = true
-                }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Donate (subtle warm tint matching approved preview)
-        val donateCardBg = themeCardBg()
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            DonatePalette.BmcYellow.copy(alpha = if (c.isDark) 0.11f else 0.16f),
-                            donateCardBg
-                        )
-                    )
-                )
-                .border(
-                    width = 1.dp,
-                    color = DonatePalette.BmcYellow.copy(alpha = if (c.isDark) 0.24f else 0.38f),
-                    shape = RoundedCornerShape(20.dp)
-                )
-        ) {
-            CleanBarActionRow(
-                drawableId = R.drawable.ic_buymeacoffee,
-                useRawDrawable = true,
-                iconBg = DonatePalette.BmcYellow,
-                title = "Donate",
-                showChevron = true,
-                onClick = {
-                    doVibrate(context)
-                    onOpenDonate()
                 }
             )
         }
