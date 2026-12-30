@@ -16,7 +16,7 @@
 [![Shizuku](https://img.shields.io/badge/Privilege-Shizuku%20API%2013.1.5-00B4D8)](https://shizuku.rikka.app/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[**Download APK**](https://github.com/sachinmandawi/CleanBar/releases/latest) • [**Features**](#-features) • [**Screenshots**](#-screenshots) • [**Setup**](#-installation--setup) • [**What's New**](#-whats-new-in-v1147) • [**Tech Stack**](#-tech-stack--architecture)
+[**Download APK**](https://github.com/sachinmandawi/CleanBar/releases/latest) • [**Features**](#-features) • [**Screenshots**](#-screenshots) • [**Setup**](#-installation--setup) • [**Privacy Policy**](PRIVACY_POLICY.md) • [**Tech Stack**](#-tech-stack--architecture)
 
 </div>
 
@@ -62,12 +62,12 @@ CleanBar is organized into **4 focused tabs** — `Status Bar`, `Battery %`, `An
 - 🔋 **Battery % Spoofing:** Override displayed battery level cleanly for recordings and screenshots, with safe reset back to system values.
 - 💨 **System Animation Scales:** Quickly tune system window, transition, and animator duration scales from the dedicated `Animation` tab.
 
-### Customization, Backup & Safety
-- 🎨 **44 Curated Themes:** 15 light and 29 dark themes built into the in-app **Themes** gallery.
-- 🎉 **Auto-Seasonal Header Overlays:** Lightweight date-driven overlays for **Christmas** (Dec 20–27), **New Year** (Dec 28–Jan 5), and **Republic Day** (Jan 24–27) — completely unmounted outside those dates (`0% CPU`).
+### Customization, Themes & Safety
+- 🎨 **44 Curated Themes (Rewarded Unlocks):** 15 light and 29 dark themes built into the **Themes** gallery — default **Sakura** is free out of the box, and every other Light, Dark, or **Material You** theme unlocks **permanently** via 1 optional, user-initiated rewarded video ad (accessible anytime from the top-right **`Themes X/44`** pill).
+- 🚫 **Zero Auto-Ads:** No banner ads and no automatic interstitial popups. All core CleanBar features remain 100% free.
 - 🔐 **Dedicated Permissions Subpage:** Live `x/3` counter badge with clean toggles for **Shizuku Permission**, **Battery Optimization**, and **Exact Alarms**.
-- 💾 **JSON Backup & Restore:** Export and import your full configuration via Android's Storage Access Framework (`SAF`) off the main thread.
 - 📋 **Diagnostic Logs & 1-Tap Reset:** Monospace log viewer with copy, share, and clear, plus **Restore All Defaults** to safely revert every flag and setting before uninstalling.
+- 🔒 **Privacy & Consent:** Live **[Privacy Policy](https://sachinmandawi.com/cleanbar-privacy/)** ([`PRIVACY_POLICY.md`](PRIVACY_POLICY.md)), `app-ads.txt`, and Google UMP consent (**Settings → Ad Privacy Choices** where required).
 - 🚀 **In-App Updater & 12h Update Alerts:** Current version pill on **Check for Updates**, smooth download spinner even when animations are off (`0x`), plus optional silent **12-hour direct update notifications** (`Update Now` / `Later` → `Downloading` → `Install`, no release notes clutter).
 - ↔️ **Swipe Tab Navigation:** Smooth left/right `HorizontalPager` swipe across all 4 tabs with polished Back navigation.
 - 🖌️ **Adaptive & Themed Launcher Icon:** Crisp `108×108` `#3 Face + Icons` adaptive vector icon with Android 13+ `<monochrome>` themed-icon support.
@@ -114,6 +114,13 @@ settings delete secure icon_blacklist
 
 ---
 
+## 🆕 Branch Highlights (`feat/admob-ads`)
+
+- **Opt-In Rewarded Theme Unlocks:** Replaced banner/interstitial ads with voluntary Google AdMob **Rewarded Video** ads (`1 short ad = 1 theme unlocked permanently`; only `Sakura` starts unlocked, and all core features stay free).
+- **Header Themes Pill & Gallery Lock UI:** Added top-right **`Themes X/44`** pill on Home, locked mode/theme badges, live unlocked counter, and a clear opt-in unlock preview dialog.
+- **Streamlined UI:** Removed seasonal header overlays, JSON **Backup & Restore**, and the Settings **Donate** card (`android:allowBackup="true"` stays enabled so OS backups preserve unlocked themes across updates).
+- **Smooth Tab Switching & Compliance:** Cached pager pages (`beyondViewportPageCount = 3`), pinned `androidx.fragment:fragment:1.8.5` for `lintVitalRelease`, published live **[Privacy Policy](https://sachinmandawi.com/cleanbar-privacy/)** + `app-ads.txt`, and wired UMP consent (`Settings → Ad Privacy Choices`).
+
 ## 🆕 What's New in v1.14.7
 
 - **Update Notification & Integrity Hardening:** Full permission/muted-channel check (`POST_NOTIFICATIONS` + `areNotificationsEnabled` + channel importance), separate 12h notification vs 24h dialog timestamps, `goAsync()` timeout/race guards, strict HTTPS `.apk` validation, and atomic `.part` download verification (`AndroidManifest.xml` check).
@@ -135,17 +142,18 @@ settings delete secure icon_blacklist
 - **UI Framework:** Jetpack Compose (BOM `2024.12.01`) & Material 3 (`1.3.1`)
 - **Build System:** Android Gradle Plugin `8.7.3` (`minSdk 26` / `targetSdk 35`)
 - **Privileged Backend:** Rikka Shizuku API `13.1.5` (`api` & `provider`)
-- **System Integration:** Quick Settings `TileService`, `specialUse` Foreground Service, `AlarmManager`, `BootReceiver`, Storage Access Framework (`SAF`)
-- **Async & Animations:** Kotlin Coroutines + frame-driven `withFrameNanos` animations
-- **Testing & CI:** JUnit `4.13.2` — **82 unit tests** running on GitHub Actions (`testDebugUnitTest`, `assembleDebug`, `assembleRelease`)
+- **Ads & Consent:** Google Mobile Ads SDK (`play-services-ads:23.6.0`, rewarded ads only) + Google User Messaging Platform (`UMP`)
+- **System Integration:** Quick Settings `TileService`, `specialUse` Foreground Service, `AlarmManager`, `BootReceiver`
+- **Testing & CI:** JUnit `4.13.2` unit tests running on GitHub Actions (`testDebugUnitTest`, `assembleDebug`, `assembleRelease`)
 
 ### Project Modules (Under `android-app/app/src/main/java/`)
+- `com.cleanbar.hider.ads` — `AdsManager` (rewarded-only + UMP), `ThemeUnlockManager` (`ThemeUnlockRules`)
 - `com.cleanbar.hider.shizuku` — `ShizukuManager`, `ImmersiveController`, `SystemTweaksController`
 - `com.cleanbar.hider.service` — `KeepAliveService`, `StatusBarTileService`
 - `com.cleanbar.hider.receiver` — `BootReceiver`, `ScheduleReceiver`, `UpdateNotificationReceiver`
-- `com.cleanbar.hider.ui` — `StatusBarScreen`, `BatteryScreen`, `AnimationScreen`, `AppRulesScreen`, `AboutScreen`, `PermissionsScreen`, `BackupScreen`, `ThemesScreen`, `SeasonalOverlay`, `DonatePage`
+- `com.cleanbar.hider.ui` — `StatusBarScreen`, `BatteryScreen`, `AnimationScreen`, `AppRulesScreen`, `AboutScreen`, `PermissionsScreen`, `ThemesScreen`
 - `com.cleanbar.hider.util` — `PreferencesHelper`, `ScheduleHelper`, `ScheduleLogic`, `UpdateChecker`, `UpdateNotificationHelper`, `AppLogger`
-- `com.sachinmandawi.{themes,updater,donate}` — Reusable theme catalog, GitHub Releases updater dialogs, and Buy Me a Coffee donate screen
+- `com.sachinmandawi.{themes,updater}` — Reusable 44-theme catalog with unlock gating & GitHub Releases updater dialogs
 
 ---
 
