@@ -2,6 +2,7 @@ package com.cleanbar.hider.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -9,24 +10,25 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -94,7 +96,9 @@ fun CleanBarMainShell(
     onOpenPermissions: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenThemes: () -> Unit,
-    onOpenDonate: () -> Unit
+    onOpenDonate: () -> Unit,
+    unlockedThemeCount: Int = 1,
+    totalThemeCount: Int = 44
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -111,7 +115,6 @@ fun CleanBarMainShell(
     var updateDialogState by remember { mutableStateOf<UpdateDialogState>(UpdateDialogState.Hidden) }
     var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
     var whatsNewBullets by remember { mutableStateOf<List<String>?>(null) }
-    var seasonalEvent by remember { mutableStateOf(currentSeasonalEvent()) }
     val tabs = MainTab.entries
     val pagerState = rememberPagerState(
         initialPage = selectedTab.ordinal,
@@ -244,7 +247,6 @@ fun CleanBarMainShell(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                seasonalEvent = currentSeasonalEvent()
                 onRefreshStatus()
                 ensureBackgroundService()
             }
@@ -326,7 +328,7 @@ fun CleanBarMainShell(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Fixed CleanBar wordmark header
+            // Fixed CleanBar wordmark header + top-right Rewarded Themes pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -335,38 +337,43 @@ fun CleanBarMainShell(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(color = c.text)) { append("Clean") }
+                        withStyle(SpanStyle(color = c.accent)) { append("Bar") }
+                    },
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.45).sp
+                )
+
+                val allUnlocked = unlockedThemeCount >= totalThemeCount
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    Box {
-                        Text(
-                            text = buildAnnotatedString {
-                                withStyle(SpanStyle(color = c.text)) { append("Clean") }
-                                withStyle(SpanStyle(color = c.accent)) { append("Bar") }
-                            },
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-0.45).sp
-                        )
-                        when (seasonalEvent) {
-                            SeasonalEvent.CHRISTMAS -> SantaHatOverlay(
-                                modifier = Modifier.offset(x = (-7).dp, y = (-8).dp)
-                            )
-                            SeasonalEvent.NEW_YEAR -> NewYearSparkleOverlay(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 12.dp, y = (-4).dp)
-                            )
-                            SeasonalEvent.REPUBLIC_DAY, SeasonalEvent.NONE -> Unit
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(c.pillActive)
+                        .border(1.dp, c.accent.copy(alpha = 0.48f), CircleShape)
+                        .clickable {
+                            performButtonFeedback(context, haptic)
+                            onOpenThemes()
                         }
-                    }
-                    if (seasonalEvent == SeasonalEvent.REPUBLIC_DAY) {
-                        WavingFlagOverlay()
-                    }
-                }
-                if (seasonalEvent != SeasonalEvent.NONE) {
-                    SeasonalHeaderPill(event = seasonalEvent, isDark = c.isDark)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = if (allUnlocked) Icons.Rounded.CheckCircle else Icons.Default.Lock,
+                        contentDescription = "Unlock themes",
+                        tint = c.accent,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = if (allUnlocked) "Themes" else "Themes $unlockedThemeCount/$totalThemeCount",
+                        color = c.accent,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                 }
             }
 
@@ -425,13 +432,7 @@ fun CleanBarMainShell(
                 }
             }
 
-            // AdMob anchored adaptive banner separated clearly from navigation controls
-            HorizontalDivider(thickness = 0.5.dp, color = c.line.copy(alpha = 0.6f))
-            Spacer(modifier = Modifier.height(6.dp))
-            com.cleanbar.hider.ads.AdsManager.BannerAd()
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Compact 4-tab bottom navigation bar
+            // Compact 4-tab bottom navigation bar (zero banner ads!)
             CleanBarBottomNav(
                 selectedTab = tabs[pagerState.currentPage],
                 onSelectTab = { tab ->
@@ -442,14 +443,6 @@ fun CleanBarMainShell(
                         }
                     }
                 }
-            )
-        }
-
-        if (seasonalEvent != SeasonalEvent.NONE) {
-            SeasonalParticlesOverlay(
-                event = seasonalEvent,
-                isDark = c.isDark,
-                accentColor = c.accent
             )
         }
     }

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
@@ -35,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -56,7 +58,12 @@ fun ThemesGalleryContent(
     darkThemeId: String,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSelectTheme: (ThemeSpec) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    unlockedIds: Set<String> = emptySet(),
+    unlockGated: Boolean = false,
+    darkModeUnlocked: Boolean = true,
+    materialUnlocked: Boolean = true,
+    onLockedModeClick: ((ThemeMode) -> Unit)? = null
 ) {
     val c = AppThemePalette
     val haptics = LocalHapticFeedback.current
@@ -83,14 +90,24 @@ fun ThemesGalleryContent(
                         Triple(ThemeMode.MATERIAL, "Material", Icons.Rounded.Palette)
                     )
                     modes.forEach { (mode, label, icon) ->
+                        val isModeLocked = unlockGated && when (mode) {
+                            ThemeMode.LIGHT -> false
+                            ThemeMode.DARK, ThemeMode.SYSTEM -> !darkModeUnlocked
+                            ThemeMode.MATERIAL -> !materialUnlocked
+                        }
                         ModeCard(
                             label = label,
                             icon = icon,
                             selected = themeMode == mode,
+                            locked = isModeLocked,
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSetThemeMode(mode)
+                                if (isModeLocked && onLockedModeClick != null) {
+                                    onLockedModeClick(mode)
+                                } else {
+                                    onSetThemeMode(mode)
+                                }
                             }
                         )
                     }
@@ -111,7 +128,8 @@ fun ThemesGalleryContent(
             Spacer(Modifier.height(6.dp))
             GallerySectionHeader(
                 title = "Light Theme (${ThemeCatalog.lightThemes.size})",
-                hint = "Used in Light mode and by Auto during daytime"
+                hint = if (unlockGated) "Sakura is free • Watch 1 short ad to unlock each theme"
+                else "Used in Light mode and by Auto during daytime"
             )
         }
 
@@ -119,6 +137,8 @@ fun ThemesGalleryContent(
             ThemeCardRow(
                 row = row,
                 selectedId = lightThemeId,
+                unlockedIds = unlockedIds,
+                unlockGated = unlockGated,
                 onPick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSelectTheme(it)
@@ -130,7 +150,8 @@ fun ThemesGalleryContent(
             Spacer(Modifier.height(10.dp))
             GallerySectionHeader(
                 title = "Dark Theme (${ThemeCatalog.darkThemes.size})",
-                hint = "Used in Dark mode and by Auto at night"
+                hint = if (unlockGated) "Watch 1 short ad to unlock each dark theme permanently"
+                else "Used in Dark mode and by Auto at night"
             )
         }
 
@@ -138,6 +159,8 @@ fun ThemesGalleryContent(
             ThemeCardRow(
                 row = row,
                 selectedId = darkThemeId,
+                unlockedIds = unlockedIds,
+                unlockGated = unlockGated,
                 onPick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSelectTheme(it)
@@ -146,14 +169,40 @@ fun ThemesGalleryContent(
         }
 
         item(key = "gallery_footer") {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Cards marked with a landscape icon include an illustrated wallpaper drawn in code.",
-                color = c.muted,
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(bottom = 18.dp)
-            )
+            Spacer(Modifier.height(6.dp))
+            if (unlockGated) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 20.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.pillActive.copy(alpha = 0.72f))
+                        .border(1.dp, c.lineSoft, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        text = "1 Ad = 1 Theme Unlocked Forever",
+                        color = c.text,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Only Sakura starts unlocked. Zero banner or auto-popup ads — core CleanBar features stay 100% free.",
+                        color = c.muted,
+                        fontSize = 11.2.sp,
+                        lineHeight = 15.5.sp
+                    )
+                }
+            } else {
+                Text(
+                    text = "Cards marked with a landscape icon include an illustrated wallpaper drawn in code.",
+                    color = c.muted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(bottom = 18.dp)
+                )
+            }
         }
     }
 }
@@ -163,36 +212,53 @@ private fun ModeCard(
     label: String,
     icon: ImageVector,
     selected: Boolean,
+    locked: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val c = AppThemePalette
     val hasArt = AppThemeMeta.hasArt
     val shape = RoundedCornerShape(12.dp)
-    Column(
+    Box(
         modifier = modifier
             .clip(shape)
             .background(if (selected) c.pillActive else if (hasArt) c.surface.copy(alpha = 0.84f) else c.surface)
             .border(if (selected) 1.5.dp else 1.dp, if (selected) c.accent else c.lineSoft, shape)
             .clickable(onClick = onClick)
-            .padding(vertical = 12.dp, horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (selected) c.accent else c.muted,
-            modifier = Modifier.size(21.dp)
-        )
-        Spacer(Modifier.height(5.dp))
-        Text(
-            text = label,
-            color = if (selected) c.accent else c.text,
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) c.accent else c.muted,
+                modifier = Modifier.size(21.dp)
+            )
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = label,
+                color = if (selected) c.accent else c.text,
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1
+            )
+        }
+        if (locked) {
+            Icon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = "Locked",
+                tint = c.muted,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(11.dp)
+            )
+        }
     }
 }
 
@@ -209,6 +275,8 @@ private fun GallerySectionHeader(title: String, hint: String) {
 private fun ThemeCardRow(
     row: List<ThemeSpec>,
     selectedId: String,
+    unlockedIds: Set<String>,
+    unlockGated: Boolean,
     onPick: (ThemeSpec) -> Unit
 ) {
     Row(
@@ -216,9 +284,11 @@ private fun ThemeCardRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         row.forEach { spec ->
+            val isLocked = unlockGated && spec.id !in unlockedIds
             ThemePreviewCard(
                 spec = spec,
-                selected = spec.id == selectedId,
+                selected = !isLocked && spec.id == selectedId,
+                locked = isLocked,
                 modifier = Modifier.weight(1f),
                 onClick = { onPick(spec) }
             )
@@ -232,6 +302,7 @@ fun ThemePreviewCard(
     spec: ThemeSpec,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    locked: Boolean = false,
     onClick: () -> Unit
 ) {
     val c = AppThemePalette
@@ -270,14 +341,16 @@ fun ThemePreviewCard(
                 Box(Modifier.width(30.dp).height(10.dp).clip(RoundedCornerShape(50)).background(spec.primaryColor))
             }
 
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .width(34.dp)
-                    .height(14.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(spec.userBubbleColor)
-            )
+            if (!locked) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .width(34.dp)
+                        .height(14.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(spec.userBubbleColor)
+                )
+            }
 
             Row(
                 modifier = Modifier.align(Alignment.BottomStart),
@@ -300,7 +373,30 @@ fun ThemePreviewCard(
                 }
             }
 
-            if (spec.isDefault || spec.hasArt) {
+            if (locked) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .clip(CircleShape)
+                        .background(Color(0xD6141016))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "Watch ad to unlock",
+                        tint = Color.White,
+                        modifier = Modifier.size(10.dp)
+                    )
+                    Text(
+                        text = "Ad",
+                        color = Color.White,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else if (spec.isDefault || spec.hasArt) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -342,6 +438,13 @@ fun ThemePreviewCard(
                     contentDescription = "Selected",
                     tint = c.accent,
                     modifier = Modifier.size(17.dp)
+                )
+            } else if (locked) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = "Locked",
+                    tint = c.muted,
+                    modifier = Modifier.size(14.dp)
                 )
             }
         }

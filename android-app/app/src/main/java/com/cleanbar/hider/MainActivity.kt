@@ -137,7 +137,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val themePrefs = remember { ThemePreferences(applicationContext) }
-            val selection by themePrefs.selection.collectAsState()
+            val unlockManager = remember { com.cleanbar.hider.ads.ThemeUnlockManager(applicationContext) }
+            val rawSelection by themePrefs.selection.collectAsState()
+            val unlockedIds by unlockManager.unlockedIds.collectAsState()
+            val selection = com.cleanbar.hider.ads.ThemeUnlockRules.resolveSafeSelection(rawSelection, unlockedIds)
+            val unlockedThemeCount = com.cleanbar.hider.ads.ThemeUnlockRules.unlockedCatalogCount(unlockedIds)
+            val totalThemeCount = com.sachinmandawi.themes.ThemeCatalog.all.size
 
             CleanBarTheme(
                 themeMode = selection.mode,
@@ -219,7 +224,9 @@ class MainActivity : ComponentActivity() {
                                     onOpenPermissions = { currentScreen = AppScreen.PERMISSIONS },
                                     onOpenBackup = { currentScreen = AppScreen.BACKUP },
                                     onOpenThemes = { currentScreen = AppScreen.THEMES },
-                                    onOpenDonate = { currentScreen = AppScreen.DONATE }
+                                    onOpenDonate = { currentScreen = AppScreen.DONATE },
+                                    unlockedThemeCount = unlockedThemeCount,
+                                    totalThemeCount = totalThemeCount
                                 )
                             }
                             AppScreen.APP_RULES -> {
@@ -262,6 +269,8 @@ class MainActivity : ComponentActivity() {
                                     themeMode = selection.mode,
                                     lightThemeId = selection.lightThemeId,
                                     darkThemeId = selection.darkThemeId,
+                                    unlockedIds = unlockedIds,
+                                    onUnlockId = unlockManager::unlock,
                                     onSetThemeMode = themePrefs::setMode,
                                     onSelectTheme = themePrefs::selectTheme,
                                     onBack = {

@@ -3,72 +3,42 @@ package com.cleanbar.hider.ads
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import com.cleanbar.hider.BuildConfig
 import com.cleanbar.hider.util.AppLogger
 import com.google.android.gms.ads.AdError
-import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdRequest
-import com.google.android.gms.ads.AdSize
-import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.FullScreenContentCallback
 import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
-import com.google.android.gms.ads.interstitial.InterstitialAd
-import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
+import com.google.android.gms.ads.rewarded.RewardedAd
+import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import com.google.android.ump.ConsentInformation
-import com.google.android.ump.ConsentRequestParameters
 import com.google.android.ump.UserMessagingPlatform
+import com.google.android.ump.ConsentRequestParameters
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * AdMob integration for CleanBar.
+ * Opt-in AdMob Rewarded Ads integration for CleanBar.
  *
- * - UMP consent is gathered first; ads are only requested when
- *   [ConsentInformation.canRequestAds] allows it.
- * - Debug builds always use Google's test ad unit IDs, release builds use
- *   the real CleanBar ad units. Never click your own live ads.
- * - The interstitial is frequency-capped: it can only show after at least
- *   [MIN_APPLIES_BETWEEN_INTERSTITIALS] successful theme/setup applies and
- *   at least [MIN_INTERSTITIAL_GAP_MS] since the previous interstitial.
+ * - Zero banners, zero auto-interstitials, zero startup popups.
+ * - Rewarded videos ONLY load/play when a user explicitly chooses to unlock a theme.
+ * - Debug builds always use Google's official test rewarded ad unit ID.
+ * - Release builds use CleanBar's real rewarded ad unit ID.
  */
 object AdsManager {
 
-    // Real CleanBar ad units (release builds only).
-    private const val BANNER_AD_UNIT_ID = "ca-app-pub-5003266731020231/4975495937"
-    private const val INTERSTITIAL_AD_UNIT_ID = "ca-app-pub-5003266731020231/3662414263"
+    // Real CleanBar Rewarded Ad Unit (release builds only)
+    private const val REWARDED_AD_UNIT_ID = "ca-app-pub-5003266731020231/8285987301"
 
-    // Google's official test ad units (debug builds only).
-    private const val TEST_BANNER_AD_UNIT_ID = "ca-app-pub-3940256099942544/9214589741"
-    private const val TEST_INTERSTITIAL_AD_UNIT_ID = "ca-app-pub-3940256099942544/1033173712"
-
-    private const val MIN_APPLIES_BETWEEN_INTERSTITIALS = 3
-    private const val MIN_INTERSTITIAL_GAP_MS = 90_000L
-
-    private const val PREFS_NAME = "admob_ads"
-    private const val KEY_APPLY_COUNT = "theme_apply_count"
-    private const val KEY_LAST_INTERSTITIAL_AT = "last_interstitial_at_ms"
+    // Google's official test Rewarded Ad Unit (debug builds only)
+    private const val TEST_REWARDED_AD_UNIT_ID = "ca-app-pub-3940256099942544/5224354917"
 
     private val initializeStarted = AtomicBoolean(false)
 
-    /** True once UMP consent allows ad requests and the SDK is initialized. */
+    /** True once UMP consent permits ad requests and MobileAds is initialized. */
     var canRequestAds by mutableStateOf(false)
         private set
 
@@ -76,19 +46,24 @@ object AdsManager {
     var isPrivacyOptionsRequired by mutableStateOf(false)
         private set
 
-    private var interstitialAd: InterstitialAd? = null
-    private var interstitialLoading = false
+    private var rewardedAd: RewardedAd? = null
+    private var rewardedLoading = false
+    private val pendingCallbacks = mutableListOf<PendingRewardRequest>()
 
-    private val bannerAdUnitId: String
-        get() = if (BuildConfig.DEBUG) TEST_BANNER_AD_UNIT_ID else BANNER_AD_UNIT_ID
+    private data class PendingRewardRequest(
+        val activity: Activity,
+        val onLoadingChanged: (Boolean) -> Unit,
+        val onRewardEarned: () -> Unit,
+        val onClosed: (Boolean) -> Unit,
+        val onUnavailable: (String) -> Unit
+    )
 
-    private val interstitialAdUnitId: String
-        get() = if (BuildConfig.DEBUG) TEST_INTERSTITIAL_AD_UNIT_ID else INTERSTITIAL_AD_UNIT_ID
+    private val rewardedAdUnitId: String
+        get() = if (BuildConfig.DEBUG) TEST_REWARDED_AD_UNIT_ID else REWARDED_AD_UNIT_ID
 
     /**
-     * Gathers UMP consent, then initializes the Mobile Ads SDK and preloads
-     * an interstitial. Safe to call from every activity creation; the SDK is
-     * initialized at most once per process.
+     * Gathers UMP consent silently and initializes MobileAds when permitted.
+     * Does NOT show any ads automatically.
      */
     fun initialize(activity: Activity) {
         val consentInformation = UserMessagingPlatform.getConsentInformation(activity)
@@ -98,7 +73,6 @@ object AdsManager {
             activity,
             params,
             {
-                // Consent info updated; show the form if UMP requires one.
                 UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { formError ->
                     if (formError != null) {
                         AppLogger.w(
@@ -118,7 +92,6 @@ object AdsManager {
                     "UMP consent info update failed ${requestError.errorCode}: ${requestError.message}"
                 )
                 updatePrivacyOptionsStatus(consentInformation)
-                // A previous session may already have granted consent.
                 if (consentInformation.canRequestAds()) {
                     initializeMobileAds(activity.applicationContext)
                 }
@@ -126,7 +99,6 @@ object AdsManager {
         )
 
         updatePrivacyOptionsStatus(consentInformation)
-        // Consent from a previous session may already allow ad requests.
         if (consentInformation.canRequestAds()) {
             initializeMobileAds(activity.applicationContext)
         }
@@ -158,147 +130,164 @@ object AdsManager {
     private fun initializeMobileAds(appContext: Context) {
         if (!initializeStarted.compareAndSet(false, true)) {
             canRequestAds = true
-            preloadInterstitial(appContext)
+            preloadRewarded(appContext)
             return
         }
         MobileAds.initialize(appContext) {
             canRequestAds = true
-            preloadInterstitial(appContext)
+            preloadRewarded(appContext)
         }
     }
 
-    private fun preloadInterstitial(context: Context) {
-        if (!canRequestAds || interstitialAd != null || interstitialLoading) return
-        interstitialLoading = true
-        InterstitialAd.load(
-            context,
-            interstitialAdUnitId,
+    fun preloadRewarded(context: Context) {
+        if (!canRequestAds || rewardedAd != null || rewardedLoading) return
+        rewardedLoading = true
+        RewardedAd.load(
+            context.applicationContext,
+            rewardedAdUnitId,
             AdRequest.Builder().build(),
-            object : InterstitialAdLoadCallback() {
-                override fun onAdLoaded(ad: InterstitialAd) {
-                    interstitialLoading = false
-                    interstitialAd = ad
+            object : RewardedAdLoadCallback() {
+                override fun onAdLoaded(ad: RewardedAd) {
+                    rewardedLoading = false
+                    rewardedAd = ad
+                    dispatchPendingLoaded()
                 }
 
                 override fun onAdFailedToLoad(error: LoadAdError) {
-                    interstitialLoading = false
-                    interstitialAd = null
-                    AppLogger.w("AdsManager", "Interstitial failed to load: ${error.message}")
+                    rewardedLoading = false
+                    rewardedAd = null
+                    AppLogger.w(
+                        "AdsManager",
+                        "Rewarded failed to load (${error.code}): ${error.message}"
+                    )
+                    dispatchPendingFailure(error.message.ifBlank { "Ad unavailable right now." })
                 }
             }
         )
     }
 
     /**
-     * Call after a theme/setup was successfully applied. Shows the capped
-     * interstitial only when enough applies and time have passed.
+     * Explicit user-initiated rewarded video flow to unlock a theme permanently.
+     * [onRewardEarned] fires strictly inside AdMob's OnUserEarnedRewardListener.
      */
-    fun onThemeApplied(activity: Activity) {
-        val prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val applyCount = prefs.getInt(KEY_APPLY_COUNT, 0) + 1
-        prefs.edit().putInt(KEY_APPLY_COUNT, applyCount).apply()
-
-        if (!canRequestAds) return
-        if (applyCount < MIN_APPLIES_BETWEEN_INTERSTITIALS) {
-            preloadInterstitial(activity.applicationContext)
+    fun showRewardedUnlock(
+        activity: Activity,
+        onLoadingChanged: (Boolean) -> Unit,
+        onRewardEarned: () -> Unit,
+        onClosed: (earned: Boolean) -> Unit,
+        onUnavailable: (String) -> Unit
+    ) {
+        val readyAd = rewardedAd
+        if (readyAd != null) {
+            presentRewardedAd(readyAd, activity, onRewardEarned, onClosed, onUnavailable)
             return
         }
 
-        val now = System.currentTimeMillis()
-        val lastShownAt = prefs.getLong(KEY_LAST_INTERSTITIAL_AT, 0L)
-        if (lastShownAt != 0L && now - lastShownAt < MIN_INTERSTITIAL_GAP_MS) {
-            preloadInterstitial(activity.applicationContext)
+        onLoadingChanged(true)
+        val req = PendingRewardRequest(
+            activity = activity,
+            onLoadingChanged = onLoadingChanged,
+            onRewardEarned = onRewardEarned,
+            onClosed = onClosed,
+            onUnavailable = onUnavailable
+        )
+
+        if (!canRequestAds) {
+            // Attempt initializing consent/SDK cleanly on explicit user tap.
+            val consentInfo = UserMessagingPlatform.getConsentInformation(activity)
+            if (consentInfo.canRequestAds()) {
+                pendingCallbacks.add(req)
+                initializeMobileAds(activity.applicationContext)
+                return
+            }
+            // Retry consent update once before reporting unavailable.
+            consentInfo.requestConsentInfoUpdate(
+                activity,
+                ConsentRequestParameters.Builder().build(),
+                {
+                    UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) {
+                        updatePrivacyOptionsStatus(consentInfo)
+                        if (consentInfo.canRequestAds()) {
+                            pendingCallbacks.add(req)
+                            initializeMobileAds(activity.applicationContext)
+                        } else {
+                            onLoadingChanged(false)
+                            onUnavailable("Ad consent is required to load rewarded ads.")
+                        }
+                    }
+                },
+                { err ->
+                    AppLogger.w("AdsManager", "UMP retry failed (${err.errorCode}): ${err.message}")
+                    if (consentInfo.canRequestAds()) {
+                        pendingCallbacks.add(req)
+                        initializeMobileAds(activity.applicationContext)
+                    } else {
+                        onLoadingChanged(false)
+                        onUnavailable("Ad unavailable right now. Check internet & try again.")
+                    }
+                }
+            )
             return
         }
 
-        val ad = interstitialAd
-        if (ad == null) {
-            preloadInterstitial(activity.applicationContext)
+        pendingCallbacks.add(req)
+        preloadRewarded(activity.applicationContext)
+    }
+
+    private fun dispatchPendingLoaded() {
+        val first = pendingCallbacks.firstOrNull() ?: return
+        pendingCallbacks.clear()
+        first.onLoadingChanged(false)
+        val ad = rewardedAd ?: return
+        presentRewardedAd(ad, first.activity, first.onRewardEarned, first.onClosed, first.onUnavailable)
+    }
+
+    private fun dispatchPendingFailure(message: String) {
+        val copy = pendingCallbacks.toList()
+        pendingCallbacks.clear()
+        copy.forEach {
+            it.onLoadingChanged(false)
+            it.onUnavailable(message)
+        }
+    }
+
+    private fun presentRewardedAd(
+        ad: RewardedAd,
+        activity: Activity,
+        onRewardEarned: () -> Unit,
+        onClosed: (earned: Boolean) -> Unit,
+        onUnavailable: (String) -> Unit
+    ) {
+        if (activity.isFinishing || activity.isDestroyed) {
+            onUnavailable("Please reopen the app and try again.")
             return
         }
+        rewardedAd = null
+        var earned = false
 
-        interstitialAd = null
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() {
-                preloadInterstitial(activity.applicationContext)
+                onClosed(earned)
+                preloadRewarded(activity.applicationContext)
             }
 
             override fun onAdFailedToShowFullScreenContent(error: AdError) {
-                AppLogger.w("AdsManager", "Interstitial failed to show: ${error.message}")
-                preloadInterstitial(activity.applicationContext)
-            }
-        }
-        prefs.edit()
-            .putInt(KEY_APPLY_COUNT, 0)
-            .putLong(KEY_LAST_INTERSTITIAL_AT, now)
-            .apply()
-        ad.show(activity)
-    }
-
-    /** Anchored adaptive banner shown at the bottom of the home screen. */
-    @Composable
-    fun BannerAd(modifier: Modifier = Modifier) {
-        if (!canRequestAds) return
-
-        val context = LocalContext.current
-        val lifecycleOwner = LocalLifecycleOwner.current
-        val adSize = remember(context) {
-            val widthDp = (context.resources.displayMetrics.widthPixels /
-                context.resources.displayMetrics.density).toInt().coerceAtLeast(320)
-            AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp)
-        }
-        val adView = remember(adSize) {
-            AdView(context).apply {
-                adUnitId = bannerAdUnitId
-                setAdSize(adSize)
-                adListener = object : AdListener() {
-                    override fun onAdFailedToLoad(error: LoadAdError) {
-                        AppLogger.w(
-                            "AdsManager",
-                            "Banner failed to load (${error.code}): ${error.message}"
-                        )
-                    }
-                }
+                AppLogger.w("AdsManager", "Rewarded failed to show (${error.code}): ${error.message}")
+                onUnavailable("Ad could not be shown. Try again.")
+                preloadRewarded(activity.applicationContext)
             }
         }
 
-        // Defer WebView ad request past the initial frame to avoid startup/tab-switch stutter.
-        LaunchedEffect(adView) {
-            adView.post {
-                adView.loadAd(AdRequest.Builder().build())
-            }
-        }
-
-        DisposableEffect(lifecycleOwner, adView) {
-            val observer = LifecycleEventObserver { _, event ->
-                when (event) {
-                    Lifecycle.Event.ON_RESUME -> adView.resume()
-                    Lifecycle.Event.ON_PAUSE -> adView.pause()
-                    else -> Unit
-                }
-            }
-            lifecycleOwner.lifecycle.addObserver(observer)
-            onDispose {
-                lifecycleOwner.lifecycle.removeObserver(observer)
-                adView.destroy()
-            }
-        }
-
-        val reservedHeight = adSize.height.takeIf { it > 0 } ?: 50
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .height(reservedHeight.dp)
-                .graphicsLayer()
-        ) {
-            AndroidView(factory = { adView }, modifier = Modifier.fillMaxWidth())
+        ad.show(activity) { _ ->
+            earned = true
+            onRewardEarned()
         }
     }
 }
 
 /** Finds the host [Activity] for a Compose [Context], if any. */
 fun Context.findActivity(): Activity? {
-    var ctx: Context = this
+    var ctx: Context? = this
     while (ctx is ContextWrapper) {
         if (ctx is Activity) return ctx
         ctx = ctx.baseContext
