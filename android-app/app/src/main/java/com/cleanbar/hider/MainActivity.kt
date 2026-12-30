@@ -261,6 +261,10 @@ class MainActivity : ComponentActivity() {
                                     onBack = {
                                         selectedTab = MainTab.SETTINGS
                                         currentScreen = AppScreen.MAIN
+                                    },
+                                    onSettingsImported = {
+                                        unlockManager.reload()
+                                        themePrefs.reload()
                                     }
                                 )
                             }

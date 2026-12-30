@@ -76,8 +76,25 @@ class ThemeUnlockManager(context: Context) {
         _unlockedIds.value = updated
     }
 
-    private companion object {
+    fun reload() {
+        _unlockedIds.value = read()
+    }
+
+    companion object {
         const val PREFS_NAME = "cleanbar_theme_unlocks"
         const val KEY_UNLOCKED_IDS = "unlocked_ids"
+
+        fun getUnlockedIds(context: Context): Set<String> {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val stored = prefs.getStringSet(KEY_UNLOCKED_IDS, emptySet())?.toSet().orEmpty()
+            return ThemeUnlockRules.normalizeUnlocked(stored)
+        }
+
+        fun setUnlockedIds(context: Context, ids: Set<String>) {
+            val validCatalogIds = ThemeCatalog.all.map { it.id }.toSet() + ThemeUnlockRules.MATERIAL_UNLOCK_ID
+            val clean = ThemeUnlockRules.normalizeUnlocked(ids.filter { it in validCatalogIds }.toSet())
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putStringSet(KEY_UNLOCKED_IDS, clean).apply()
+        }
     }
 }

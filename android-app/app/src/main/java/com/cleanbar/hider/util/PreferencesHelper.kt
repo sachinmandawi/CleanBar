@@ -651,7 +651,7 @@ object PreferencesHelper {
     fun exportSettingsJson(context: Context): String {
         val root = JSONObject()
         root.put("format", "cleanbar-settings")
-        root.put("version", 1)
+        root.put("version", 2)
         root.put("appVersion", BuildConfig.VERSION_NAME)
         root.put("persistentMode", isPersistentModeEnabled(context))
         root.put("revealInShade", isRevealInShadeEnabled(context))
@@ -683,6 +683,19 @@ object PreferencesHelper {
         getSingleIconHidden(context).sorted().forEach { singleHidden.put(it) }
         root.put("singleIconHidden", singleHidden)
         root.put("singleIconExpanded", isSingleIconExpanded(context))
+        root.put("updateNotificationsEnabled", isUpdateNotificationsEnabled(context))
+
+        // Theme selection (ThemePreferences uses "app_theme_prefs")
+        val themePrefs = context.applicationContext.getSharedPreferences("app_theme_prefs", Context.MODE_PRIVATE)
+        themePrefs.getString("theme_mode", null)?.let { root.put("themeMode", it) }
+        themePrefs.getString("light_theme_id", null)?.let { root.put("lightThemeId", it) }
+        themePrefs.getString("dark_theme_id", null)?.let { root.put("darkThemeId", it) }
+
+        // Rewarded-unlocked themes
+        val unlockedArr = JSONArray()
+        com.cleanbar.hider.ads.ThemeUnlockManager.getUnlockedIds(context).sorted().forEach { unlockedArr.put(it) }
+        root.put("unlockedThemeIds", unlockedArr)
+
         return root.toString(2)
     }
 
@@ -750,7 +763,46 @@ object PreferencesHelper {
             if (root.has("singleIconExpanded")) {
                 e.putBoolean(KEY_SINGLE_ICON_EXPANDED, root.optBoolean("singleIconExpanded", true))
             }
+            if (root.has("updateNotificationsEnabled")) {
+                e.putBoolean(KEY_UPDATE_NOTIFICATIONS_ENABLED, root.optBoolean("updateNotificationsEnabled", true))
+            }
             e.apply()
+
+            // Restore unlocked themes (validated against ThemeCatalog + Material)
+            root.optJSONArray("unlockedThemeIds")?.let { arr ->
+                val imported = mutableSetOf<String>()
+                for (i in 0 until arr.length()) {
+                    val id = arr.optString(i).trim()
+                    if (id.isNotEmpty()) imported.add(id)
+                }
+                com.cleanbar.hider.ads.ThemeUnlockManager.setUnlockedIds(context, imported)
+            }
+
+            // Restore theme selection (validated against ThemeCatalog)
+            if (root.has("themeMode") || root.has("lightThemeId") || root.has("darkThemeId")) {
+                val themeEditor = context.applicationContext
+                    .getSharedPreferences("app_theme_prefs", Context.MODE_PRIVATE)
+                    .edit()
+                if (root.has("themeMode")) {
+                    runCatching { com.sachinmandawi.themes.ThemeMode.valueOf(root.optString("themeMode")) }
+                        .getOrNull()
+                        ?.let { themeEditor.putString("theme_mode", it.name) }
+                }
+                if (root.has("lightThemeId")) {
+                    val id = root.optString("lightThemeId").trim()
+                    if (com.sachinmandawi.themes.ThemeCatalog.find(id)?.dark == false) {
+                        themeEditor.putString("light_theme_id", id)
+                    }
+                }
+                if (root.has("darkThemeId")) {
+                    val id = root.optString("darkThemeId").trim()
+                    if (com.sachinmandawi.themes.ThemeCatalog.find(id)?.dark == true) {
+                        themeEditor.putString("dark_theme_id", id)
+                    }
+                }
+                themeEditor.apply()
+            }
+
             Result.success(Unit)
         } catch (t: Throwable) {
             Result.failure(t)

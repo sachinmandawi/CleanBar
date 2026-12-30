@@ -100,6 +100,10 @@ class ThemePreferences(context: Context, prefsName: String = "app_theme_prefs") 
         _selection.value = read()
     }
 
+    fun reload() {
+        _selection.value = read()
+    }
+
     private companion object {
         const val KEY_MODE = "theme_mode"
         const val KEY_LIGHT_ID = "light_theme_id"

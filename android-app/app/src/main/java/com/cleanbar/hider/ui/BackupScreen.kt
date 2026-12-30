@@ -18,8 +18,10 @@ import androidx.compose.ui.platform.LocalContext
 import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.service.StatusBarTileService
 import com.cleanbar.hider.shizuku.ImmersiveController
+import com.cleanbar.hider.shizuku.SystemTweaksController
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleHelper
+import com.cleanbar.hider.util.UpdateNotificationHelper
 import com.sachinmandawi.themes.AppThemePalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -28,7 +30,8 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun BackupScreen(
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onSettingsImported: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -84,12 +87,27 @@ fun BackupScreen(
                     }
                 }
                 importRes.onSuccess {
+                    onSettingsImported()
                     val syncRes = withContext(Dispatchers.IO) {
                         runCatching {
                             if (PreferencesHelper.isScheduleEnabled(context)) {
                                 ScheduleHelper.scheduleDaily(context)
                             } else {
                                 ScheduleHelper.cancelDaily(context)
+                            }
+
+                            if (PreferencesHelper.isUpdateNotificationsEnabled(context)) {
+                                UpdateNotificationHelper.schedulePeriodicCheck(context.applicationContext)
+                            } else {
+                                UpdateNotificationHelper.cancelPeriodicCheck(context.applicationContext)
+                            }
+
+                            PreferencesHelper.getCachedAnimationScales(context)?.let { (w, t, a) ->
+                                runCatching {
+                                    SystemTweaksController.setAnimationScale("window_animation_scale", w)
+                                    SystemTweaksController.setAnimationScale("transition_animation_scale", t)
+                                    SystemTweaksController.setAnimationScale("animator_duration_scale", a)
+                                }
                             }
 
                             PreferencesHelper.setPendingTargetHidden(context, null)
@@ -164,7 +182,7 @@ fun BackupScreen(
                 iconBg = iconTintBg(c.mint, c.isDark),
                 iconTint = c.mint,
                 title = "Export Settings",
-                subtitle = "Save settings to a JSON file",
+                subtitle = "Save status bar, rules, schedule, animations, theme & unlocked themes",
                 showChevron = true,
                 onClick = {
                     doVibrate(context)
@@ -183,7 +201,7 @@ fun BackupScreen(
                 iconBg = iconTintBg(c.amber, c.isDark),
                 iconTint = c.amber,
                 title = "Import Settings",
-                subtitle = "Restore settings from a JSON file",
+                subtitle = "Restore all CleanBar settings & unlocked themes from JSON",
                 showChevron = true,
                 onClick = {
                     doVibrate(context)
