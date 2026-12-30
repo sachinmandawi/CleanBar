@@ -1,5 +1,6 @@
 package com.cleanbar.hider.receiver
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -18,6 +19,8 @@ import com.cleanbar.hider.util.ScheduleHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ScheduleReceiver : BroadcastReceiver() {
 
@@ -25,36 +28,68 @@ class ScheduleReceiver : BroadcastReceiver() {
         const val ACTION_SCHEDULE_HIDE = "com.cleanbar.hider.ACTION_SCHEDULE_HIDE"
         const val ACTION_SCHEDULE_SHOW = "com.cleanbar.hider.ACTION_SCHEDULE_SHOW"
         const val ACTION_BATTERY_RESET = "com.cleanbar.hider.ACTION_BATTERY_RESET"
+        private const val BROADCAST_TIMEOUT_MS = 8_000L
+        private const val BATTERY_RETRY_MINUTES = 5
+    }
+
+    private fun canStartFgs(context: Context): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (pm?.isIgnoringBatteryOptimizations(context.packageName) == true) return true
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            am?.canScheduleExactAlarms() == true
+        } else {
+            true
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
+        val appContext = context.applicationContext
 
         if (action == ACTION_BATTERY_RESET) {
             AppLogger.i("ScheduleReceiver", "Battery auto-reset timer triggered")
             val pendingResult = goAsync()
-            val wakeLock = acquireWakeLock(context, "CleanBar:BatteryResetWakeLock")
+            val finished = AtomicBoolean(false)
+            fun finishOnce() {
+                if (finished.compareAndSet(false, true)) {
+                    try {
+                        pendingResult.finish()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            val wakeLock = acquireWakeLock(appContext, "CleanBar:BatteryResetWakeLock")
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    if (ShizukuManager.hasPermission()) {
-                        val res = SystemTweaksController.resetBattery(context)
-                        if (res.isFailure) {
+                    val completed = withTimeoutOrNull(BROADCAST_TIMEOUT_MS) {
+                        if (ShizukuManager.hasPermission()) {
+                            val res = SystemTweaksController.resetBattery(appContext)
+                            if (res.isFailure) {
+                                AppLogger.w(
+                                    "ScheduleReceiver",
+                                    "Battery auto-reset failed; scheduling retry: ${res.exceptionOrNull()?.message}"
+                                )
+                                ScheduleHelper.startBatteryResetTimer(appContext, BATTERY_RETRY_MINUTES)
+                            }
+                        } else {
                             AppLogger.w(
                                 "ScheduleReceiver",
-                                "Battery auto-reset failed; keeping spoof state active: ${res.exceptionOrNull()?.message}"
+                                "Shizuku missing for battery auto-reset; scheduling retry in ${BATTERY_RETRY_MINUTES}m"
                             )
+                            ScheduleHelper.startBatteryResetTimer(appContext, BATTERY_RETRY_MINUTES)
                         }
-                    } else {
-                        AppLogger.w(
-                            "ScheduleReceiver",
-                            "Shizuku permission missing for battery auto-reset; keeping spoof state active"
-                        )
+                        true
+                    }
+                    if (completed == null) {
+                        AppLogger.w("ScheduleReceiver", "Battery reset timed out; scheduling retry")
+                        ScheduleHelper.startBatteryResetTimer(appContext, BATTERY_RETRY_MINUTES)
                     }
                 } catch (e: Throwable) {
                     AppLogger.e("ScheduleReceiver", "Error handling battery auto-reset", e)
                 } finally {
                     releaseWakeLock(wakeLock)
-                    pendingResult.finish()
+                    finishOnce()
                 }
             }
             return
@@ -62,11 +97,11 @@ class ScheduleReceiver : BroadcastReceiver() {
 
         val shouldHide = when (action) {
             ACTION_SCHEDULE_HIDE -> {
-                ScheduleHelper.scheduleDaily(context)
+                ScheduleHelper.scheduleDaily(appContext)
                 true
             }
             ACTION_SCHEDULE_SHOW -> {
-                ScheduleHelper.scheduleDaily(context)
+                ScheduleHelper.scheduleDaily(appContext)
                 false
             }
             else -> return
@@ -74,107 +109,114 @@ class ScheduleReceiver : BroadcastReceiver() {
 
         AppLogger.i("ScheduleReceiver", "Triggered $action -> ${if (shouldHide) "HIDE" else "SHOW"}")
 
+        val fgsAllowed = canStartFgs(appContext)
         val pendingResult = goAsync()
-        val wakeLock = acquireWakeLock(context, "CleanBar:ScheduleWakeLock")
+        val finished = AtomicBoolean(false)
+        fun finishOnce() {
+            if (finished.compareAndSet(false, true)) {
+                try {
+                    pendingResult.finish()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        val wakeLock = acquireWakeLock(appContext, "CleanBar:ScheduleWakeLock")
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val prevHidden = PreferencesHelper.isTargetHidden(context)
-                if (shouldHide) {
-                    if (ShizukuManager.hasPermission()) {
-                        PreferencesHelper.setTargetHidden(context, true)
-                        val res = ImmersiveController.hideStatusBar(context, resetFirst = true, refreshPolicy = true)
-                        if (res.isSuccess) {
-                            val anyGroup = PreferencesHelper.hasAnyHiddenGroup(context)
-                            PreferencesHelper.setTargetHidden(context, anyGroup)
-                            PreferencesHelper.setPendingTargetHidden(context, null)
-                            if (anyGroup) {
-                                if (PreferencesHelper.shouldKeepAlive(context) &&
-                                    !KeepAliveService.startWithRetry(
-                                        context,
-                                        skipInitialReapply = true,
-                                        syncAppRules = PreferencesHelper.isAppRulesActive(context)
-                                    )
-                                ) {
-                                    // Watcher could not start: retry on next start.
-                                    PreferencesHelper.setPendingTargetHidden(context, true)
-                                    AppLogger.w("ScheduleReceiver", "KeepAliveService start failed after scheduled hide; pending hide kept")
+                val completed = withTimeoutOrNull(BROADCAST_TIMEOUT_MS) {
+                    if (shouldHide) {
+                        if (ShizukuManager.hasPermission()) {
+                            val res = ImmersiveController.hideStatusBar(appContext, resetFirst = true, refreshPolicy = true)
+                            if (res.isSuccess) {
+                                val anyGroup = PreferencesHelper.hasAnyHiddenGroup(appContext)
+                                PreferencesHelper.setTargetHidden(appContext, anyGroup)
+                                PreferencesHelper.setPendingTargetHidden(appContext, null)
+                                if (anyGroup) {
+                                    if (fgsAllowed && PreferencesHelper.shouldKeepAlive(appContext) &&
+                                        !KeepAliveService.startWithRetry(
+                                            appContext,
+                                            skipInitialReapply = true,
+                                            syncAppRules = PreferencesHelper.isAppRulesActive(appContext)
+                                        )
+                                    ) {
+                                        AppLogger.w("ScheduleReceiver", "KeepAliveService start failed after scheduled hide")
+                                    }
+                                } else {
+                                    KeepAliveService.stopIfNotNeeded(appContext, markVisible = true)
                                 }
                             } else {
-                                KeepAliveService.stopIfNotNeeded(context, markVisible = true)
+                                PreferencesHelper.setPendingTargetHidden(appContext, true)
+                                if (fgsAllowed) {
+                                    KeepAliveService.startWithRetry(
+                                        appContext,
+                                        skipInitialReapply = true,
+                                        syncAppRules = PreferencesHelper.isAppRulesActive(appContext)
+                                    )
+                                }
+                                AppLogger.w("ScheduleReceiver", "Scheduled hide failed: ${res.exceptionOrNull()?.message}")
                             }
                         } else {
-                            // Roll back to the pre-alarm state (not a hardcoded
-                            // visible), keep the desired hide pending, and
-                            // start the service so reconcile retries it.
-                            PreferencesHelper.setTargetHidden(context, prevHidden)
-                            PreferencesHelper.setPendingTargetHidden(context, true)
-                            KeepAliveService.startWithRetry(
-                                context,
-                                skipInitialReapply = true,
-                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
-                            )
-                            AppLogger.w("ScheduleReceiver", "Scheduled hide failed: ${res.exceptionOrNull()?.message}")
+                            AppLogger.w("ScheduleReceiver", "Shizuku permission missing for scheduled hide")
+                            PreferencesHelper.setPendingTargetHidden(appContext, true)
+                            if (fgsAllowed) {
+                                KeepAliveService.startWithRetry(
+                                    appContext,
+                                    skipInitialReapply = true,
+                                    syncAppRules = PreferencesHelper.isAppRulesActive(appContext)
+                                )
+                            }
                         }
                     } else {
-                        AppLogger.w("ScheduleReceiver", "Shizuku permission missing for scheduled hide")
-                        // Pending alone warrants a service start (mirrors Boot):
-                        // binder reconnect / periodic reconcile will apply the
-                        // hide once Shizuku is back. targetHidden is NOT
-                        // written before the hide actually applies.
-                        PreferencesHelper.setPendingTargetHidden(context, true)
-                        KeepAliveService.startWithRetry(
-                            context,
-                            skipInitialReapply = true,
-                            syncAppRules = PreferencesHelper.isAppRulesActive(context)
-                        )
-                    }
-                } else {
-                    if (ShizukuManager.hasPermission()) {
-                        val res = ImmersiveController.resetToDefault(context)
-                        if (res.isSuccess) {
-                            PreferencesHelper.setPendingTargetHidden(context, null)
-                            KeepAliveService.stopIfNotNeeded(context, markVisible = true)
+                        if (ShizukuManager.hasPermission()) {
+                            val res = ImmersiveController.resetToDefault(appContext)
+                            if (res.isSuccess) {
+                                PreferencesHelper.setPendingTargetHidden(appContext, null)
+                                KeepAliveService.stopIfNotNeeded(appContext, markVisible = true)
+                            } else {
+                                PreferencesHelper.setPendingTargetHidden(appContext, false)
+                                if (fgsAllowed) {
+                                    KeepAliveService.startWithRetry(
+                                        appContext,
+                                        skipInitialReapply = true,
+                                        syncAppRules = PreferencesHelper.isAppRulesActive(appContext)
+                                    )
+                                }
+                                AppLogger.w("ScheduleReceiver", "Scheduled show failed: ${res.exceptionOrNull()?.message}")
+                            }
                         } else {
-                            PreferencesHelper.setTargetHidden(context, prevHidden)
-                            PreferencesHelper.setPendingTargetHidden(context, false)
-                            KeepAliveService.startWithRetry(
-                                context,
-                                skipInitialReapply = true,
-                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
-                            )
-                            AppLogger.w("ScheduleReceiver", "Scheduled show failed: ${res.exceptionOrNull()?.message}")
+                            PreferencesHelper.setPendingTargetHidden(appContext, false)
+                            if (fgsAllowed) {
+                                KeepAliveService.startWithRetry(
+                                    appContext,
+                                    skipInitialReapply = true,
+                                    syncAppRules = PreferencesHelper.isAppRulesActive(appContext)
+                                )
+                            }
+                            AppLogger.w("ScheduleReceiver", "Shizuku permission missing for scheduled show (pending show kept)")
                         }
-                    } else {
-                        // Restore never ran, so the bar may still be hidden:
-                        // do not mark visible or stop keep-alive on a lie.
-                        // Pending alone warrants a service start (mirrors Boot
-                        // hide) so binder/periodic reconcile applies the show
-                        // once Shizuku returns; UI/tile live-check meanwhile.
-                        PreferencesHelper.setPendingTargetHidden(context, false)
-                        KeepAliveService.startWithRetry(
-                            context,
-                            skipInitialReapply = true,
-                            syncAppRules = PreferencesHelper.isAppRulesActive(context)
-                        )
-                        AppLogger.w("ScheduleReceiver", "Shizuku permission missing for scheduled show (pending show kept)")
                     }
-                }
 
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    try {
-                        TileService.requestListeningState(
-                            context,
-                            ComponentName(context, StatusBarTileService::class.java)
-                        )
-                    } catch (_: Throwable) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        try {
+                            TileService.requestListeningState(
+                                appContext,
+                                ComponentName(appContext, StatusBarTileService::class.java)
+                            )
+                        } catch (_: Throwable) {
+                        }
                     }
+                    true
+                }
+                if (completed == null) {
+                    PreferencesHelper.setPendingTargetHidden(appContext, shouldHide)
+                    AppLogger.w("ScheduleReceiver", "Scheduled action timed out for $action; kept pending=$shouldHide")
                 }
             } catch (e: Throwable) {
                 AppLogger.e("ScheduleReceiver", "Error handling $action", e)
             } finally {
                 releaseWakeLock(wakeLock)
-                pendingResult.finish()
+                finishOnce()
             }
         }
     }

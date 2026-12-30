@@ -62,7 +62,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +72,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cleanbar.hider.R
 import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.service.StatusBarTileService
@@ -106,12 +106,7 @@ fun AboutScreen(
     onBack: () -> Unit,
     onOpenPermissions: () -> Unit = {},
     onOpenThemes: () -> Unit = {},
-    onOpenDonate: () -> Unit = {},
-    themeModeLabel: String = "Light",
-    activeThemeName: String = "Sakura",
-    isShizukuActive: Boolean = false,
     hasShizukuPermission: Boolean = false,
-    onRequestShizukuPermission: () -> Unit = {},
     onRefreshShizukuStatus: () -> Unit = {},
     onRequestNotificationPermission: () -> Unit = {},
     embedded: Boolean = false
@@ -160,6 +155,7 @@ fun AboutScreen(
     }
 
     var showRestoreConfirmDialog by remember { mutableStateOf(false) }
+    var isRestoring by remember { mutableStateOf(false) }
     var showLogsDialog by remember { mutableStateOf(false) }
     var logsReportText by remember { mutableStateOf("") }
     var isLoadingLogs by remember { mutableStateOf(false) }
@@ -328,7 +324,9 @@ fun AboutScreen(
 
                         Button(
                             onClick = {
+                                if (isRestoring) return@Button
                                 showRestoreConfirmDialog = false
+                                isRestoring = true
                                 doVibrate(context)
                                 coroutineScope.launch {
                                     try {
@@ -339,23 +337,19 @@ fun AboutScreen(
                                         val batRes = SystemTweaksController.resetBattery(context)
                                         val animRes = SystemTweaksController.resetAnimationScales(context)
 
-                                        // Clear all app settings. Keep blacklist ownership tracking
-                                        // when the bar restore failed so deferred reconcile can
-                                        // still remove CleanBar's slots once Shizuku returns.
                                         PreferencesHelper.resetAllSettings(
                                             context,
-                                            keepBlacklistTracking = barRes.isFailure
+                                            keepBlacklistTracking = barRes.isFailure,
+                                            clearBatterySpoof = batRes.isSuccess,
+                                            clearAnimScales = animRes.isSuccess
                                         )
                                         ScheduleHelper.cancelDaily(context)
-                                        ScheduleHelper.cancelBatteryResetTimer(context)
+                                        if (batRes.isSuccess) {
+                                            ScheduleHelper.cancelBatteryResetTimer(context)
+                                        }
                                         if (barRes.isSuccess) {
                                             KeepAliveService.stop(context, markVisible = true)
                                         } else {
-                                            // Bar reset never ran (e.g. no Shizuku): the
-                                            // bar may still be hidden while prefs claim
-                                            // defaults. Keep a pending SHOW and a live
-                                            // watcher so reconcile retries the restore
-                                            // instead of stopping unrecoverably.
                                             PreferencesHelper.setPendingTargetHidden(context, false)
                                             KeepAliveService.startWithRetry(
                                                 context, skipInitialReapply = true
@@ -383,9 +377,12 @@ fun AboutScreen(
                                         }
                                     } catch (_: Throwable) {
                                         triggerBottomToast("Failed to restore default")
+                                    } finally {
+                                        isRestoring = false
                                     }
                                 }
                             },
+                            enabled = !isRestoring,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = c.coral,
                                 contentColor = readableOn(c.coral)
@@ -509,10 +506,11 @@ fun AboutScreen(
                             onClick = {
                                 doVibrate(context)
                                 AppLogger.clearLogs()
+                                AppLogger.wipePersistedCrash(context)
                                 coroutineScope.launch {
                                     logsReportText = AppLogger.getFormattedDiagnosticReport(context)
                                 }
-                                triggerBottomToast("Event logs cleared")
+                                triggerBottomToast("Logs & crash report cleared")
                             },
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = c.coral),
                             border = BorderStroke(1.dp, c.coral.copy(alpha = 0.35f)),
@@ -541,8 +539,12 @@ fun AboutScreen(
                         Button(
                             onClick = {
                                 doVibrate(context)
-                                clipboardManager.setText(AnnotatedString(logsReportText))
-                                triggerBottomToast("Diagnostic logs copied")
+                                try {
+                                    clipboardManager.setText(AnnotatedString(logsReportText))
+                                    triggerBottomToast("Diagnostic logs copied")
+                                } catch (_: Throwable) {
+                                    triggerBottomToast("Could not copy logs")
+                                }
                             },
                             enabled = !isLoadingLogs && logsReportText.isNotEmpty(),
                             colors = ButtonDefaults.buttonColors(
@@ -698,7 +700,7 @@ fun AboutScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Themes & Backup
+        // Themes
         CleanBarGroupCard {
             CleanBarActionRow(
                 icon = Icons.Default.Palette,
@@ -739,6 +741,7 @@ fun AboutScreen(
                 showChevron = true,
                 onClick = {
                     doVibrate(context)
+                    if (isRestoring) return@CleanBarActionRow
                     showRestoreConfirmDialog = true
                 }
             )
@@ -847,13 +850,21 @@ fun AboutScreen(
                         val res = UpdateChecker.checkForUpdates(UpdateChecker.CURRENT_VERSION)
                         isCheckingUpdate = false
                         res.onSuccess { update ->
+                            val now = System.currentTimeMillis()
+                            PreferencesHelper.setLastUpdateCheckMs(context, now)
+                            if (updateNotifsEnabled) {
+                                PreferencesHelper.setLastUpdateNotifCheckMs(context, now)
+                            }
                             if (update.hasUpdate) {
+                                if (updateNotifsEnabled) {
+                                    PreferencesHelper.setLastNotifiedUpdateVersion(context, update.latestVersion)
+                                }
                                 updateDialogState = UpdateDialogState.Available(
                                     UpdateCardInfo(
                                         latestVersion = update.latestVersion,
                                         downloadUrl = update.downloadUrl,
                                         releaseNotes = update.releaseNotes,
-                                        htmlUrl = "https://github.com/sachinmandawi/CleanBar/releases/latest"
+                                        htmlUrl = update.htmlUrl
                                     )
                                 )
                             } else {
@@ -881,7 +892,10 @@ fun AboutScreen(
                     PreferencesHelper.setUpdateNotificationsEnabled(context, enabled)
                     if (enabled) {
                         onRequestNotificationPermission()
-                        UpdateNotificationHelper.schedulePeriodicCheck(context)
+                        UpdateNotificationHelper.schedulePeriodicCheck(context, force = true)
+                        if (!UpdateNotificationHelper.canPostNotifications(context)) {
+                            triggerBottomToast("Allow notifications in Settings for update alerts")
+                        }
                     } else {
                         UpdateNotificationHelper.cancelPeriodicCheck(context)
                         UpdateNotificationHelper.cancelNotification(context)
@@ -979,7 +993,9 @@ fun AboutScreen(
                     onClick = {
                         doVibrate(context)
                         context.findActivity()?.let { activity ->
-                            com.cleanbar.hider.ads.AdsManager.showPrivacyOptionsForm(activity)
+                            com.cleanbar.hider.ads.AdsManager.showPrivacyOptionsForm(activity) { msg ->
+                                triggerBottomToast(msg)
+                            }
                         }
                     }
                 )

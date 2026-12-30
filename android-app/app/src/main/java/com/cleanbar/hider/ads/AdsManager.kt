@@ -3,6 +3,9 @@ package com.cleanbar.hider.ads
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,17 +19,20 @@ import com.google.android.gms.ads.MobileAds
 import com.google.android.gms.ads.rewarded.RewardedAd
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import com.google.android.ump.ConsentInformation
-import com.google.android.ump.UserMessagingPlatform
 import com.google.android.ump.ConsentRequestParameters
+import com.google.android.ump.UserMessagingPlatform
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Opt-in AdMob Rewarded Ads integration for CleanBar.
  *
  * - Zero banners, zero auto-interstitials, zero startup popups.
- * - Rewarded videos ONLY load/play when a user explicitly chooses to unlock a theme.
- * - Debug builds always use Google's official test rewarded ad unit ID.
- * - Release builds use CleanBar's real rewarded ad unit ID.
+ * - Preloads a rewarded ad silently once UMP consent allows so unlocks open fast;
+ *   rewarded videos ONLY play when a user explicitly taps Watch Ad for a theme.
+ * - Debug builds always use Google's official test rewarded ad unit ID and App ID.
+ * - Release builds use CleanBar's real rewarded ad unit ID and App ID.
  */
 object AdsManager {
 
@@ -36,9 +42,16 @@ object AdsManager {
     // Google's official test Rewarded Ad Unit (debug builds only)
     private const val TEST_REWARDED_AD_UNIT_ID = "ca-app-pub-3940256099942544/5224354917"
 
-    private val initializeStarted = AtomicBoolean(false)
+    // AdMob expires cached rewarded ads after ~1 hour; refresh at 55 minutes.
+    private const val REWARDED_AD_EXPIRY_MS = 55L * 60L * 1000L
+    private const val LOAD_TIMEOUT_MS = 15_000L
 
-    /** True once UMP consent permits ad requests and MobileAds is initialized. */
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val initializeStarted = AtomicBoolean(false)
+    private val isSdkInitialized = AtomicBoolean(false)
+    private val requestIdGen = AtomicLong(0L)
+
+    /** True once UMP consent permits ad requests and MobileAds finishes initializing. */
     var canRequestAds by mutableStateOf(false)
         private set
 
@@ -47,61 +60,126 @@ object AdsManager {
         private set
 
     private var rewardedAd: RewardedAd? = null
+    private var rewardedLoadedAtMs: Long = 0L
     private var rewardedLoading = false
+    private var isShowingAd = false
+    private var consentUpdateInFlight = false
     private val pendingCallbacks = mutableListOf<PendingRewardRequest>()
 
     private data class PendingRewardRequest(
-        val activity: Activity,
+        val id: Long,
+        val activityRef: WeakReference<Activity>,
         val onLoadingChanged: (Boolean) -> Unit,
         val onRewardEarned: () -> Unit,
         val onClosed: (Boolean) -> Unit,
-        val onUnavailable: (String) -> Unit
+        val onUnavailable: (String) -> Unit,
+        var timeoutRunnable: Runnable? = null
     )
 
     private val rewardedAdUnitId: String
         get() = if (BuildConfig.DEBUG) TEST_REWARDED_AD_UNIT_ID else REWARDED_AD_UNIT_ID
 
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
+    private fun isActivityUsable(activity: Activity?): Boolean =
+        activity != null && !activity.isFinishing && !activity.isDestroyed
+
+    private fun clearAdCache() {
+        rewardedAd = null
+        rewardedLoadedAtMs = 0L
+    }
+
+    private fun getFreshRewardedAd(): RewardedAd? {
+        val ad = rewardedAd ?: return null
+        val age = SystemClock.elapsedRealtime() - rewardedLoadedAtMs
+        if (rewardedLoadedAtMs <= 0L || age >= REWARDED_AD_EXPIRY_MS) {
+            clearAdCache()
+            return null
+        }
+        return ad
+    }
+
     /**
      * Gathers UMP consent silently and initializes MobileAds when permitted.
      * Does NOT show any ads automatically.
      */
-    fun initialize(activity: Activity) {
-        val consentInformation = UserMessagingPlatform.getConsentInformation(activity)
+    fun initialize(activity: Activity) = runOnMain {
+        val appContext = activity.applicationContext
+        val activityRef = WeakReference(activity)
+        val consentInformation = UserMessagingPlatform.getConsentInformation(appContext)
+        updatePrivacyOptionsStatus(consentInformation)
+        if (consentInformation.canRequestAds()) {
+            initializeMobileAds(appContext)
+        } else {
+            handleConsentWithdrawn()
+        }
+
+        if (consentUpdateInFlight) return@runOnMain
+        consentUpdateInFlight = true
         val params = ConsentRequestParameters.Builder().build()
 
         consentInformation.requestConsentInfoUpdate(
             activity,
             params,
             {
-                UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { formError ->
-                    if (formError != null) {
-                        AppLogger.w(
-                            "AdsManager",
-                            "UMP consent form error ${formError.errorCode}: ${formError.message}"
-                        )
+                runOnMain {
+                    consentUpdateInFlight = false
+                    val act = activityRef.get()
+                    if (!isActivityUsable(act)) {
+                        updatePrivacyOptionsStatus(consentInformation)
+                        if (consentInformation.canRequestAds()) {
+                            initializeMobileAds(appContext)
+                        } else {
+                            handleConsentWithdrawn()
+                        }
+                        return@runOnMain
                     }
-                    updatePrivacyOptionsStatus(consentInformation)
-                    if (consentInformation.canRequestAds()) {
-                        initializeMobileAds(activity.applicationContext)
+                    UserMessagingPlatform.loadAndShowConsentFormIfRequired(act!!) { formError ->
+                        runOnMain {
+                            if (formError != null) {
+                                AppLogger.w(
+                                    "AdsManager",
+                                    "UMP consent form error ${formError.errorCode}: ${formError.message}"
+                                )
+                            }
+                            updatePrivacyOptionsStatus(consentInformation)
+                            if (consentInformation.canRequestAds()) {
+                                initializeMobileAds(appContext)
+                            } else {
+                                handleConsentWithdrawn()
+                            }
+                        }
                     }
                 }
             },
             { requestError ->
-                AppLogger.w(
-                    "AdsManager",
-                    "UMP consent info update failed ${requestError.errorCode}: ${requestError.message}"
-                )
-                updatePrivacyOptionsStatus(consentInformation)
-                if (consentInformation.canRequestAds()) {
-                    initializeMobileAds(activity.applicationContext)
+                runOnMain {
+                    consentUpdateInFlight = false
+                    AppLogger.w(
+                        "AdsManager",
+                        "UMP consent info update failed ${requestError.errorCode}: ${requestError.message}"
+                    )
+                    updatePrivacyOptionsStatus(consentInformation)
+                    if (consentInformation.canRequestAds()) {
+                        initializeMobileAds(appContext)
+                    } else {
+                        handleConsentWithdrawn()
+                    }
                 }
             }
         )
+    }
 
-        updatePrivacyOptionsStatus(consentInformation)
-        if (consentInformation.canRequestAds()) {
-            initializeMobileAds(activity.applicationContext)
-        }
+    private fun handleConsentWithdrawn() {
+        canRequestAds = false
+        clearAdCache()
+        dispatchPendingFailure("Ad consent is required to load rewarded ads.")
     }
 
     private fun updatePrivacyOptionsStatus(consentInformation: ConsentInformation) {
@@ -111,56 +189,116 @@ object AdsManager {
     }
 
     /** Reopens the UMP privacy options form so users can update ad consent choices. */
-    fun showPrivacyOptionsForm(activity: Activity) {
-        val consentInformation = UserMessagingPlatform.getConsentInformation(activity)
+    fun showPrivacyOptionsForm(
+        activity: Activity,
+        onError: ((String) -> Unit)? = null
+    ) = runOnMain {
+        if (!isActivityUsable(activity)) return@runOnMain
+        val appContext = activity.applicationContext
+        val consentInformation = UserMessagingPlatform.getConsentInformation(appContext)
         UserMessagingPlatform.showPrivacyOptionsForm(activity) { formError ->
-            if (formError != null) {
-                AppLogger.w(
-                    "AdsManager",
-                    "UMP privacy options error ${formError.errorCode}: ${formError.message}"
-                )
-            }
-            updatePrivacyOptionsStatus(consentInformation)
-            if (consentInformation.canRequestAds()) {
-                initializeMobileAds(activity.applicationContext)
+            runOnMain {
+                if (formError != null) {
+                    AppLogger.w(
+                        "AdsManager",
+                        "UMP privacy options error ${formError.errorCode}: ${formError.message}"
+                    )
+                    onError?.invoke(formError.message.ifBlank { "Unable to open privacy options." })
+                }
+                updatePrivacyOptionsStatus(consentInformation)
+                if (consentInformation.canRequestAds()) {
+                    initializeMobileAds(appContext)
+                } else {
+                    handleConsentWithdrawn()
+                }
             }
         }
     }
 
     private fun initializeMobileAds(appContext: Context) {
-        if (!initializeStarted.compareAndSet(false, true)) {
-            canRequestAds = true
-            preloadRewarded(appContext)
+        val consentInfo = UserMessagingPlatform.getConsentInformation(appContext)
+        if (!consentInfo.canRequestAds()) {
+            handleConsentWithdrawn()
             return
         }
-        MobileAds.initialize(appContext) {
+        if (isSdkInitialized.get()) {
             canRequestAds = true
-            preloadRewarded(appContext)
+            if (getFreshRewardedAd() != null) {
+                dispatchPendingLoaded()
+            } else {
+                preloadRewarded(appContext)
+            }
+            return
         }
+        if (!initializeStarted.compareAndSet(false, true)) {
+            return
+        }
+        Thread({
+            try {
+                MobileAds.initialize(appContext) {
+                    runOnMain {
+                        isSdkInitialized.set(true)
+                        val infoNow = UserMessagingPlatform.getConsentInformation(appContext)
+                        if (infoNow.canRequestAds()) {
+                            canRequestAds = true
+                            if (getFreshRewardedAd() != null) {
+                                dispatchPendingLoaded()
+                            } else {
+                                preloadRewarded(appContext)
+                            }
+                        } else {
+                            handleConsentWithdrawn()
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                runOnMain {
+                    initializeStarted.set(false)
+                    AppLogger.w("AdsManager", "MobileAds.initialize failed", t)
+                    dispatchPendingFailure("Ad SDK could not initialize. Try again.")
+                }
+            }
+        }, "cleanbar-ads-init").apply { isDaemon = true; start() }
     }
 
-    fun preloadRewarded(context: Context) {
-        if (!canRequestAds || rewardedAd != null || rewardedLoading) return
+    fun preloadRewarded(context: Context) = runOnMain {
+        val appContext = context.applicationContext
+        if (!canRequestAds) return@runOnMain
+        if (getFreshRewardedAd() != null) {
+            dispatchPendingLoaded()
+            return@runOnMain
+        }
+        if (rewardedLoading) return@runOnMain
         rewardedLoading = true
         RewardedAd.load(
-            context.applicationContext,
+            appContext,
             rewardedAdUnitId,
             AdRequest.Builder().build(),
             object : RewardedAdLoadCallback() {
                 override fun onAdLoaded(ad: RewardedAd) {
-                    rewardedLoading = false
-                    rewardedAd = ad
-                    dispatchPendingLoaded()
+                    runOnMain {
+                        rewardedLoading = false
+                        val consentInfo = UserMessagingPlatform.getConsentInformation(appContext)
+                        if (!consentInfo.canRequestAds()) {
+                            handleConsentWithdrawn()
+                            return@runOnMain
+                        }
+                        rewardedAd = ad
+                        rewardedLoadedAtMs = SystemClock.elapsedRealtime()
+                        dispatchPendingLoaded()
+                    }
                 }
 
                 override fun onAdFailedToLoad(error: LoadAdError) {
-                    rewardedLoading = false
-                    rewardedAd = null
-                    AppLogger.w(
-                        "AdsManager",
-                        "Rewarded failed to load (${error.code}): ${error.message}"
-                    )
-                    dispatchPendingFailure(error.message.ifBlank { "Ad unavailable right now." })
+                    runOnMain {
+                        rewardedLoading = false
+                        clearAdCache()
+                        AppLogger.w(
+                            "AdsManager",
+                            "Rewarded failed to load (${error.code}): ${error.message}"
+                        )
+                        dispatchPendingFailure(error.message.ifBlank { "Ad unavailable right now." })
+                    }
                 }
             }
         )
@@ -168,6 +306,7 @@ object AdsManager {
 
     /**
      * Explicit user-initiated rewarded video flow to unlock a theme permanently.
+     * Returns a cancel handle to detach pending callbacks if the caller leaves screen.
      * [onRewardEarned] fires strictly inside AdMob's OnUserEarnedRewardListener.
      */
     fun showRewardedUnlock(
@@ -176,111 +315,265 @@ object AdsManager {
         onRewardEarned: () -> Unit,
         onClosed: (earned: Boolean) -> Unit,
         onUnavailable: (String) -> Unit
-    ) {
-        val readyAd = rewardedAd
-        if (readyAd != null) {
-            presentRewardedAd(readyAd, activity, onRewardEarned, onClosed, onUnavailable)
-            return
-        }
+    ): () -> Unit {
+        val requestId = requestIdGen.incrementAndGet()
+        val appContext = activity.applicationContext
+        val activityRef = WeakReference(activity)
 
-        onLoadingChanged(true)
-        val req = PendingRewardRequest(
-            activity = activity,
-            onLoadingChanged = onLoadingChanged,
-            onRewardEarned = onRewardEarned,
-            onClosed = onClosed,
-            onUnavailable = onUnavailable
-        )
-
-        if (!canRequestAds) {
-            // Attempt initializing consent/SDK cleanly on explicit user tap.
-            val consentInfo = UserMessagingPlatform.getConsentInformation(activity)
-            if (consentInfo.canRequestAds()) {
-                pendingCallbacks.add(req)
-                initializeMobileAds(activity.applicationContext)
-                return
+        runOnMain {
+            if (!isActivityUsable(activity)) {
+                onLoadingChanged(false)
+                onUnavailable("Please reopen the app and try again.")
+                return@runOnMain
             }
-            // Retry consent update once before reporting unavailable.
-            consentInfo.requestConsentInfoUpdate(
-                activity,
-                ConsentRequestParameters.Builder().build(),
-                {
-                    UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) {
-                        updatePrivacyOptionsStatus(consentInfo)
-                        if (consentInfo.canRequestAds()) {
-                            pendingCallbacks.add(req)
-                            initializeMobileAds(activity.applicationContext)
-                        } else {
-                            onLoadingChanged(false)
-                            onUnavailable("Ad consent is required to load rewarded ads.")
+            if (isShowingAd) {
+                onLoadingChanged(false)
+                onUnavailable("An ad is already open.")
+                return@runOnMain
+            }
+
+            val readyAd = getFreshRewardedAd()
+            if (readyAd != null) {
+                onLoadingChanged(true)
+                presentRewardedAd(readyAd, activity, onLoadingChanged, onRewardEarned, onClosed, onUnavailable)
+                return@runOnMain
+            }
+
+            if (pendingCallbacks.isNotEmpty()) {
+                onLoadingChanged(false)
+                onUnavailable("Ad is already loading. Please wait.")
+                return@runOnMain
+            }
+
+            onLoadingChanged(true)
+            val req = PendingRewardRequest(
+                id = requestId,
+                activityRef = activityRef,
+                onLoadingChanged = onLoadingChanged,
+                onRewardEarned = onRewardEarned,
+                onClosed = onClosed,
+                onUnavailable = onUnavailable
+            )
+            enqueuePending(req)
+
+            if (!canRequestAds) {
+                val consentInfo = UserMessagingPlatform.getConsentInformation(appContext)
+                if (consentInfo.canRequestAds()) {
+                    initializeMobileAds(appContext)
+                    return@runOnMain
+                }
+                if (consentUpdateInFlight) {
+                    return@runOnMain
+                }
+                consentUpdateInFlight = true
+                consentInfo.requestConsentInfoUpdate(
+                    activity,
+                    ConsentRequestParameters.Builder().build(),
+                    {
+                        runOnMain {
+                            consentUpdateInFlight = false
+                            updatePrivacyOptionsStatus(consentInfo)
+                            if (pendingCallbacks.none { it.id == requestId }) return@runOnMain
+                            val freshAd = getFreshRewardedAd()
+                            if (freshAd != null && consentInfo.canRequestAds()) {
+                                dispatchPendingLoaded()
+                                return@runOnMain
+                            }
+                            val act = activityRef.get()
+                            if (!isActivityUsable(act)) {
+                                failPendingById(requestId, "Please reopen the app and try again.")
+                                return@runOnMain
+                            }
+                            UserMessagingPlatform.loadAndShowConsentFormIfRequired(act!!) { formError ->
+                                runOnMain {
+                                    updatePrivacyOptionsStatus(consentInfo)
+                                    if (pendingCallbacks.none { it.id == requestId }) return@runOnMain
+                                    if (consentInfo.canRequestAds()) {
+                                        val readyAfterForm = getFreshRewardedAd()
+                                        if (readyAfterForm != null) {
+                                            dispatchPendingLoaded()
+                                        } else {
+                                            initializeMobileAds(appContext)
+                                        }
+                                    } else {
+                                        val msg = formError?.message?.takeIf { it.isNotBlank() }
+                                            ?: "Ad consent is required to load rewarded ads."
+                                        failPendingById(requestId, msg)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    { err ->
+                        runOnMain {
+                            consentUpdateInFlight = false
+                            updatePrivacyOptionsStatus(consentInfo)
+                            AppLogger.w("AdsManager", "UMP retry failed (${err.errorCode}): ${err.message}")
+                            if (pendingCallbacks.none { it.id == requestId }) return@runOnMain
+                            if (consentInfo.canRequestAds()) {
+                                val readyAfterErr = getFreshRewardedAd()
+                                if (readyAfterErr != null) {
+                                    dispatchPendingLoaded()
+                                } else {
+                                    initializeMobileAds(appContext)
+                                }
+                            } else {
+                                failPendingById(requestId, "Ad unavailable right now. Check internet & try again.")
+                            }
                         }
                     }
-                },
-                { err ->
-                    AppLogger.w("AdsManager", "UMP retry failed (${err.errorCode}): ${err.message}")
-                    if (consentInfo.canRequestAds()) {
-                        pendingCallbacks.add(req)
-                        initializeMobileAds(activity.applicationContext)
-                    } else {
-                        onLoadingChanged(false)
-                        onUnavailable("Ad unavailable right now. Check internet & try again.")
-                    }
-                }
-            )
-            return
+                )
+                return@runOnMain
+            }
+
+            preloadRewarded(appContext)
         }
 
+        return { cancelPendingById(requestId) }
+    }
+
+    private fun enqueuePending(req: PendingRewardRequest) {
+        val timeout = Runnable {
+            failPendingById(req.id, "Ad took too long to load. Please try again.")
+        }
+        req.timeoutRunnable = timeout
         pendingCallbacks.add(req)
-        preloadRewarded(activity.applicationContext)
+        mainHandler.postDelayed(timeout, LOAD_TIMEOUT_MS)
+    }
+
+    private fun removePendingById(requestId: Long): PendingRewardRequest? {
+        val idx = pendingCallbacks.indexOfFirst { it.id == requestId }
+        if (idx < 0) return null
+        val req = pendingCallbacks.removeAt(idx)
+        req.timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        req.timeoutRunnable = null
+        return req
+    }
+
+    private fun failPendingById(requestId: Long, message: String) {
+        val req = removePendingById(requestId) ?: return
+        req.onLoadingChanged(false)
+        req.onUnavailable(message)
+    }
+
+    private fun cancelPendingById(requestId: Long) = runOnMain {
+        removePendingById(requestId)
+    }
+
+    fun cancelPendingRequests(activity: Activity) = runOnMain {
+        val iterator = pendingCallbacks.iterator()
+        while (iterator.hasNext()) {
+            val req = iterator.next()
+            val owner = req.activityRef.get()
+            if (owner == null || owner === activity) {
+                req.timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+                req.timeoutRunnable = null
+                iterator.remove()
+            }
+        }
     }
 
     private fun dispatchPendingLoaded() {
-        val first = pendingCallbacks.firstOrNull() ?: return
+        if (pendingCallbacks.isEmpty()) return
+        if (isShowingAd) return
+        val first = pendingCallbacks.removeAt(0)
+        first.timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        first.timeoutRunnable = null
+
+        // Notify any extra queued requests so none stay stuck loading.
+        val extras = pendingCallbacks.toList()
         pendingCallbacks.clear()
-        first.onLoadingChanged(false)
-        val ad = rewardedAd ?: return
-        presentRewardedAd(ad, first.activity, first.onRewardEarned, first.onClosed, first.onUnavailable)
+        extras.forEach { extra ->
+            extra.timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+            extra.timeoutRunnable = null
+            extra.onLoadingChanged(false)
+            extra.onUnavailable("Please tap Watch Ad again.")
+        }
+
+        val ad = getFreshRewardedAd()
+        if (ad == null) {
+            first.onLoadingChanged(false)
+            first.onUnavailable("Ad unavailable right now. Try again.")
+            return
+        }
+        val act = first.activityRef.get()
+        if (!isActivityUsable(act)) {
+            first.onLoadingChanged(false)
+            first.onUnavailable("Please reopen the app and try again.")
+            return
+        }
+        presentRewardedAd(ad, act!!, first.onLoadingChanged, first.onRewardEarned, first.onClosed, first.onUnavailable)
     }
 
     private fun dispatchPendingFailure(message: String) {
         val copy = pendingCallbacks.toList()
         pendingCallbacks.clear()
-        copy.forEach {
-            it.onLoadingChanged(false)
-            it.onUnavailable(message)
+        copy.forEach { req ->
+            req.timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+            req.timeoutRunnable = null
+            req.onLoadingChanged(false)
+            req.onUnavailable(message)
         }
     }
 
     private fun presentRewardedAd(
         ad: RewardedAd,
         activity: Activity,
+        onLoadingChanged: (Boolean) -> Unit,
         onRewardEarned: () -> Unit,
         onClosed: (earned: Boolean) -> Unit,
         onUnavailable: (String) -> Unit
     ) {
-        if (activity.isFinishing || activity.isDestroyed) {
+        if (!isActivityUsable(activity)) {
+            onLoadingChanged(false)
             onUnavailable("Please reopen the app and try again.")
             return
         }
-        rewardedAd = null
+        val appContext = activity.applicationContext
+        clearAdCache()
+        isShowingAd = true
         var earned = false
 
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdShowedFullScreenContent() {
+                runOnMain {
+                    onLoadingChanged(false)
+                }
+            }
+
             override fun onAdDismissedFullScreenContent() {
-                onClosed(earned)
-                preloadRewarded(activity.applicationContext)
+                runOnMain {
+                    isShowingAd = false
+                    onLoadingChanged(false)
+                    onClosed(earned)
+                    preloadRewarded(appContext)
+                }
             }
 
             override fun onAdFailedToShowFullScreenContent(error: AdError) {
-                AppLogger.w("AdsManager", "Rewarded failed to show (${error.code}): ${error.message}")
-                onUnavailable("Ad could not be shown. Try again.")
-                preloadRewarded(activity.applicationContext)
+                runOnMain {
+                    isShowingAd = false
+                    onLoadingChanged(false)
+                    AppLogger.w("AdsManager", "Rewarded failed to show (${error.code}): ${error.message}")
+                    onUnavailable("Ad could not be shown. Try again.")
+                    preloadRewarded(appContext)
+                }
             }
         }
 
-        ad.show(activity) { _ ->
-            earned = true
-            onRewardEarned()
+        try {
+            ad.show(activity) { _ ->
+                runOnMain {
+                    earned = true
+                    onRewardEarned()
+                }
+            }
+        } catch (t: Throwable) {
+            isShowingAd = false
+            onLoadingChanged(false)
+            AppLogger.w("AdsManager", "Rewarded ad.show() threw", t)
+            onUnavailable("Ad could not be shown. Try again.")
+            preloadRewarded(appContext)
         }
     }
 }

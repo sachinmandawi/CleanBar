@@ -32,6 +32,7 @@
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="af.shizuku.plus.api" />
         <package android:name="com.hamondev.shevery" />
+        <package android:name="com.samsung.android.goodlock" />
     </queries>
 
     <application
@@ -44,10 +45,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.CleanBar">
 
-        <!-- AdMob App ID -->
+        <!-- AdMob App ID (Google test ID in debug, real ID in release) -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-5003266731020231~9895815976" />
+            android:value="${admobAppId}" />
 
         <!-- Shizuku Provider -->
         <provider

@@ -7,23 +7,59 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.os.SystemClock
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cleanbar.hider.shizuku.ShizukuManager
+import com.cleanbar.hider.shizuku.ShizukuPermissionRequestResult
 import com.sachinmandawi.themes.AppThemePalette
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -44,23 +80,77 @@ internal fun isIgnoringBatteryOptimizationsCompat(context: Context): Boolean {
 fun PermissionsScreen(
     isShizukuActive: Boolean,
     hasShizukuPermission: Boolean,
-    onRequestShizukuPermission: () -> Unit,
+    shizukuResultSeq: Int = 0,
+    shizukuLastGranted: Boolean? = null,
+    shizukuActivityLeftSeq: Int = 0,
+    onRequestShizukuPermission: () -> ShizukuPermissionRequestResult,
     onRefreshShizukuStatus: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val c = AppThemePalette
+    val latestRefresh by rememberUpdatedState(onRefreshShizukuStatus)
 
     var batteryAllowed by remember { mutableStateOf(isIgnoringBatteryOptimizationsCompat(context)) }
     var exactAlarmAllowed by remember { mutableStateOf(canScheduleExactAlarmsCompat(context)) }
+    var shizukuInstalled by remember { mutableStateOf(ShizukuManager.isShizukuInstalled(context)) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
+    var toastJob by remember { mutableStateOf<Job?>(null) }
+
+    var lastClickAtMs by remember { mutableLongStateOf(0L) }
+    var pendingWatchId by remember { mutableIntStateOf(0) }
+    var leftSeqAtRequest by remember { mutableIntStateOf(0) }
+    var resultSeqAtRequest by remember { mutableIntStateOf(0) }
+    var popupFallbackReason by remember { mutableStateOf<String?>(null) }
 
     fun showToast(msg: String) {
+        toastJob?.cancel()
         toastMessage = msg
-        coroutineScope.launch {
+        toastJob = coroutineScope.launch {
             delay(2300)
-            if (toastMessage == msg) toastMessage = null
+            toastMessage = null
+        }
+    }
+
+    fun launchShizukuWithFeedback() {
+        if (ShizukuManager.openShizuku(context)) {
+            showToast("Opening Shizuku...")
+        } else {
+            showToast("Could not open Shizuku. Please launch it manually.")
+        }
+    }
+
+    val initialResultSeq = remember { shizukuResultSeq }
+    LaunchedEffect(shizukuResultSeq) {
+        if (shizukuResultSeq <= initialResultSeq) return@LaunchedEffect
+        val granted = shizukuLastGranted
+        pendingWatchId = 0
+        if (granted == true || ShizukuManager.hasPermission()) {
+            popupFallbackReason = null
+            showToast("Shizuku permission granted")
+        } else if (granted == false) {
+            popupFallbackReason = "Shizuku permission was denied. Authorize CleanBar manually in Shizuku → Authorized applications."
+        }
+    }
+
+    LaunchedEffect(pendingWatchId) {
+        val watchId = pendingWatchId
+        if (watchId == 0) return@LaunchedEffect
+        delay(2200)
+        if (pendingWatchId != watchId) return@LaunchedEffect
+        pendingWatchId = 0
+        val leftScreen = shizukuActivityLeftSeq != leftSeqAtRequest
+        val gotResult = shizukuResultSeq != resultSeqAtRequest
+        if (!leftScreen && !gotResult && !ShizukuManager.hasPermission()) {
+            popupFallbackReason = "Shizuku's Allow popup didn't appear. On Xiaomi/HyperOS, enable \"Display pop-up windows while running in the background\" for Shizuku, or authorize CleanBar inside Shizuku → Authorized applications."
+        }
+    }
+
+    LaunchedEffect(hasShizukuPermission) {
+        if (hasShizukuPermission) {
+            pendingWatchId = 0
+            popupFallbackReason = null
         }
     }
 
@@ -70,11 +160,113 @@ fun PermissionsScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 batteryAllowed = isIgnoringBatteryOptimizationsCompat(context)
                 exactAlarmAllowed = canScheduleExactAlarmsCompat(context)
-                onRefreshShizukuStatus()
+                shizukuInstalled = ShizukuManager.isShizukuInstalled(context)
+                latestRefresh()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val fallbackReason = popupFallbackReason
+    if (fallbackReason != null) {
+        Dialog(
+            onDismissRequest = { popupFallbackReason = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .widthIn(max = 310.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.line, RoundedCornerShape(20.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(iconTintBg(c.amber, c.isDark)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Terminal,
+                        contentDescription = null,
+                        tint = c.amber,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Text(
+                    text = "Allow CleanBar in Shizuku",
+                    color = c.text,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Text(
+                    text = fallbackReason,
+                    color = c.muted,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.5.sp
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { popupFallbackReason = null },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = c.surface2,
+                            contentColor = c.text
+                        ),
+                        border = BorderStroke(1.dp, c.line),
+                        shape = RoundedCornerShape(11.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                    ) {
+                        Text("Close", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+
+                    Button(
+                        onClick = {
+                            popupFallbackReason = null
+                            launchShizukuWithFeedback()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = c.accent,
+                            contentColor = c.onAccent
+                        ),
+                        shape = RoundedCornerShape(11.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .height(38.dp)
+                    ) {
+                        Text(
+                            text = "Open Shizuku",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val shizukuSubtitle = when {
+        hasShizukuPermission -> "Granted • Ready to hide status bar"
+        !shizukuInstalled && !isShizukuActive -> "Shizuku not installed"
+        !isShizukuActive -> "Service not running • Tap to open Shizuku"
+        else -> "Running • Tap to allow CleanBar"
     }
 
     CleanBarSubpageScaffold(
@@ -89,28 +281,61 @@ fun PermissionsScreen(
                 iconBg = iconTintBg(shizukuColor, c.isDark),
                 iconTint = shizukuColor,
                 title = "Shizuku Permission",
-                subtitle = "Required to hide status bar",
+                subtitle = shizukuSubtitle,
                 checked = hasShizukuPermission,
                 activeTrackColor = c.mint,
                 onCheckedChange = {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastClickAtMs < 600L) return@CleanBarSwitchRow
+                    lastClickAtMs = now
                     doVibrate(context)
                     val activeNow = ShizukuManager.isShizukuAvailable()
                     val grantedNow = ShizukuManager.hasPermission()
+                    shizukuInstalled = ShizukuManager.isShizukuInstalled(context)
                     onRefreshShizukuStatus()
                     if (!activeNow) {
-                        if (ShizukuManager.isShizukuInstalled(context)) {
-                            showToast("Please start Shizuku service. Opening Shizuku...")
-                            ShizukuManager.openShizuku(context)
+                        if (shizukuInstalled) {
+                            if (ShizukuManager.openShizuku(context)) {
+                                showToast("Please start Shizuku service. Opening Shizuku...")
+                            } else {
+                                showToast("Could not open Shizuku. Please launch it manually.")
+                            }
                         } else {
                             showToast("Shizuku app not found. Opening Play Store...")
                             ShizukuManager.openShizukuPlayStore(context)
                         }
                     } else if (!grantedNow) {
-                        onRequestShizukuPermission()
-                        showToast("Please allow Shizuku permission")
+                        leftSeqAtRequest = shizukuActivityLeftSeq
+                        resultSeqAtRequest = shizukuResultSeq
+                        when (val result = onRequestShizukuPermission()) {
+                            is ShizukuPermissionRequestResult.AlreadyGranted -> {
+                                onRefreshShizukuStatus()
+                                showToast("Shizuku permission granted")
+                            }
+                            is ShizukuPermissionRequestResult.Requested -> {
+                                pendingWatchId++
+                                if (result.rationaleShown) {
+                                    popupFallbackReason = "CleanBar was previously denied. Allow it in the popup, or enable CleanBar in Shizuku → Authorized applications."
+                                } else {
+                                    showToast("Opening Shizuku permission popup...")
+                                }
+                            }
+                            is ShizukuPermissionRequestResult.PreV11 -> {
+                                popupFallbackReason = "Your Shizuku version is outdated. Update Shizuku and try again."
+                            }
+                            is ShizukuPermissionRequestResult.Unavailable -> {
+                                popupFallbackReason = "Shizuku service disconnected. Open Shizuku and start the service first."
+                            }
+                            is ShizukuPermissionRequestResult.Error -> {
+                                popupFallbackReason = "Could not open Shizuku prompt (${result.throwable.message ?: result.throwable.javaClass.simpleName}). Authorize CleanBar in Shizuku → Authorized applications."
+                            }
+                        }
                     } else {
-                        ShizukuManager.openShizuku(context)
-                        showToast("To revoke, toggle CleanBar off in Shizuku")
+                        if (ShizukuManager.openShizuku(context)) {
+                            showToast("To revoke, toggle CleanBar off in Shizuku")
+                        } else {
+                            showToast("Could not open Shizuku to revoke permission")
+                        }
                     }
                 }
             )

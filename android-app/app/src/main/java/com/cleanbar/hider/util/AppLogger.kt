@@ -8,7 +8,10 @@ import com.cleanbar.hider.BuildConfig
 import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.shizuku.SystemTweaksController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 import java.text.SimpleDateFormat
 import java.util.ArrayDeque
 import java.util.Date
@@ -18,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object AppLogger {
 
     private const val MAX_LOGS = 150
+    private const val MAX_CRASH_BYTES = 32 * 1024
     private const val CRASH_FILE = "last_crash.txt"
     private val crashCaptureInstalled = AtomicBoolean(false)
     private val logQueue = ArrayDeque<LogEntry>()
@@ -79,13 +83,18 @@ object AppLogger {
         if (!crashCaptureInstalled.compareAndSet(false, true)) return
         val appContext = context.applicationContext
 
-        try {
-            val crashFile = File(appContext.filesDir, CRASH_FILE)
-            if (crashFile.exists() && crashFile.readText().isNotBlank()) {
-                log("ERROR", "CrashCapture", "Previous crash restored from disk (see Last Crash section in diagnostic report)")
+        Thread({
+            try {
+                val crashFile = File(appContext.filesDir, CRASH_FILE)
+                if (crashFile.exists() && crashFile.length() > 0L) {
+                    val sample = readCappedUtf8(crashFile, 256)
+                    if (sample.isNotBlank()) {
+                        log("ERROR", "CrashCapture", "Previous crash restored from disk (see Last Crash section in diagnostic report)")
+                    }
+                }
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
-        }
+        }, "cleanbar-crash-probe").apply { isDaemon = true; start() }
 
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
@@ -107,6 +116,23 @@ object AppLogger {
         }
     }
 
+    private fun readCappedUtf8(file: File, maxBytes: Int): String {
+        val len = file.length()
+        if (len <= 0L) return ""
+        val toRead = minOf(len, maxBytes.toLong()).toInt()
+        val buf = ByteArray(toRead)
+        var offset = 0
+        FileInputStream(file).use { input ->
+            while (offset < toRead) {
+                val read = input.read(buf, offset, toRead - offset)
+                if (read <= 0) break
+                offset += read
+            }
+        }
+        val text = String(buf, 0, offset, Charsets.UTF_8)
+        return if (len > maxBytes) "$text\n... (truncated, ${len} bytes total)" else text
+    }
+
     fun wipePersistedCrash(context: Context) {
         try {
             File(context.applicationContext.filesDir, CRASH_FILE).delete()
@@ -114,7 +140,7 @@ object AppLogger {
         }
     }
 
-    suspend fun getFormattedDiagnosticReport(context: Context): String {
+    suspend fun getFormattedDiagnosticReport(context: Context): String = withContext(Dispatchers.IO) {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val isBatteryExempt = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
         val areNotificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
@@ -133,9 +159,17 @@ object AppLogger {
         sb.append("Device Model: ").append(Build.MODEL).append(" (").append(Build.DEVICE).append(")\n")
         sb.append("Android Version: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
         sb.append("Build Fingerprint: ").append(Build.FINGERPRINT).append("\n")
+        val shizukuRunning = ShizukuManager.isShizukuAvailable()
         sb.append("Shizuku Installed: ").append(ShizukuManager.isShizukuInstalled(context)).append("\n")
-        sb.append("Shizuku Running: ").append(ShizukuManager.isShizukuAvailable()).append("\n")
+        sb.append("Shizuku Running: ").append(shizukuRunning).append("\n")
         sb.append("Shizuku Permission: ").append(ShizukuManager.hasPermission()).append("\n")
+        if (shizukuRunning) {
+            sb.append("Shizuku Version: ").append(ShizukuManager.getVersionOrNull() ?: "unknown").append("\n")
+            sb.append("Shizuku isPreV11: ").append(ShizukuManager.isPreV11OrNull() ?: "unknown").append("\n")
+            sb.append("Shizuku Rationale: ").append(ShizukuManager.shouldShowRequestPermissionRationaleOrNull() ?: "unknown").append("\n")
+            sb.append("Shizuku checkSelfPermission: ").append(ShizukuManager.rawCheckSelfPermissionOrNull() ?: "unknown").append("\n")
+        }
+        sb.append("Shizuku Last Permission Event: ").append(ShizukuManager.lastPermissionEvent).append("\n")
         sb.append("Battery Optimization Exempt: ").append(isBatteryExempt).append("\n")
         sb.append("Notifications Enabled: ").append(areNotificationsEnabled).append("\n")
         sb.append("Exact Alarms Allowed: ").append(canExactAlarms).append("\n")
@@ -198,7 +232,7 @@ object AppLogger {
         try {
             val crashFile = File(context.applicationContext.filesDir, CRASH_FILE)
             if (crashFile.exists()) {
-                val crashText = crashFile.readText()
+                val crashText = readCappedUtf8(crashFile, MAX_CRASH_BYTES)
                 if (crashText.isNotBlank()) {
                     sb.append("\n#### Last Crash (from previous run)\n")
                     sb.append("```text\n")
@@ -210,6 +244,6 @@ object AppLogger {
         } catch (_: Throwable) {
         }
 
-        return sb.toString()
+        sb.toString()
     }
 }

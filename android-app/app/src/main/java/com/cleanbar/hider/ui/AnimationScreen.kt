@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -28,12 +29,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cleanbar.hider.shizuku.SystemTweaksController
 import com.cleanbar.hider.util.PreferencesHelper
 import com.sachinmandawi.themes.AppThemePalette
@@ -72,6 +73,7 @@ fun AnimationScreen(
     val scaleMutex = remember { Mutex() }
     var writeGeneration by remember { mutableIntStateOf(0) }
     val keyGenerations = remember { mutableMapOf<String, Int>() }
+    val resetEpoch by PreferencesHelper.resetEpoch.collectAsState()
 
     var toastMessage by remember { mutableStateOf<String?>(null) }
 
@@ -85,31 +87,41 @@ fun AnimationScreen(
 
     suspend fun syncScales() {
         val genBefore = writeGeneration
-        val state = SystemTweaksController.readAnimationScales(context) ?: return
+        val state = SystemTweaksController.readAnimationScales(context)
         if (writeGeneration != genBefore) return
-        if (windowScale != state.window) windowScale = state.window
-        if (transitionScale != state.transition) transitionScale = state.transition
-        if (animatorScale != state.animator) animatorScale = state.animator
+        if (state != null) {
+            if (windowScale != state.window) windowScale = state.window
+            if (transitionScale != state.transition) transitionScale = state.transition
+            if (animatorScale != state.animator) animatorScale = state.animator
+        } else {
+            windowScale = PreferencesHelper.getCachedAnimationScale(context, SystemTweaksController.KEY_WINDOW_SCALE)
+            transitionScale = PreferencesHelper.getCachedAnimationScale(context, SystemTweaksController.KEY_TRANSITION_SCALE)
+            animatorScale = PreferencesHelper.getCachedAnimationScale(context, SystemTweaksController.KEY_ANIMATOR_SCALE)
+        }
     }
 
-    fun applyScale(label: String, key: String, value: Float, onUpdateLocal: (Float?) -> Unit, getCurrent: () -> Float?) {
+    LaunchedEffect(resetEpoch) {
+        if (resetEpoch > 0) syncScales()
+    }
+
+    fun applyScale(label: String, key: String, value: Float, onUpdateLocal: (Float?) -> Unit) {
         doVibrate(context)
         if (!ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
             return
         }
-        val previous = getCurrent()
         writeGeneration++
         val myKeyGen = (keyGenerations[key] ?: 0) + 1
         keyGenerations[key] = myKeyGen
         onUpdateLocal(value)
         coroutineScope.launch {
             scaleMutex.withLock {
+                if (keyGenerations[key] != myKeyGen) return@withLock
                 val res = SystemTweaksController.setAnimationScale(key, value, context)
                 if (res.isSuccess) {
                     showToast("$label: ${SystemTweaksController.formatScaleLabel(value)}")
                 } else {
                     if (keyGenerations[key] == myKeyGen) {
-                        onUpdateLocal(previous)
+                        syncScales()
                     }
                     showToast(res.exceptionOrNull()?.message ?: "Failed to update scale")
                 }
@@ -148,8 +160,7 @@ fun AnimationScreen(
                         label = "Window",
                         key = SystemTweaksController.KEY_WINDOW_SCALE,
                         value = value,
-                        onUpdateLocal = { windowScale = it },
-                        getCurrent = { windowScale }
+                        onUpdateLocal = { windowScale = it }
                     )
                 }
             )
@@ -164,8 +175,7 @@ fun AnimationScreen(
                         label = "Transition",
                         key = SystemTweaksController.KEY_TRANSITION_SCALE,
                         value = value,
-                        onUpdateLocal = { transitionScale = it },
-                        getCurrent = { transitionScale }
+                        onUpdateLocal = { transitionScale = it }
                     )
                 }
             )
@@ -180,8 +190,7 @@ fun AnimationScreen(
                         label = "Animator",
                         key = SystemTweaksController.KEY_ANIMATOR_SCALE,
                         value = value,
-                        onUpdateLocal = { animatorScale = it },
-                        getCurrent = { animatorScale }
+                        onUpdateLocal = { animatorScale = it }
                     )
                 }
             )

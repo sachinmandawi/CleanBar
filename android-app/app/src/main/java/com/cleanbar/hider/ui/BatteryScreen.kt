@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,12 +37,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cleanbar.hider.shizuku.SystemTweaksController
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleHelper
@@ -67,10 +68,12 @@ fun BatteryScreen(
 
     var spoofEnabled by remember { mutableStateOf(PreferencesHelper.isBatterySpoofEnabled(context)) }
     var sliderLevel by remember { mutableFloatStateOf(PreferencesHelper.getBatterySpoofLevel(context).toFloat()) }
+    var isDraggingSlider by remember { mutableStateOf(false) }
     var chargingOn by remember { mutableStateOf(PreferencesHelper.isBatterySpoofCharging(context)) }
     var resetMinutes by remember { mutableIntStateOf(PreferencesHelper.getBatteryResetMinutes(context)) }
     val batteryMutex = remember { Mutex() }
     var writeGeneration by remember { mutableIntStateOf(0) }
+    val resetEpoch by PreferencesHelper.resetEpoch.collectAsState()
 
     var toastMessage by remember { mutableStateOf<String?>(null) }
 
@@ -90,17 +93,27 @@ fun BatteryScreen(
             if (spoofEnabled != state.isSpoofed) spoofEnabled = state.isSpoofed
             if (state.isSpoofed) {
                 val nextLevel = state.level.coerceIn(1, 100).toFloat()
-                if (sliderLevel != nextLevel) sliderLevel = nextLevel
+                if (!isDraggingSlider && sliderLevel != nextLevel) sliderLevel = nextLevel
                 if (chargingOn != state.isCharging) chargingOn = state.isCharging
             } else {
                 val prefLevel = PreferencesHelper.getBatterySpoofLevel(context).toFloat()
                 val prefCharge = PreferencesHelper.isBatterySpoofCharging(context)
-                if (sliderLevel != prefLevel) sliderLevel = prefLevel
+                if (!isDraggingSlider && sliderLevel != prefLevel) sliderLevel = prefLevel
                 if (chargingOn != prefCharge) chargingOn = prefCharge
             }
+        } else {
+            spoofEnabled = PreferencesHelper.isBatterySpoofEnabled(context)
+            if (!isDraggingSlider) {
+                sliderLevel = PreferencesHelper.getBatterySpoofLevel(context).toFloat()
+            }
+            chargingOn = PreferencesHelper.isBatterySpoofCharging(context)
         }
         val prefReset = PreferencesHelper.getBatteryResetMinutes(context)
         if (resetMinutes != prefReset) resetMinutes = prefReset
+    }
+
+    LaunchedEffect(resetEpoch) {
+        if (resetEpoch > 0) syncBattery()
     }
 
     fun applyCurrentSpoof(showFeedback: Boolean) {
@@ -217,8 +230,12 @@ fun BatteryScreen(
 
                 Slider(
                     value = sliderLevel,
-                    onValueChange = { sliderLevel = it },
+                    onValueChange = {
+                        isDraggingSlider = true
+                        sliderLevel = it
+                    },
                     onValueChangeFinished = {
+                        isDraggingSlider = false
                         val lvl = sliderLevel.roundToInt().coerceIn(1, 100)
                         PreferencesHelper.setBatterySpoofLevel(context, lvl)
                         if (spoofEnabled) {

@@ -67,6 +67,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,7 +87,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -100,6 +100,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.service.StatusBarTileService
 import com.cleanbar.hider.shizuku.ImmersiveController
@@ -173,6 +174,8 @@ fun StatusBarScreen(
     var singleExpanded by remember { mutableStateOf(PreferencesHelper.isSingleIconExpanded(context)) }
     val singleSupported = remember { PreferencesHelper.isSingleIconHideSupported() }
     val singleIconMutex = remember { Mutex() }
+    val externalRefreshMutex = remember { Mutex() }
+    val resetEpoch by PreferencesHelper.resetEpoch.collectAsState()
     // Slots hidden by other apps/settings (e.g. QuickStar): auto-synced from
     // the real blacklist so the UI reflects the actual hidden state.
     var externalHidden by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -181,7 +184,9 @@ fun StatusBarScreen(
     fun refreshExternalHidden() {
         if (!singleSupported || !ShizukuManager.hasPermission()) return
         coroutineScope.launch {
-            ImmersiveController.currentBlacklistSlots()?.let { externalHidden = it - singleHidden }
+            externalRefreshMutex.withLock {
+                ImmersiveController.currentBlacklistSlots()?.let { externalHidden = it - singleHidden }
+            }
         }
     }
 
@@ -195,6 +200,33 @@ fun StatusBarScreen(
     var rulesCount by remember { mutableIntStateOf(PreferencesHelper.getSelectedAppPackages(context).size) }
     var rulesEnabled by remember { mutableStateOf(PreferencesHelper.isAppRulesEnabled(context)) }
     var rulesMode by remember { mutableStateOf(PreferencesHelper.getAppRulesGlobalMode(context)) }
+
+    fun reloadFromPrefs() {
+        revealInShade = PreferencesHelper.isRevealInShadeEnabled(context)
+        isPersistentMode = PreferencesHelper.isPersistentModeEnabled(context)
+        hideClockGroup = PreferencesHelper.isHideClockGroup(context)
+        hideSystemIcons = PreferencesHelper.isHideSystemIcons(context)
+        hideNotificationIcons = PreferencesHelper.isHideNotificationIcons(context)
+        singleHidden = PreferencesHelper.getSingleIconHidden(context)
+        singleExpanded = PreferencesHelper.isSingleIconExpanded(context)
+        schedEnabled = PreferencesHelper.isScheduleEnabled(context)
+        hideHour = PreferencesHelper.getScheduleHideHour(context)
+        hideMinute = PreferencesHelper.getScheduleHideMinute(context)
+        showHour = PreferencesHelper.getScheduleShowHour(context)
+        showMinute = PreferencesHelper.getScheduleShowMinute(context)
+        selectedDays = PreferencesHelper.getScheduleDays(context)
+        rulesCount = PreferencesHelper.getSelectedAppPackages(context).size
+        rulesEnabled = PreferencesHelper.isAppRulesEnabled(context)
+        rulesMode = PreferencesHelper.getAppRulesGlobalMode(context)
+    }
+
+    LaunchedEffect(resetEpoch) {
+        if (resetEpoch > 0) {
+            reloadFromPrefs()
+            isHidden = PreferencesHelper.isTargetHidden(context)
+            refreshExternalHidden()
+        }
+    }
 
     var editingTimeTarget by remember { mutableStateOf<String?>(null) } // "hide" | "show" | null
     var toastMessage by remember { mutableStateOf<String?>(null) }
@@ -220,20 +252,19 @@ fun StatusBarScreen(
     }
 
     fun persistSchedule(enabled: Boolean = schedEnabled) {
+        val effectiveEnabled = enabled && !(hideHour == showHour && hideMinute == showMinute)
         PreferencesHelper.saveSchedule(
             context = context,
-            enabled = enabled,
+            enabled = effectiveEnabled,
             hideHour = hideHour,
             hideMinute = hideMinute,
             showHour = showHour,
             showMinute = showMinute,
             daysOfWeek = selectedDays
         )
-        if (enabled) {
+        if (effectiveEnabled) {
             ScheduleHelper.scheduleDaily(context)
         } else {
-            // A deferred schedule transition must not survive disabling the
-            // schedule and fire later outside its window.
             PreferencesHelper.setPendingTargetHidden(context, null)
             ScheduleHelper.cancelDaily(context)
         }
@@ -445,10 +476,8 @@ fun StatusBarScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 onRefreshStatus()
+                reloadFromPrefs()
                 refreshExternalHidden()
-                rulesCount = PreferencesHelper.getSelectedAppPackages(context).size
-                rulesEnabled = PreferencesHelper.isAppRulesEnabled(context)
-                rulesMode = PreferencesHelper.getAppRulesGlobalMode(context)
                 coroutineScope.launch {
                     if (!isProcessing) {
                         val liveHidden = if (PreferencesHelper.isAppRulesActive(context)) {
@@ -492,9 +521,12 @@ fun StatusBarScreen(
                     showHour = newHour24
                     showMinute = newMinute
                 }
-                persistSchedule(true)
                 if (hideHour == showHour && hideMinute == showMinute) {
+                    schedEnabled = false
+                    persistSchedule(false)
                     showToast("Hide and Show times must differ")
+                } else {
+                    persistSchedule(true)
                 }
                 editingTimeTarget = null
             }
@@ -948,14 +980,16 @@ fun StatusBarScreen(
                 checked = schedEnabled,
                 onCheckedChange = { enabled ->
                     doVibrate(context)
+                    if (enabled && hideHour == showHour && hideMinute == showMinute) {
+                        schedEnabled = false
+                        persistSchedule(false)
+                        showToast("Hide and Show times must differ")
+                        return@CleanBarSwitchRow
+                    }
                     schedEnabled = enabled
                     persistSchedule(enabled)
                     if (enabled) enforceScheduleOnEnable()
-                    if (enabled && hideHour == showHour && hideMinute == showMinute) {
-                        showToast("Hide and Show times must differ")
-                    } else {
-                        showToast(if (enabled) "Daily schedule active" else "Daily schedule disabled")
-                    }
+                    showToast(if (enabled) "Daily schedule active" else "Daily schedule disabled")
                 }
             )
 

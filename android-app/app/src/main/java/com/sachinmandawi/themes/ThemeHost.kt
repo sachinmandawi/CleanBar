@@ -89,18 +89,17 @@ class ThemePreferences(context: Context, prefsName: String = "app_theme_prefs") 
         _selection.value = read()
     }
 
-    fun selectTheme(spec: ThemeSpec) {
+    fun selectTheme(spec: ThemeSpec, modeOverride: ThemeMode? = null) {
         val editor = prefs.edit()
         if (spec.dark) editor.putString(KEY_DARK_ID, spec.id)
         else editor.putString(KEY_LIGHT_ID, spec.id)
-        if (_selection.value.mode != ThemeMode.SYSTEM) {
-            editor.putString(KEY_MODE, if (spec.dark) ThemeMode.DARK.name else ThemeMode.LIGHT.name)
+        when {
+            modeOverride != null -> editor.putString(KEY_MODE, modeOverride.name)
+            _selection.value.mode != ThemeMode.SYSTEM -> {
+                editor.putString(KEY_MODE, if (spec.dark) ThemeMode.DARK.name else ThemeMode.LIGHT.name)
+            }
         }
         editor.apply()
-        _selection.value = read()
-    }
-
-    fun reload() {
         _selection.value = read()
     }
 

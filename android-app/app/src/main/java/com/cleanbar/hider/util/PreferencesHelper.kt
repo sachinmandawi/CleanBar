@@ -3,7 +3,10 @@ package com.cleanbar.hider.util
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
-import com.cleanbar.hider.BuildConfig
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.Calendar
 import java.util.Locale
 
@@ -16,6 +19,8 @@ enum class AppRuleDecision { HIDE, SHOW, DEFAULT }
 object PreferencesHelper {
 
     private const val PREFS_NAME = "cleanbar_prefs"
+    private val _resetEpoch = MutableStateFlow(0)
+    val resetEpoch: StateFlow<Int> = _resetEpoch.asStateFlow()
     private const val KEY_PERSISTENT_MODE = "key_persistent_mode"
     private const val KEY_TARGET_HIDDEN = "key_target_hidden"
     private const val KEY_REVEAL_IN_SHADE = "key_reveal_in_shade"
@@ -575,7 +580,8 @@ object PreferencesHelper {
         val prefs = getPrefs(context)
         if (!prefs.contains(KEY_PENDING_TARGET_HIDDEN)) return null
         val setAt = prefs.getLong(KEY_PENDING_SET_AT_MS, 0L)
-        if (setAt > 0L && System.currentTimeMillis() - setAt > PENDING_EXPIRY_MS) {
+        val now = System.currentTimeMillis()
+        if (setAt <= 0L || (now >= setAt && now - setAt > PENDING_EXPIRY_MS)) {
             setPendingTargetHidden(context, null)
             return null
         }
@@ -642,7 +648,12 @@ object PreferencesHelper {
         Build.MANUFACTURER, Build.BRAND, Build.FINGERPRINT
     )
 
-    fun resetAllSettings(context: Context, keepBlacklistTracking: Boolean = false) {
+    fun resetAllSettings(
+        context: Context,
+        keepBlacklistTracking: Boolean = false,
+        clearBatterySpoof: Boolean = true,
+        clearAnimScales: Boolean = true
+    ) {
         val editor = getPrefs(context).edit()
             .remove(KEY_TARGET_HIDDEN)
             .remove(KEY_PERSISTENT_MODE)
@@ -656,13 +667,7 @@ object PreferencesHelper {
             .remove(KEY_SCHEDULE_SHOW_HOUR)
             .remove(KEY_SCHEDULE_SHOW_MINUTE)
             .remove(KEY_SCHEDULE_DAYS)
-            .remove(KEY_BATTERY_SPOOF_ENABLED)
-            .remove(KEY_BATTERY_SPOOF_LEVEL)
-            .remove(KEY_BATTERY_SPOOF_CHARGING)
             .remove(KEY_BATTERY_RESET_MINUTES)
-            .remove(KEY_ANIM_WINDOW)
-            .remove(KEY_ANIM_TRANSITION)
-            .remove(KEY_ANIM_ANIMATOR)
             .remove(KEY_APP_RULES)
             .remove(KEY_APP_RULES_ENABLED)
             .remove(KEY_APP_RULES_MODE)
@@ -672,6 +677,17 @@ object PreferencesHelper {
             .remove(KEY_LAST_SEEN_WHATS_NEW)
             .remove(KEY_PENDING_TARGET_HIDDEN)
             .remove(KEY_PENDING_SET_AT_MS)
+        if (clearBatterySpoof) {
+            editor.remove(KEY_BATTERY_SPOOF_ENABLED)
+                .remove(KEY_BATTERY_SPOOF_LEVEL)
+                .remove(KEY_BATTERY_SPOOF_CHARGING)
+                .remove(KEY_BATTERY_RESET_AT)
+        }
+        if (clearAnimScales) {
+            editor.remove(KEY_ANIM_WINDOW)
+                .remove(KEY_ANIM_TRANSITION)
+                .remove(KEY_ANIM_ANIMATOR)
+        }
         if (!keepBlacklistTracking) {
             editor.remove(KEY_SINGLE_ICON_HIDDEN)
                 .remove(KEY_APPLIED_BLACKLIST_SLOTS)
@@ -680,5 +696,6 @@ object PreferencesHelper {
                 .remove(KEY_APPLIED_BLACKLIST_PREFIX + "global")
         }
         editor.apply()
+        _resetEpoch.update { it + 1 }
     }
 }

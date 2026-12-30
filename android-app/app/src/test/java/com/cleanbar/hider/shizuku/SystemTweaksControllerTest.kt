@@ -13,6 +13,8 @@ class SystemTweaksControllerTest {
     fun buildBatterySpoofCommand_clampsAndSetsChargingFlags() {
         val chargingCmd = SystemTweaksController.buildBatterySpoofCommand(level = 150, charging = true)
         assertTrue(chargingCmd.contains("dumpsys battery set level 100"))
+        assertTrue(chargingCmd.contains("dumpsys battery set usb 0"))
+        assertTrue(chargingCmd.contains("dumpsys battery set wireless 0"))
         assertTrue(chargingCmd.contains("dumpsys battery set ac 1"))
         assertTrue(chargingCmd.contains("dumpsys battery set status 2"))
 
@@ -113,6 +115,10 @@ class SystemTweaksControllerTest {
         assertNull(SystemTweaksController.parseAnimationScalesDump(""))
         assertNull(SystemTweaksController.parseAnimationScalesDump("===W===\n0.5\n===A===\n1.0"))
         assertNull(SystemTweaksController.parseAnimationScalesDump("===T===\n0.5\n===W===\n0.0\n===A===\n1.0"))
+        assertNull(SystemTweaksController.parseAnimationScalesDump("===W===\n\n===T===\n0.5\n===A===\n1.0"))
+        assertNull(SystemTweaksController.parseBatteryDump("level: 50\n"))
+        assertEquals("1", SystemTweaksController.formatScaleArg(Float.NaN))
+        assertEquals("1", SystemTweaksController.formatScaleArg(Float.POSITIVE_INFINITY))
 
         assertEquals(1f, SystemTweaksController.parseScaleValue("NaN"), 0.001f)
         assertEquals(1f, SystemTweaksController.parseScaleValue("Infinity"), 0.001f)

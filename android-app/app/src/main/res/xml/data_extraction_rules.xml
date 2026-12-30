@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="root" path="." />
+        <include domain="sharedpref" path="cleanbar_theme_unlocks.xml" />
+        <include domain="sharedpref" path="app_theme_prefs.xml" />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="root" path="." />
+        <include domain="sharedpref" path="cleanbar_theme_unlocks.xml" />
+        <include domain="sharedpref" path="app_theme_prefs.xml" />
     </device-transfer>
 </data-extraction-rules>

@@ -46,7 +46,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.util.PreferencesHelper
@@ -87,15 +87,12 @@ fun CleanBarMainShell(
     onSelectTab: (MainTab) -> Unit,
     isShizukuActive: Boolean,
     hasShizukuPermission: Boolean,
-    themeModeLabel: String,
-    activeThemeName: String,
     onRefreshStatus: () -> Unit,
     onRequestPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onOpenAppRules: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenThemes: () -> Unit,
-    onOpenDonate: () -> Unit,
     unlockedThemeCount: Int = 1,
     totalThemeCount: Int = 44
 ) {
@@ -119,6 +116,12 @@ fun CleanBarMainShell(
         initialPage = selectedTab.ordinal,
         pageCount = { tabs.size }
     )
+
+    LaunchedEffect(selectedTab) {
+        if (pagerState.currentPage != selectedTab.ordinal) {
+            pagerState.scrollToPage(selectedTab.ordinal)
+        }
+    }
 
     LaunchedEffect(pagerState.settledPage) {
         val settledTab = tabs[pagerState.settledPage]
@@ -169,54 +172,55 @@ fun CleanBarMainShell(
 
     // Single coordinated launch update check (24h in-app dialog + 12h notification check)
     LaunchedEffect(Unit) {
-        val now = System.currentTimeMillis()
-        val lastDialogCheck = PreferencesHelper.getLastUpdateCheckMs(context)
-        val needDialogCheck = UpdateNotificationHelper.shouldCheckForInAppDialog(now, lastDialogCheck)
-        val lastNotifCheck = PreferencesHelper.getLastUpdateNotifCheckMs(context)
-        val notifsEnabled = PreferencesHelper.isUpdateNotificationsEnabled(context)
-        val needNotifCheck = UpdateNotificationHelper.shouldCheckForUpdate(now, lastNotifCheck, notifsEnabled)
-        if (!needDialogCheck && !needNotifCheck) return@LaunchedEffect
+        UpdateNotificationHelper.runCoordinatedCheck {
+            val now = System.currentTimeMillis()
+            val lastDialogCheck = PreferencesHelper.getLastUpdateCheckMs(context)
+            val needDialogCheck = UpdateNotificationHelper.shouldCheckForInAppDialog(now, lastDialogCheck)
+            val lastNotifCheck = PreferencesHelper.getLastUpdateNotifCheckMs(context)
+            val notifsEnabled = PreferencesHelper.isUpdateNotificationsEnabled(context)
+            val needNotifCheck = UpdateNotificationHelper.shouldCheckForUpdate(now, lastNotifCheck, notifsEnabled)
+            if (!needDialogCheck && !needNotifCheck) return@runCoordinatedCheck
 
-        val res = UpdateChecker.checkForUpdates(UpdateChecker.CURRENT_VERSION)
-        // Only start cooldowns on a successful check; a transient
-        // offline/GitHub failure must retry on the next launch.
-        res.onSuccess { update ->
-            val checkedAt = System.currentTimeMillis()
-            if (needDialogCheck) {
-                PreferencesHelper.setLastUpdateCheckMs(context, checkedAt)
-            }
-            if (needNotifCheck || (needDialogCheck && notifsEnabled)) {
-                PreferencesHelper.setLastUpdateNotifCheckMs(context, checkedAt)
-            }
-            if (update.hasUpdate) {
+            val res = UpdateChecker.checkForUpdates(UpdateChecker.CURRENT_VERSION)
+            res.onSuccess { update ->
+                val checkedAt = System.currentTimeMillis()
                 if (needDialogCheck) {
-                    if (notifsEnabled) {
-                        PreferencesHelper.setLastNotifiedUpdateVersion(context, update.latestVersion)
-                    }
-                    updateDialogState = UpdateDialogState.Available(
-                        UpdateCardInfo(
-                            latestVersion = update.latestVersion,
-                            downloadUrl = update.downloadUrl,
-                            releaseNotes = update.releaseNotes,
-                            htmlUrl = "https://github.com/sachinmandawi/CleanBar/releases/latest"
+                    PreferencesHelper.setLastUpdateCheckMs(context, checkedAt)
+                }
+                if (needNotifCheck || (needDialogCheck && notifsEnabled)) {
+                    PreferencesHelper.setLastUpdateNotifCheckMs(context, checkedAt)
+                }
+                if (update.hasUpdate) {
+                    if (needDialogCheck) {
+                        if (notifsEnabled) {
+                            PreferencesHelper.setLastNotifiedUpdateVersion(context, update.latestVersion)
+                        }
+                        updateDialogState = UpdateDialogState.Available(
+                            UpdateCardInfo(
+                                latestVersion = update.latestVersion,
+                                downloadUrl = update.downloadUrl,
+                                releaseNotes = update.releaseNotes,
+                                htmlUrl = update.htmlUrl
+                            )
                         )
-                    )
-                } else if (needNotifCheck) {
-                    UpdateNotificationHelper.notifyIfNeeded(context, update)
+                    } else if (needNotifCheck) {
+                        UpdateNotificationHelper.notifyIfNeeded(context, update)
+                    }
                 }
             }
         }
     }
 
-    // What's new dialog on first launch after update
+    // What's new dialog on first launch after update (skip on brand-new fresh install)
     LaunchedEffect(Unit) {
         val current = UpdateChecker.CURRENT_VERSION
         val seen = PreferencesHelper.getLastSeenWhatsNewVersion(context)
+        if (seen == null) {
+            PreferencesHelper.setLastSeenWhatsNewVersion(context, current)
+            return@LaunchedEffect
+        }
         if (seen == current) return@LaunchedEffect
 
-        // Mark seen on a successful fetch (even with zero bullets, e.g.
-        // plain-paragraph notes) so we don't refetch every launch; retry
-        // on the next launch only when the fetch itself failed.
         UpdateChecker.getReleaseNotes(current).onSuccess { rawNotes ->
             val bullets = extractReleaseBullets(rawNotes.trim())
             PreferencesHelper.setLastSeenWhatsNewVersion(context, current)
@@ -417,12 +421,7 @@ fun CleanBarMainShell(
                         },
                         onOpenPermissions = onOpenPermissions,
                         onOpenThemes = onOpenThemes,
-                        onOpenDonate = onOpenDonate,
-                        themeModeLabel = themeModeLabel,
-                        activeThemeName = activeThemeName,
-                        isShizukuActive = isShizukuActive,
                         hasShizukuPermission = hasShizukuPermission,
-                        onRequestShizukuPermission = onRequestPermission,
                         onRefreshShizukuStatus = onRefreshStatus,
                         onRequestNotificationPermission = onRequestNotificationPermission,
                         embedded = true

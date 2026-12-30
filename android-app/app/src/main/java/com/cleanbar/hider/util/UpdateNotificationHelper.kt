@@ -147,10 +147,17 @@ object UpdateNotificationHelper {
         return PendingIntent.getBroadcast(context, REQ_ALARM_CHECK, intent, flags)
     }
 
-    fun schedulePeriodicCheck(context: Context) {
+    fun schedulePeriodicCheck(context: Context, force: Boolean = false) {
         if (!PreferencesHelper.isUpdateNotificationsEnabled(context)) {
             cancelPeriodicCheck(context)
             return
+        }
+        if (!force) {
+            val existing = buildCheckPendingIntent(
+                context,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (existing != null) return
         }
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val pi = buildCheckPendingIntent(context) ?: return
@@ -389,6 +396,15 @@ object UpdateNotificationHelper {
             PreferencesHelper.setLastNotifiedUpdateVersion(appContext, update.latestVersion)
         }
         return posted
+    }
+
+    suspend fun runCoordinatedCheck(block: suspend () -> Unit) {
+        if (!checkMutex.tryLock()) return
+        try {
+            block()
+        } finally {
+            checkMutex.unlock()
+        }
     }
 
     suspend fun checkAndNotifyIfNeeded(context: Context) {

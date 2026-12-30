@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Build
 import android.service.quicksettings.TileService
+import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -52,6 +53,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -60,10 +62,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +75,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.util.Locale
 import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.service.StatusBarTileService
 import com.cleanbar.hider.shizuku.ImmersiveController
@@ -85,6 +89,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private val appIconCache = LruCache<String, ImageBitmap>(120)
 
 private data class InstalledApp(
     val label: String,
@@ -255,26 +261,26 @@ fun AppRulesScreen(
                 val label = info.loadLabel(pm).toString().ifBlank { pkg }
                 seen.putIfAbsent(pkg, InstalledApp(label, pkg))
             }
-            seen.values.sortedBy { it.label.lowercase() }
+            seen.values.sortedBy { it.label.lowercase(Locale.ROOT) }
         }
         apps = loaded
     }
 
     val selectedFiltered = remember(apps, query, selectedPackages) {
         val all = apps ?: emptyList()
-        val q = query.trim().lowercase()
+        val q = query.trim().lowercase(Locale.ROOT)
         all.filter { app ->
             app.packageName in selectedPackages &&
-                (q.isEmpty() || app.label.lowercase().contains(q) || app.packageName.lowercase().contains(q))
+                (q.isEmpty() || app.label.lowercase(Locale.ROOT).contains(q) || app.packageName.lowercase(Locale.ROOT).contains(q))
         }
     }
 
     val otherFiltered = remember(apps, query, selectedPackages) {
         val all = apps ?: emptyList()
-        val q = query.trim().lowercase()
+        val q = query.trim().lowercase(Locale.ROOT)
         all.filter { app ->
             app.packageName !in selectedPackages &&
-                (q.isEmpty() || app.label.lowercase().contains(q) || app.packageName.lowercase().contains(q))
+                (q.isEmpty() || app.label.lowercase(Locale.ROOT).contains(q) || app.packageName.lowercase(Locale.ROOT).contains(q))
         }
     }
 
@@ -751,17 +757,23 @@ private fun AppRuleRow(
     val context = LocalContext.current
     val c = AppThemePalette
 
-    val iconBitmap = remember(app.packageName) {
-        try {
-            val drawable = context.packageManager.getApplicationIcon(app.packageName)
-            val size = 96
-            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bmp)
-            drawable.setBounds(0, 0, size, size)
-            drawable.draw(canvas)
-            bmp.asImageBitmap()
-        } catch (_: Throwable) {
-            null
+    val iconBitmap by produceState<ImageBitmap?>(
+        initialValue = appIconCache.get(app.packageName),
+        key1 = app.packageName
+    ) {
+        if (value != null) return@produceState
+        value = withContext(Dispatchers.IO) {
+            try {
+                val drawable = context.packageManager.getApplicationIcon(app.packageName)
+                val size = 96
+                val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bmp)
+                drawable.setBounds(0, 0, size, size)
+                drawable.draw(canvas)
+                bmp.asImageBitmap().also { appIconCache.put(app.packageName, it) }
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 

@@ -30,4 +30,13 @@ class ShizukuManagerTest {
         val msg = result.exceptionOrNull()?.message.orEmpty()
         assertTrue("Expected timeout error, got: $msg", msg.contains("timed out"))
     }
+
+    @Test
+    fun awaitProcessResult_capsOversizedOutput() {
+        val process = ProcessBuilder("sh", "-c", "yes cleanbar_payload_line | head -n 20000").start()
+        val result = ShizukuManager.awaitProcessResult(process, timeoutSeconds = 5L)
+        assertTrue(result.isSuccess)
+        val out = result.getOrNull().orEmpty()
+        assertTrue("Expected bounded output <= 262144, got ${out.length}", out.length <= 262_144)
+    }
 }

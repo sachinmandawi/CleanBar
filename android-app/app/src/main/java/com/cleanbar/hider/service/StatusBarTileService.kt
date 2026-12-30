@@ -10,8 +10,10 @@ import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -23,69 +25,87 @@ class StatusBarTileService : TileService() {
     private val serviceJob = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.Main + serviceJob)
     private val isProcessing = AtomicBoolean(false)
+    private var stateUpdateJob: Job? = null
 
     override fun onStartListening() {
         super.onStartListening()
         updateTileState()
     }
 
+    override fun onStopListening() {
+        stateUpdateJob?.cancel()
+        super.onStopListening()
+    }
+
     override fun onClick() {
         super.onClick()
 
-        // Guard: prevent double-tap race condition
         if (isProcessing.getAndSet(true)) return
+        stateUpdateJob?.cancel()
 
         val hasPermission = ShizukuManager.hasPermission()
-        val tile = qsTile ?: run { isProcessing.set(false); return }
+        val initialTile = qsTile ?: run { isProcessing.set(false); return }
 
         if (!hasPermission) {
-            tile.state = Tile.STATE_UNAVAILABLE
-            tile.label = "CleanBar"
-            setTileSubtitle(tile, "Shizuku Required")
-            tile.icon = Icon.createWithResource(this, R.drawable.ic_cleanbar_logo_vector)
-            tile.updateTile()
+            initialTile.state = Tile.STATE_UNAVAILABLE
+            initialTile.label = "CleanBar"
+            setTileSubtitle(initialTile, "Shizuku Required")
+            initialTile.icon = Icon.createWithResource(this, R.drawable.ic_cleanbar_logo_vector)
+            initialTile.updateTile()
             isProcessing.set(false)
             return
         }
 
         scope.launch {
             try {
-                // Decide from the live system state, not the cached tile state:
-                // the bar may have been toggled from the app/schedule since the tile was drawn.
                 val isCurrentlyHidden = ImmersiveController.isCurrentlyHidden(this@StatusBarTileService)
                 if (isCurrentlyHidden) {
-                    PreferencesHelper.setTargetHidden(this@StatusBarTileService, false)
                     val res = ImmersiveController.resetToDefault(this@StatusBarTileService)
+                    val tile = qsTile
                     if (res.isSuccess) {
+                        PreferencesHelper.setTargetHidden(this@StatusBarTileService, false)
                         PreferencesHelper.setPendingTargetHidden(this@StatusBarTileService, null)
                         KeepAliveService.stopIfNotNeeded(this@StatusBarTileService, markVisible = true)
-                        tile.state = Tile.STATE_INACTIVE
-                        tile.label = "CleanBar"
-                        setTileSubtitle(tile, "Visible")
+                        tile?.let {
+                            it.state = Tile.STATE_INACTIVE
+                            it.label = "CleanBar"
+                            setTileSubtitle(it, "Visible")
+                            it.icon = Icon.createWithResource(this@StatusBarTileService, R.drawable.ic_cleanbar_logo_vector)
+                            it.updateTile()
+                        }
                     } else {
-                        PreferencesHelper.setTargetHidden(this@StatusBarTileService, true)
                         PreferencesHelper.setPendingTargetHidden(this@StatusBarTileService, false)
                         KeepAliveService.startWithRetry(
                             this@StatusBarTileService,
                             skipInitialReapply = true,
                             syncAppRules = PreferencesHelper.isAppRulesActive(this@StatusBarTileService)
                         )
+                        tile?.let {
+                            it.state = Tile.STATE_ACTIVE
+                            it.label = "CleanBar"
+                            setTileSubtitle(it, "Failed • Retry")
+                            it.icon = Icon.createWithResource(this@StatusBarTileService, R.drawable.ic_cleanbar_logo_vector)
+                            it.updateTile()
+                        }
                     }
                 } else {
                     if (!PreferencesHelper.hasAnyHiddenGroup(this@StatusBarTileService)) {
-                        tile.state = Tile.STATE_INACTIVE
-                        tile.label = "CleanBar"
-                        setTileSubtitle(tile, "Select icons in app")
-                        tile.icon = Icon.createWithResource(this@StatusBarTileService, R.drawable.ic_cleanbar_logo_vector)
-                        tile.updateTile()
+                        qsTile?.let {
+                            it.state = Tile.STATE_INACTIVE
+                            it.label = "CleanBar"
+                            setTileSubtitle(it, "Select icons in app")
+                            it.icon = Icon.createWithResource(this@StatusBarTileService, R.drawable.ic_cleanbar_logo_vector)
+                            it.updateTile()
+                        }
                         return@launch
                     }
-                    PreferencesHelper.setTargetHidden(this@StatusBarTileService, true)
                     val res = ImmersiveController.hideStatusBar(
                         context = this@StatusBarTileService,
                         resetFirst = PreferencesHelper.isOemClockGuardEnabled(this@StatusBarTileService)
                     )
+                    val tile = qsTile
                     if (res.isSuccess) {
+                        PreferencesHelper.setTargetHidden(this@StatusBarTileService, true)
                         PreferencesHelper.setPendingTargetHidden(this@StatusBarTileService, null)
                         if (PreferencesHelper.shouldKeepAlive(this@StatusBarTileService) &&
                             !KeepAliveService.startWithRetry(
@@ -94,25 +114,33 @@ class StatusBarTileService : TileService() {
                                 syncAppRules = PreferencesHelper.isAppRulesActive(this@StatusBarTileService)
                             )
                         ) {
-                            // Bar is hidden but the watcher never started:
-                            // keep a pending hide so the next start reconciles.
                             PreferencesHelper.setPendingTargetHidden(this@StatusBarTileService, true)
                         }
-                        tile.state = Tile.STATE_ACTIVE
-                        tile.label = "CleanBar"
-                        setTileSubtitle(tile, "Hidden")
+                        tile?.let {
+                            it.state = Tile.STATE_ACTIVE
+                            it.label = "CleanBar"
+                            setTileSubtitle(it, "Hidden")
+                            it.icon = Icon.createWithResource(this@StatusBarTileService, R.drawable.ic_cleanbar_logo_vector)
+                            it.updateTile()
+                        }
                     } else {
-                        PreferencesHelper.setTargetHidden(this@StatusBarTileService, false)
                         PreferencesHelper.setPendingTargetHidden(this@StatusBarTileService, true)
                         KeepAliveService.startWithRetry(
                             this@StatusBarTileService,
                             skipInitialReapply = true,
                             syncAppRules = PreferencesHelper.isAppRulesActive(this@StatusBarTileService)
                         )
+                        tile?.let {
+                            it.state = Tile.STATE_INACTIVE
+                            it.label = "CleanBar"
+                            setTileSubtitle(it, "Failed • Retry")
+                            it.icon = Icon.createWithResource(this@StatusBarTileService, R.drawable.ic_cleanbar_logo_vector)
+                            it.updateTile()
+                        }
                     }
                 }
-                tile.icon = Icon.createWithResource(this@StatusBarTileService, R.drawable.ic_cleanbar_logo_vector)
-                tile.updateTile()
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Throwable) {
                 AppLogger.e("StatusBarTileService", "Tile click failed", e)
             } finally {
@@ -122,26 +150,32 @@ class StatusBarTileService : TileService() {
     }
 
     private fun updateTileState() {
+        if (isProcessing.get()) return
         val tile = qsTile ?: return
         val hasPermission = ShizukuManager.hasPermission()
 
         if (!hasPermission) {
             tile.state = Tile.STATE_UNAVAILABLE
             tile.label = "CleanBar"
-            setTileSubtitle(tile, "Shizuku Needed")
+            setTileSubtitle(tile, "Shizuku Required")
             tile.icon = Icon.createWithResource(this, R.drawable.ic_cleanbar_logo_vector)
             tile.updateTile()
             return
         }
 
-        scope.launch {
+        stateUpdateJob?.cancel()
+        stateUpdateJob = scope.launch {
             try {
                 val isHidden = ImmersiveController.isCurrentlyHidden(this@StatusBarTileService)
-                tile.state = if (isHidden) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-                tile.label = "CleanBar"
-                setTileSubtitle(tile, if (isHidden) "Hidden" else "Visible")
-                tile.icon = Icon.createWithResource(this@StatusBarTileService, R.drawable.ic_cleanbar_logo_vector)
-                tile.updateTile()
+                if (isProcessing.get()) return@launch
+                val current = qsTile ?: return@launch
+                current.state = if (isHidden) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+                current.label = "CleanBar"
+                setTileSubtitle(current, if (isHidden) "Hidden" else "Visible")
+                current.icon = Icon.createWithResource(this@StatusBarTileService, R.drawable.ic_cleanbar_logo_vector)
+                current.updateTile()
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Throwable) {
                 AppLogger.e("StatusBarTileService", "Tile state update failed", e)
             }

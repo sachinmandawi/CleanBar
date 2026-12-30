@@ -63,6 +63,7 @@ fun ThemesGalleryContent(
     unlockGated: Boolean = false,
     darkModeUnlocked: Boolean = true,
     materialUnlocked: Boolean = true,
+    supportsMaterial: Boolean = true,
     onLockedModeClick: ((ThemeMode) -> Unit)? = null
 ) {
     val c = AppThemePalette
@@ -83,12 +84,14 @@ fun ThemesGalleryContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val modes = listOf(
-                        Triple(ThemeMode.SYSTEM, "Auto", Icons.Rounded.BrightnessAuto),
-                        Triple(ThemeMode.LIGHT, "Light", Icons.Rounded.LightMode),
-                        Triple(ThemeMode.DARK, "Dark", Icons.Rounded.DarkMode),
-                        Triple(ThemeMode.MATERIAL, "Material", Icons.Rounded.Palette)
-                    )
+                    val modes = buildList {
+                        add(Triple(ThemeMode.SYSTEM, "Auto", Icons.Rounded.BrightnessAuto))
+                        add(Triple(ThemeMode.LIGHT, "Light", Icons.Rounded.LightMode))
+                        add(Triple(ThemeMode.DARK, "Dark", Icons.Rounded.DarkMode))
+                        if (supportsMaterial) {
+                            add(Triple(ThemeMode.MATERIAL, "Material", Icons.Rounded.Palette))
+                        }
+                    }
                     modes.forEach { (mode, label, icon) ->
                         val isModeLocked = unlockGated && when (mode) {
                             ThemeMode.LIGHT -> false
@@ -103,8 +106,8 @@ fun ThemesGalleryContent(
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (isModeLocked && onLockedModeClick != null) {
-                                    onLockedModeClick(mode)
+                                if (isModeLocked) {
+                                    onLockedModeClick?.invoke(mode)
                                 } else {
                                     onSetThemeMode(mode)
                                 }
@@ -245,7 +248,8 @@ private fun ModeCard(
                 color = if (selected) c.accent else c.text,
                 fontSize = 11.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         if (locked) {
@@ -255,8 +259,8 @@ private fun ModeCard(
                 tint = c.muted,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(11.dp)
+                    .padding(4.dp)
+                    .size(10.dp)
             )
         }
     }
@@ -284,7 +288,7 @@ private fun ThemeCardRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         row.forEach { spec ->
-            val isLocked = unlockGated && spec.id !in unlockedIds
+            val isLocked = unlockGated && spec.id != ThemeCatalog.LIGHT_DEFAULT && spec.id !in unlockedIds
             ThemePreviewCard(
                 spec = spec,
                 selected = !isLocked && spec.id == selectedId,
@@ -330,7 +334,7 @@ fun ThemePreviewCard(
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth(0.66f)
+                    .fillMaxWidth(if (locked) 0.58f else 0.66f)
                     .clip(RoundedCornerShape(8.dp))
                     .background(spec.cardColor)
                     .padding(7.dp),
@@ -438,13 +442,6 @@ fun ThemePreviewCard(
                     contentDescription = "Selected",
                     tint = c.accent,
                     modifier = Modifier.size(17.dp)
-                )
-            } else if (locked) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = "Locked",
-                    tint = c.muted,
-                    modifier = Modifier.size(14.dp)
                 )
             }
         }

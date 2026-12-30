@@ -32,9 +32,11 @@ android {
     buildTypes {
         debug {
             signingConfig = signingConfigs.getByName("cleanbarRelease")
+            manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
         }
         release {
             signingConfig = signingConfigs.getByName("cleanbarRelease")
+            manifestPlaceholders["admobAppId"] = "ca-app-pub-5003266731020231~9895815976"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

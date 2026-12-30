@@ -63,16 +63,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cleanbar.hider.shizuku.ShizukuManager
+import com.cleanbar.hider.shizuku.ShizukuPermissionRequestResult
 import com.sachinmandawi.themes.AppThemeMeta
 import com.sachinmandawi.themes.AppThemePalette
 import com.sachinmandawi.themes.themeScreenWallpaper
 
-fun doVibrate(context: Context) {
+fun doVibrate(context: Context, durationMs: Long = 35L) {
     try {
         val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -83,12 +85,13 @@ fun doVibrate(context: Context) {
         }
 
         if (vibrator != null && vibrator.hasVibrator()) {
+            val safeMs = durationMs.coerceIn(10L, 100L)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val effect = VibrationEffect.createOneShot(70, VibrationEffect.DEFAULT_AMPLITUDE)
+                val effect = VibrationEffect.createOneShot(safeMs, VibrationEffect.DEFAULT_AMPLITUDE)
                 vibrator.vibrate(effect)
             } else {
                 @Suppress("DEPRECATION")
-                vibrator.vibrate(70)
+                vibrator.vibrate(safeMs)
             }
         }
     } catch (e: Exception) {
@@ -97,11 +100,14 @@ fun doVibrate(context: Context) {
 }
 
 fun performButtonFeedback(context: Context, haptic: HapticFeedback? = null) {
-    try {
-        haptic?.performHapticFeedback(HapticFeedbackType.LongPress)
-    } catch (_: Throwable) {
+    if (haptic != null) {
+        try {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            return
+        } catch (_: Throwable) {
+        }
     }
-    doVibrate(context)
+    doVibrate(context, durationMs = 28L)
 }
 
 /**
@@ -117,8 +123,11 @@ fun ensureShizukuReady(
     onRefreshStatus()
     if (!ShizukuManager.isShizukuAvailable()) {
         if (ShizukuManager.isShizukuInstalled(context)) {
-            onToast("Please start Shizuku service. Opening Shizuku...")
-            ShizukuManager.openShizuku(context)
+            if (ShizukuManager.openShizuku(context)) {
+                onToast("Please start Shizuku service. Opening Shizuku...")
+            } else {
+                onToast("Could not open Shizuku. Please launch it manually.")
+            }
         } else {
             onToast("Shizuku app not found. Opening Play Store...")
             ShizukuManager.openShizukuPlayStore(context)
@@ -126,8 +135,13 @@ fun ensureShizukuReady(
         return false
     }
     if (!ShizukuManager.hasPermission()) {
+        val rationale = ShizukuManager.shouldShowRequestPermissionRationaleOrNull()
         onRequestPermission()
-        onToast("Please allow Shizuku permission")
+        if (rationale == true) {
+            onToast("Allow CleanBar in Shizuku → Authorized applications")
+        } else {
+            onToast("Please allow Shizuku permission")
+        }
         return false
     }
     return true
@@ -371,7 +385,8 @@ fun CleanBarSwitchRow(
             .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
+                indication = null,
+                role = Role.Switch
             ) { onCheckedChange(!checked) }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -424,7 +439,7 @@ fun CleanBarSwitchRow(
 
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = if (activeTrackColor == c.accent) c.onAccent else readableOn(activeTrackColor),
                 checkedTrackColor = activeTrackColor,
@@ -592,8 +607,21 @@ fun CleanBarBottomToast(
 }
 
 fun openExternalUrl(context: Context, url: String) {
+    val trimmed = url.trim()
+    val parsed = try {
+        Uri.parse(trimmed)
+    } catch (_: Throwable) {
+        null
+    }
+    val scheme = parsed?.scheme?.lowercase()
+    if (parsed == null || (scheme != "https" && scheme != "http")) {
+        Toast.makeText(context, "Invalid link", Toast.LENGTH_SHORT).show()
+        return
+    }
     try {
-        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        val browserIntent = Intent(Intent.ACTION_VIEW, parsed).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         context.startActivity(browserIntent)
     } catch (_: Exception) {
         Toast.makeText(context, "Cannot open link", Toast.LENGTH_SHORT).show()

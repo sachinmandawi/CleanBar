@@ -1,9 +1,14 @@
 package com.cleanbar.hider.receiver
 
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
+import android.service.quicksettings.TileService
 import com.cleanbar.hider.service.KeepAliveService
+import com.cleanbar.hider.service.StatusBarTileService
 import com.cleanbar.hider.shizuku.ImmersiveController
 import com.cleanbar.hider.shizuku.ShizukuManager
 import com.cleanbar.hider.shizuku.SystemTweaksController
@@ -15,8 +20,19 @@ import com.cleanbar.hider.util.UpdateNotificationHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 
 class BootReceiver : BroadcastReceiver() {
+
+    private fun canStartFgsFromBroadcast(context: Context, action: String): Boolean {
+        if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            return true
+        }
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+    }
+
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         if (action != Intent.ACTION_BOOT_COMPLETED &&
@@ -28,172 +44,181 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
 
+        val appContext = context.applicationContext
         AppLogger.i("BootReceiver", "Broadcast received: $action")
 
-        // On reboot, BatteryService automatically returns to real hardware values; clear local flags.
         val isBoot = (action == Intent.ACTION_BOOT_COMPLETED || action == "android.intent.action.QUICKBOOT_POWERON")
         if (isBoot) {
-            ScheduleHelper.cancelBatteryResetTimer(context)
-            PreferencesHelper.clearBatterySpoofState(context)
+            ScheduleHelper.cancelBatteryResetTimer(appContext)
+            PreferencesHelper.clearBatterySpoofState(appContext)
         }
 
         val nowMs = System.currentTimeMillis()
-        val resetAtBeforeReschedule = PreferencesHelper.getBatteryResetAtMillis(context)
+        val resetAtBeforeReschedule = PreferencesHelper.getBatteryResetAtMillis(appContext)
         val batteryResetExpired = !isBoot &&
-            PreferencesHelper.isBatterySpoofEnabled(context) &&
+            PreferencesHelper.isBatterySpoofEnabled(appContext) &&
             resetAtBeforeReschedule in 1L..nowMs
 
-        // Restore daily schedule and pending battery auto-reset alarms
         try {
-            ScheduleHelper.rescheduleAll(context)
+            ScheduleHelper.rescheduleAll(appContext)
         } catch (e: Throwable) {
             AppLogger.e("BootReceiver", "Failed to reschedule alarms", e)
         }
 
         if (isBoot || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             try {
-                UpdateNotificationHelper.schedulePeriodicCheck(context)
+                UpdateNotificationHelper.schedulePeriodicCheck(appContext)
             } catch (e: Throwable) {
                 AppLogger.e("BootReceiver", "Failed to schedule update check", e)
             }
         }
 
-        val wasHidden = PreferencesHelper.isTargetHidden(context)
+        val wasHidden = PreferencesHelper.isTargetHidden(appContext)
         var shouldBeHidden = wasHidden
 
-        // If a daily schedule is enabled, enforce its current window after reboot/time change.
-        // Outside the window the bar must be restored too (e.g. show alarm was missed while
-        // the device was off) — previously a stale hidden state survived reboots indefinitely.
-        // NOTE: the desired state is NOT persisted yet. It is only written after a
-        // successful apply below, so stored state never claims hidden/visible
-        // when Shizuku was unavailable and nothing was actually applied.
-        if (PreferencesHelper.isScheduleEnabled(context)) {
+        if (PreferencesHelper.isScheduleEnabled(appContext)) {
             val inHideWindow = ScheduleLogic.isWithinHideWindow(
-                hideHour = PreferencesHelper.getScheduleHideHour(context),
-                hideMinute = PreferencesHelper.getScheduleHideMinute(context),
-                showHour = PreferencesHelper.getScheduleShowHour(context),
-                showMinute = PreferencesHelper.getScheduleShowMinute(context),
-                daysOfWeek = PreferencesHelper.getScheduleDays(context),
+                hideHour = PreferencesHelper.getScheduleHideHour(appContext),
+                hideMinute = PreferencesHelper.getScheduleHideMinute(appContext),
+                showHour = PreferencesHelper.getScheduleShowHour(appContext),
+                showMinute = PreferencesHelper.getScheduleShowMinute(appContext),
+                daysOfWeek = PreferencesHelper.getScheduleDays(appContext),
                 nowMillis = System.currentTimeMillis()
             )
             shouldBeHidden = inHideWindow
         }
 
         val needsShowRestore = !shouldBeHidden && wasHidden
+        val fgsAllowed = canStartFgsFromBroadcast(appContext, action)
 
-        // Persist the deferred desired state up front: the service reconciles
-        // it on start / Shizuku reconnect / periodic tick — including the
-        // was-visible -> desired-hidden case where shouldKeepAlive(old) is
-        // false and no service would otherwise exist to retry.
-        // Equal-state case: an opposite stale pending (from an earlier
-        // deferred transition the recomputed window no longer wants) is
-        // dropped instead of applying outside its window.
         if (shouldBeHidden != wasHidden) {
-            PreferencesHelper.setPendingTargetHidden(context, shouldBeHidden)
+            PreferencesHelper.setPendingTargetHidden(appContext, shouldBeHidden)
         } else {
-            val stalePending = PreferencesHelper.getPendingTargetHidden(context)
+            val stalePending = PreferencesHelper.getPendingTargetHidden(appContext)
             if (stalePending != null && stalePending != shouldBeHidden) {
-                PreferencesHelper.setPendingTargetHidden(context, null)
+                PreferencesHelper.setPendingTargetHidden(appContext, null)
             }
         }
 
-        val appRulesActive = PreferencesHelper.isAppRulesActive(context)
-        // Synchronous keep-alive decision uses the OLD persisted state so the
-        // retry path stays available even while a change is deferred.
-        // A pending transition alone also warrants a start (reconcile target).
-        // Exception: when the async apply below is about to run, don't ALSO
-        // start the service now — its start-reconcile would race Boot's own
-        // apply. The async paths start/stop the service after applying
-        // (and start it on failure so reconcile can retry).
+        val appRulesActive = PreferencesHelper.isAppRulesActive(appContext)
         val willAsyncApply = ShizukuManager.hasPermission() &&
             (shouldBeHidden || needsShowRestore || batteryResetExpired)
         if (!willAsyncApply &&
-            (PreferencesHelper.shouldKeepAlive(context) ||
-                PreferencesHelper.getPendingTargetHidden(context) != null)
+            (PreferencesHelper.shouldKeepAlive(appContext) ||
+                PreferencesHelper.getPendingTargetHidden(appContext) != null)
         ) {
-            if (!KeepAliveService.startWithRetry(context, skipInitialReapply = true, syncAppRules = appRulesActive)) {
-                AppLogger.w("BootReceiver", "KeepAliveService start failed at boot; pending=${PreferencesHelper.getPendingTargetHidden(context)} kept for next start")
-                if (PreferencesHelper.getPendingTargetHidden(context) == null) {
-                    PreferencesHelper.setPendingTargetHidden(context, shouldBeHidden)
+            if (fgsAllowed) {
+                if (!KeepAliveService.startWithRetry(appContext, skipInitialReapply = true, syncAppRules = appRulesActive)) {
+                    AppLogger.w("BootReceiver", "KeepAliveService start failed at boot; pending=${PreferencesHelper.getPendingTargetHidden(appContext)} kept")
                 }
+            } else {
+                AppLogger.w("BootReceiver", "Skipping FGS start on non-exempt broadcast ($action)")
             }
         }
 
         if (ShizukuManager.hasPermission()) {
             if (shouldBeHidden || needsShowRestore || batteryResetExpired) {
                 val pendingResult = goAsync()
+                val finished = AtomicBoolean(false)
+                fun finishOnce() {
+                    if (finished.compareAndSet(false, true)) {
+                        try {
+                            pendingResult.finish()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        if (batteryResetExpired) {
-                            SystemTweaksController.resetBattery(context)
-                        }
-                        if (shouldBeHidden) {
-                            val res = ImmersiveController.hideStatusBar(
-                                context, resetFirst = true, refreshPolicy = true
-                            )
-                            if (res.isSuccess) {
-                                val anyGroup = PreferencesHelper.hasAnyHiddenGroup(context)
-                                PreferencesHelper.setTargetHidden(context, anyGroup)
-                                PreferencesHelper.setPendingTargetHidden(context, null)
-                                if (anyGroup) {
-                                    if (PreferencesHelper.shouldKeepAlive(context) &&
-                                        !KeepAliveService.startWithRetry(
-                                            context,
-                                            skipInitialReapply = true,
-                                            syncAppRules = PreferencesHelper.isAppRulesActive(context)
-                                        )
-                                    ) {
-                                        PreferencesHelper.setPendingTargetHidden(context, true)
-                                        AppLogger.w("BootReceiver", "KeepAliveService start failed after boot hide; pending hide kept")
+                        val completed = withTimeoutOrNull(8_000L) {
+                            if (batteryResetExpired) {
+                                val batRes = SystemTweaksController.resetBattery(appContext)
+                                if (batRes.isFailure) {
+                                    AppLogger.w("BootReceiver", "Boot battery reset failed: ${batRes.exceptionOrNull()?.message}")
+                                }
+                            }
+                            if (shouldBeHidden) {
+                                val res = ImmersiveController.hideStatusBar(
+                                    appContext, resetFirst = true, refreshPolicy = true
+                                )
+                                if (res.isSuccess) {
+                                    val anyGroup = PreferencesHelper.hasAnyHiddenGroup(appContext)
+                                    PreferencesHelper.setTargetHidden(appContext, anyGroup)
+                                    PreferencesHelper.setPendingTargetHidden(appContext, null)
+                                    if (anyGroup) {
+                                        if (fgsAllowed && PreferencesHelper.shouldKeepAlive(appContext) &&
+                                            !KeepAliveService.startWithRetry(
+                                                appContext,
+                                                skipInitialReapply = true,
+                                                syncAppRules = PreferencesHelper.isAppRulesActive(appContext)
+                                            )
+                                        ) {
+                                            AppLogger.w("BootReceiver", "KeepAliveService start failed after boot hide")
+                                        }
+                                    } else {
+                                        KeepAliveService.stopIfNotNeeded(appContext, markVisible = true)
                                     }
                                 } else {
-                                    KeepAliveService.stopIfNotNeeded(context, markVisible = true)
+                                    PreferencesHelper.setPendingTargetHidden(appContext, true)
+                                    if (fgsAllowed) {
+                                        KeepAliveService.startWithRetry(
+                                            appContext,
+                                            skipInitialReapply = true,
+                                            syncAppRules = PreferencesHelper.isAppRulesActive(appContext)
+                                        )
+                                    }
+                                    AppLogger.w(
+                                        "BootReceiver",
+                                        "Boot hide reapply failed, keeping persisted hidden=$wasHidden: ${res.exceptionOrNull()?.message}"
+                                    )
                                 }
-                            } else {
-                                PreferencesHelper.setPendingTargetHidden(context, true)
+                            } else if (needsShowRestore) {
+                                val res = ImmersiveController.resetToDefault(appContext)
+                                if (res.isSuccess) {
+                                    PreferencesHelper.setPendingTargetHidden(appContext, null)
+                                    KeepAliveService.stopIfNotNeeded(appContext, markVisible = true)
+                                } else {
+                                    PreferencesHelper.setPendingTargetHidden(appContext, false)
+                                    if (fgsAllowed) {
+                                        KeepAliveService.startWithRetry(
+                                            appContext,
+                                            skipInitialReapply = true,
+                                            syncAppRules = PreferencesHelper.isAppRulesActive(appContext)
+                                        )
+                                    }
+                                    AppLogger.w(
+                                        "BootReceiver",
+                                        "Boot show restore failed, keeping persisted hidden=$wasHidden: ${res.exceptionOrNull()?.message}"
+                                    )
+                                }
+                            }
+                            if (!shouldBeHidden && !needsShowRestore &&
+                                fgsAllowed && PreferencesHelper.shouldKeepAlive(appContext)
+                            ) {
                                 KeepAliveService.startWithRetry(
-                                    context,
+                                    appContext,
                                     skipInitialReapply = true,
-                                    syncAppRules = PreferencesHelper.isAppRulesActive(context)
-                                )
-                                AppLogger.w(
-                                    "BootReceiver",
-                                    "Boot hide reapply failed, keeping persisted hidden=$wasHidden: ${res.exceptionOrNull()?.message}"
+                                    syncAppRules = PreferencesHelper.isAppRulesActive(appContext)
                                 )
                             }
-                        } else if (needsShowRestore) {
-                            val res = ImmersiveController.resetToDefault(context)
-                            if (res.isSuccess) {
-                                PreferencesHelper.setPendingTargetHidden(context, null)
-                                KeepAliveService.stopIfNotNeeded(context, markVisible = true)
-                            } else {
-                                PreferencesHelper.setPendingTargetHidden(context, false)
-                                KeepAliveService.startWithRetry(
-                                    context,
-                                    skipInitialReapply = true,
-                                    syncAppRules = PreferencesHelper.isAppRulesActive(context)
-                                )
-                                AppLogger.w(
-                                    "BootReceiver",
-                                    "Boot show restore failed, keeping persisted hidden=$wasHidden: ${res.exceptionOrNull()?.message}"
-                                )
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                try {
+                                    TileService.requestListeningState(
+                                        appContext,
+                                        ComponentName(appContext, StatusBarTileService::class.java)
+                                    )
+                                } catch (_: Throwable) {
+                                }
                             }
+                            true
                         }
-                        if (!shouldBeHidden && !needsShowRestore &&
-                            PreferencesHelper.shouldKeepAlive(context)
-                        ) {
-                            // Battery-only path: keep-alive was skipped above
-                            // to avoid racing this apply; start it now.
-                            KeepAliveService.startWithRetry(
-                                context,
-                                skipInitialReapply = true,
-                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
-                            )
+                        if (completed == null) {
+                            AppLogger.w("BootReceiver", "Broadcast work timed out for $action")
                         }
                     } catch (e: Throwable) {
                         AppLogger.e("BootReceiver", "Failed to process $action", e)
                     } finally {
-                        pendingResult.finish()
+                        finishOnce()
                     }
                 }
             }

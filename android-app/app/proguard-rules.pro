@@ -15,7 +15,11 @@
     public static void removeRequestPermissionResultListener(rikka.shizuku.Shizuku$OnRequestPermissionResultListener);
 }
 
-# Preserve Compose Runtime
+# Preserve line numbers for AppLogger crash capture (retraceable with mapping.txt)
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
+# Preserve ComponentActivity default constructor
 -keepclassmembers class * extends androidx.activity.ComponentActivity {
     <init>();
 }

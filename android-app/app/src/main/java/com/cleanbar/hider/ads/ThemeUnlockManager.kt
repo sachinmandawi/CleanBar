@@ -7,12 +7,18 @@ import com.sachinmandawi.themes.ThemeSelection
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 object ThemeUnlockRules {
     const val FREE_THEME_ID: String = ThemeCatalog.LIGHT_DEFAULT // "sakura"
     const val MATERIAL_UNLOCK_ID: String = "material_dynamic"
 
+    private val ALL_CATALOG_IDS: Set<String> = ThemeCatalog.all.map { it.id }.toSet()
+    private val VALID_UNLOCK_IDS: Set<String> = ALL_CATALOG_IDS + MATERIAL_UNLOCK_ID
+
     fun normalizeUnlocked(saved: Set<String>): Set<String> = saved + FREE_THEME_ID
+
+    fun isValidUnlockId(id: String): Boolean = id in VALID_UNLOCK_IDS
 
     fun isThemeUnlocked(themeId: String, unlockedIds: Set<String>): Boolean =
         themeId == FREE_THEME_ID || themeId in unlockedIds
@@ -23,17 +29,17 @@ object ThemeUnlockRules {
     fun isMaterialUnlocked(unlockedIds: Set<String>): Boolean =
         MATERIAL_UNLOCK_ID in unlockedIds
 
-    fun unlockedCatalogCount(unlockedIds: Set<String>): Int {
-        val allIds = ThemeCatalog.all.map { it.id }.toSet()
-        return normalizeUnlocked(unlockedIds).count { it in allIds }
-    }
+    fun unlockedCatalogCount(unlockedIds: Set<String>): Int =
+        normalizeUnlocked(unlockedIds).count { it in ALL_CATALOG_IDS }
 
     /**
-     * Ensures CleanBar never renders a locked theme even if a previous version saved one.
+     * Ensures CleanBar never renders a locked theme or unsupported Material You mode
+     * on Android 8–11 (API < 31).
      */
     fun resolveSafeSelection(
         selection: ThemeSelection,
-        unlockedIds: Set<String>
+        unlockedIds: Set<String>,
+        supportsMaterial: Boolean = true
     ): ThemeSelection {
         val safeLight = if (isThemeUnlocked(selection.lightThemeId, unlockedIds)) {
             selection.lightThemeId
@@ -50,7 +56,7 @@ object ThemeUnlockRules {
             ThemeMode.LIGHT -> ThemeMode.LIGHT
             ThemeMode.DARK -> if (firstUnlockedDark != null) ThemeMode.DARK else ThemeMode.LIGHT
             ThemeMode.SYSTEM -> if (firstUnlockedDark != null) ThemeMode.SYSTEM else ThemeMode.LIGHT
-            ThemeMode.MATERIAL -> if (isMaterialUnlocked(unlockedIds)) ThemeMode.MATERIAL else ThemeMode.LIGHT
+            ThemeMode.MATERIAL -> if (supportsMaterial && isMaterialUnlocked(unlockedIds)) ThemeMode.MATERIAL else ThemeMode.LIGHT
         }
         return ThemeSelection(
             mode = safeMode,
@@ -71,30 +77,16 @@ class ThemeUnlockManager(context: Context) {
     }
 
     fun unlock(id: String) {
-        val updated = ThemeUnlockRules.normalizeUnlocked(_unlockedIds.value + id)
-        prefs.edit().putStringSet(KEY_UNLOCKED_IDS, updated).apply()
-        _unlockedIds.value = updated
-    }
-
-    fun reload() {
-        _unlockedIds.value = read()
+        if (!ThemeUnlockRules.isValidUnlockId(id)) return
+        _unlockedIds.update { current ->
+            val updated = ThemeUnlockRules.normalizeUnlocked(current + id)
+            prefs.edit().putStringSet(KEY_UNLOCKED_IDS, updated).apply()
+            updated
+        }
     }
 
     companion object {
         const val PREFS_NAME = "cleanbar_theme_unlocks"
         const val KEY_UNLOCKED_IDS = "unlocked_ids"
-
-        fun getUnlockedIds(context: Context): Set<String> {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val stored = prefs.getStringSet(KEY_UNLOCKED_IDS, emptySet())?.toSet().orEmpty()
-            return ThemeUnlockRules.normalizeUnlocked(stored)
-        }
-
-        fun setUnlockedIds(context: Context, ids: Set<String>) {
-            val validCatalogIds = ThemeCatalog.all.map { it.id }.toSet() + ThemeUnlockRules.MATERIAL_UNLOCK_ID
-            val clean = ThemeUnlockRules.normalizeUnlocked(ids.filter { it in validCatalogIds }.toSet())
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit().putStringSet(KEY_UNLOCKED_IDS, clean).apply()
-        }
     }
 }

@@ -17,6 +17,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class UpdateNotificationReceiver : BroadcastReceiver() {
 
@@ -24,6 +26,7 @@ class UpdateNotificationReceiver : BroadcastReceiver() {
         private const val BROADCAST_TIMEOUT_MS = 8_500L
         private const val DOWNLOAD_TIMEOUT_MS = 120_000L
         private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val jobLock = Any()
 
         @Volatile
         private var activeDownloadJob: Job? = null
@@ -36,18 +39,32 @@ class UpdateNotificationReceiver : BroadcastReceiver() {
         when (action) {
             UpdateNotificationHelper.ACTION_CHECK_UPDATE -> {
                 val pendingResult = goAsync()
-                downloadScope.launch {
-                    try {
-                        withTimeoutOrNull(BROADCAST_TIMEOUT_MS) {
-                            UpdateNotificationHelper.checkAndNotifyIfNeeded(appContext)
-                        }
-                    } catch (e: Throwable) {
-                        AppLogger.e("UpdateNotifReceiver", "Periodic update check failed", e)
-                    } finally {
+                val finished = AtomicBoolean(false)
+                fun finishOnce() {
+                    if (finished.compareAndSet(false, true)) {
                         try {
                             pendingResult.finish()
                         } catch (_: Throwable) {
                         }
+                    }
+                }
+                val checkJob = downloadScope.launch {
+                    try {
+                        withTimeoutOrNull(BROADCAST_TIMEOUT_MS) {
+                            UpdateNotificationHelper.checkAndNotifyIfNeeded(appContext)
+                        }
+                    } catch (_: CancellationException) {
+                    } catch (e: Throwable) {
+                        AppLogger.e("UpdateNotifReceiver", "Periodic update check failed", e)
+                    } finally {
+                        finishOnce()
+                    }
+                }
+                downloadScope.launch {
+                    delay(BROADCAST_TIMEOUT_MS)
+                    if (!finished.get()) {
+                        checkJob.cancel()
+                        finishOnce()
                     }
                 }
             }
@@ -61,7 +78,6 @@ class UpdateNotificationReceiver : BroadcastReceiver() {
                     return
                 }
 
-                activeDownloadJob?.cancel()
                 val pendingResult = goAsync()
                 val finished = AtomicBoolean(false)
                 fun finishOnce() {
@@ -78,8 +94,8 @@ class UpdateNotificationReceiver : BroadcastReceiver() {
                 }
                 UpdateNotificationHelper.showDownloading(appContext, latestTag, 0)
 
-                var lastPct = 0
-                var lastNotifyAtMs = System.currentTimeMillis()
+                val lastPct = AtomicInteger(0)
+                val lastNotifyAtMs = AtomicLong(System.currentTimeMillis())
                 val job = downloadScope.launch(start = CoroutineStart.LAZY) {
                     val selfJob = coroutineContext[Job]
                     try {
@@ -91,9 +107,11 @@ class UpdateNotificationReceiver : BroadcastReceiver() {
                                 if (activeDownloadJob !== selfJob) return@downloadUpdateWithProgress
                                 val pct = UpdateNotificationHelper.computeDownloadPercent(done, total)
                                 val now = System.currentTimeMillis()
-                                if (pct != lastPct && (pct == 100 || pct - lastPct >= 2 || now - lastNotifyAtMs >= 400L)) {
-                                    lastPct = pct
-                                    lastNotifyAtMs = now
+                                val prevPct = lastPct.get()
+                                val prevAt = lastNotifyAtMs.get()
+                                if (pct != prevPct && (pct == 100 || pct - prevPct >= 2 || now - prevAt >= 400L)) {
+                                    lastPct.set(pct)
+                                    lastNotifyAtMs.set(now)
                                     UpdateNotificationHelper.showDownloading(appContext, latestTag, pct)
                                 }
                             }
@@ -124,19 +142,26 @@ class UpdateNotificationReceiver : BroadcastReceiver() {
                         }
                     } finally {
                         watchdog.cancel()
-                        if (activeDownloadJob === selfJob) {
-                            activeDownloadJob = null
+                        synchronized(jobLock) {
+                            if (activeDownloadJob === selfJob) {
+                                activeDownloadJob = null
+                            }
                         }
                         finishOnce()
                     }
                 }
-                activeDownloadJob = job
+                synchronized(jobLock) {
+                    activeDownloadJob?.cancel()
+                    activeDownloadJob = job
+                }
                 job.start()
             }
 
             UpdateNotificationHelper.ACTION_CANCEL_DOWNLOAD -> {
-                activeDownloadJob?.cancel()
-                activeDownloadJob = null
+                synchronized(jobLock) {
+                    activeDownloadJob?.cancel()
+                    activeDownloadJob = null
+                }
                 UpdateNotificationHelper.cancelNotification(appContext)
             }
 

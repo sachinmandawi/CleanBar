@@ -15,8 +15,8 @@ CleanBar performs all status bar, icon, battery spoof, and animation controls lo
 - **Shizuku (`API_V23`):** Used solely on-device to apply user-requested status bar, icon, battery display, and animation scale settings.
 - **Installed Apps Visibility:** Used strictly on-device for the Per-App Rules screen; app lists are never uploaded.
 - **Notifications, Exact Alarms & Battery Exemption:** Used for user-enabled schedules, auto-restore timers, and optional update checks.
-- **Internet & `AD_ID`:** Used for optional GitHub release update checks and Google AdMob rewarded advertisements.
-- **Local Storage:** Settings, selected and unlocked theme IDs, rules, schedules, and diagnostic logs stay on your device. Android OS Auto-Backup may preserve your settings and unlocked themes across updates or device restores depending on your system backup settings. Diagnostic logs are only shared if you manually copy or send them.
+- **Internet, Install Unknown Apps (`REQUEST_INSTALL_PACKAGES`) & `AD_ID`:** Used for GitHub release update checks (including periodic background checks when Update Notifications are enabled), user-initiated in-app APK updates, and Google AdMob rewarded advertisements.
+- **Local Storage:** Settings, selected and unlocked theme IDs, rules, schedules, and diagnostic logs stay on your device. Android OS Auto-Backup and device transfer include only your unlocked theme IDs and theme selection (`cleanbar_theme_unlocks.xml` and `app_theme_prefs.xml`), depending on your system backup settings. Diagnostic logs are only shared if you manually copy or send them.
 
 ## Advertising (Google AdMob — Rewarded Ads Only)
 

@@ -1,5 +1,6 @@
 package com.cleanbar.hider.ui
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -18,13 +19,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.Check
@@ -37,10 +41,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +55,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -66,6 +73,11 @@ import com.sachinmandawi.themes.themeCardWallpaper
 import com.sachinmandawi.themes.themeScreenWallpaper
 import kotlinx.coroutines.delay
 
+private sealed interface PendingUnlock {
+    data class Theme(val spec: ThemeSpec, val modeAfter: ThemeMode? = null) : PendingUnlock
+    data object Material : PendingUnlock
+}
+
 @Composable
 fun ThemesScreen(
     themeMode: ThemeMode,
@@ -74,7 +86,7 @@ fun ThemesScreen(
     unlockedIds: Set<String>,
     onUnlockId: (String) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
-    onSelectTheme: (ThemeSpec) -> Unit,
+    onSelectTheme: (ThemeSpec, ThemeMode?) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -87,16 +99,21 @@ fun ThemesScreen(
         Modifier
     }
 
+    val latestOnUnlockId by rememberUpdatedState(onUnlockId)
+    val latestOnSetThemeMode by rememberUpdatedState(onSetThemeMode)
+    val latestOnSelectTheme by rememberUpdatedState(onSelectTheme)
+
+    val supportsMaterial = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val totalCount = ThemeCatalog.all.size
     val unlockedCount = ThemeUnlockRules.unlockedCatalogCount(unlockedIds)
     val darkUnlocked = ThemeUnlockRules.hasAnyDarkUnlocked(unlockedIds)
     val materialUnlocked = ThemeUnlockRules.isMaterialUnlocked(unlockedIds)
 
-    var pendingUnlockSpec by remember { mutableStateOf<ThemeSpec?>(null) }
-    var pendingUnlockMaterial by remember { mutableStateOf(false) }
-    var pendingModeAfterUnlock by remember { mutableStateOf<ThemeMode?>(null) }
+    var pendingUnlock by remember { mutableStateOf<PendingUnlock?>(null) }
     var isLoadingAd by remember { mutableStateOf(false) }
+    var dialogError by remember { mutableStateOf<String?>(null) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
+    val cancelHandleRef = remember { object { var cancel: (() -> Unit)? = null; var inFlight = false } }
 
     LaunchedEffect(toastMessage) {
         if (toastMessage != null) {
@@ -109,16 +126,23 @@ fun ThemesScreen(
         AdsManager.preloadRewarded(context.applicationContext)
     }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            cancelHandleRef.cancel?.invoke()
+            cancelHandleRef.cancel = null
+            cancelHandleRef.inFlight = false
+        }
+    }
+
     fun dismissDialog() {
-        if (!isLoadingAd) {
-            pendingUnlockSpec = null
-            pendingUnlockMaterial = false
-            pendingModeAfterUnlock = null
+        if (!isLoadingAd && !cancelHandleRef.inFlight) {
+            pendingUnlock = null
+            dialogError = null
         }
     }
 
     BackHandler(enabled = true) {
-        if (pendingUnlockSpec != null || pendingUnlockMaterial) {
+        if (pendingUnlock != null) {
             dismissDialog()
         } else {
             doVibrate(context)
@@ -195,7 +219,8 @@ fun ThemesScreen(
                         text = "$unlockedCount / $totalCount",
                         color = c.accent,
                         fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
             }
@@ -208,25 +233,29 @@ fun ThemesScreen(
                 unlockGated = true,
                 darkModeUnlocked = darkUnlocked,
                 materialUnlocked = materialUnlocked,
+                supportsMaterial = supportsMaterial,
                 onSetThemeMode = onSetThemeMode,
                 onLockedModeClick = { mode ->
-                    if (mode == ThemeMode.MATERIAL) {
-                        pendingUnlockMaterial = true
-                        pendingUnlockSpec = null
-                        pendingModeAfterUnlock = ThemeMode.MATERIAL
-                    } else {
-                        pendingUnlockMaterial = false
-                        pendingUnlockSpec = ThemeCatalog.defaultFor(dark = true)
-                        pendingModeAfterUnlock = mode
+                    dialogError = null
+                    when (mode) {
+                        ThemeMode.MATERIAL -> if (supportsMaterial) {
+                            pendingUnlock = PendingUnlock.Material
+                        }
+                        ThemeMode.DARK, ThemeMode.SYSTEM -> {
+                            pendingUnlock = PendingUnlock.Theme(
+                                spec = ThemeCatalog.defaultFor(dark = true),
+                                modeAfter = mode
+                            )
+                        }
+                        ThemeMode.LIGHT -> Unit
                     }
                 },
                 onSelectTheme = { spec ->
                     if (ThemeUnlockRules.isThemeUnlocked(spec.id, unlockedIds)) {
-                        onSelectTheme(spec)
+                        onSelectTheme(spec, null)
                     } else {
-                        pendingUnlockMaterial = false
-                        pendingModeAfterUnlock = null
-                        pendingUnlockSpec = spec
+                        dialogError = null
+                        pendingUnlock = PendingUnlock.Theme(spec = spec, modeAfter = null)
                     }
                 },
                 modifier = Modifier.weight(1f)
@@ -234,54 +263,75 @@ fun ThemesScreen(
         }
 
         // Clear AdMob-compliant Rewarded Theme Unlock Dialog
-        if (pendingUnlockSpec != null || pendingUnlockMaterial) {
-            val unlockSpec = pendingUnlockSpec
-            val targetName = if (pendingUnlockMaterial) "Material You" else unlockSpec!!.name
-            val modeAfter = pendingModeAfterUnlock
+        val target = pendingUnlock
+        if (target != null) {
+            val unlockSpec = (target as? PendingUnlock.Theme)?.spec
+            val isMaterial = target is PendingUnlock.Material
+            val targetName = when (target) {
+                is PendingUnlock.Material -> "Material You"
+                is PendingUnlock.Theme -> target.spec.name
+            }
+            val modeHint = when ((target as? PendingUnlock.Theme)?.modeAfter) {
+                ThemeMode.SYSTEM -> "Unlocking any dark theme enables Auto & Dark modes."
+                ThemeMode.DARK -> "Unlocking any dark theme enables Dark & Auto modes."
+                else -> "Watch 1 short video ad to unlock this theme permanently on this device."
+            }
 
             ThemeUnlockDialog(
                 title = "Unlock $targetName?",
+                description = modeHint,
                 spec = unlockSpec,
-                isMaterial = pendingUnlockMaterial,
+                isMaterial = isMaterial,
                 isLoading = isLoadingAd,
+                errorMessage = dialogError,
                 onCancel = { dismissDialog() },
                 onWatchAd = {
+                    if (cancelHandleRef.inFlight || isLoadingAd) return@ThemeUnlockDialog
                     val activity = context.findActivity()
                     if (activity == null) {
-                        toastMessage = "Unable to open ad right now."
+                        dialogError = "Unable to open ad right now."
                         return@ThemeUnlockDialog
                     }
+                    dialogError = null
+                    cancelHandleRef.inFlight = true
+                    isLoadingAd = true
                     var unlockedInSession = false
-                    AdsManager.showRewardedUnlock(
+
+                    cancelHandleRef.cancel = AdsManager.showRewardedUnlock(
                         activity = activity,
                         onLoadingChanged = { loading -> isLoadingAd = loading },
                         onRewardEarned = {
                             unlockedInSession = true
-                            if (pendingUnlockMaterial) {
-                                onUnlockId(ThemeUnlockRules.MATERIAL_UNLOCK_ID)
-                                onSetThemeMode(ThemeMode.MATERIAL)
-                            } else if (unlockSpec != null) {
-                                onUnlockId(unlockSpec.id)
-                                onSelectTheme(unlockSpec)
-                                if (modeAfter != null) {
-                                    onSetThemeMode(modeAfter)
+                            when (target) {
+                                is PendingUnlock.Material -> {
+                                    latestOnUnlockId(ThemeUnlockRules.MATERIAL_UNLOCK_ID)
+                                }
+                                is PendingUnlock.Theme -> {
+                                    latestOnUnlockId(target.spec.id)
                                 }
                             }
                         },
                         onClosed = { earned ->
+                            cancelHandleRef.cancel = null
+                            cancelHandleRef.inFlight = false
                             isLoadingAd = false
                             if (earned || unlockedInSession) {
-                                pendingUnlockSpec = null
-                                pendingUnlockMaterial = false
-                                pendingModeAfterUnlock = null
+                                when (target) {
+                                    is PendingUnlock.Material -> latestOnSetThemeMode(ThemeMode.MATERIAL)
+                                    is PendingUnlock.Theme -> latestOnSelectTheme(target.spec, target.modeAfter)
+                                }
+                                pendingUnlock = null
+                                dialogError = null
                                 toastMessage = "$targetName unlocked forever!"
                             } else {
-                                toastMessage = "Watch the full ad to unlock $targetName."
+                                dialogError = "Watch the full ad to unlock $targetName."
                             }
                         },
                         onUnavailable = { reason ->
+                            cancelHandleRef.cancel = null
+                            cancelHandleRef.inFlight = false
                             isLoadingAd = false
-                            toastMessage = reason.ifBlank { "Ad unavailable right now. Try again later." }
+                            dialogError = reason.ifBlank { "Ad unavailable right now. Try again later." }
                         }
                     )
                 }
@@ -300,9 +350,11 @@ fun ThemesScreen(
 @Composable
 private fun ThemeUnlockDialog(
     title: String,
+    description: String,
     spec: ThemeSpec?,
     isMaterial: Boolean,
     isLoading: Boolean,
+    errorMessage: String?,
     onCancel: () -> Unit,
     onWatchAd: () -> Unit
 ) {
@@ -320,9 +372,9 @@ private fun ThemeUnlockDialog(
                 .clip(RoundedCornerShape(22.dp))
                 .background(c.surface)
                 .border(1.dp, c.line, RoundedCornerShape(22.dp))
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp)
         ) {
-            // Theme miniature preview swatch
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -386,7 +438,7 @@ private fun ThemeUnlockDialog(
             Spacer(Modifier.height(5.dp))
 
             Text(
-                text = "Watch 1 short video ad to unlock this theme permanently on this device.",
+                text = description,
                 color = c.muted,
                 fontSize = 12.5.sp,
                 lineHeight = 17.5.sp
@@ -408,7 +460,25 @@ private fun ThemeUnlockDialog(
                     text = "One-time unlock  •  No auto-ads",
                     color = c.accent,
                     fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (!errorMessage.isNullOrBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = errorMessage,
+                    color = c.coral,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 16.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(iconTintBg(c.coral, c.isDark))
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
                 )
             }
 
@@ -427,12 +497,18 @@ private fun ThemeUnlockDialog(
                     ),
                     border = BorderStroke(1.dp, c.line),
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(40.dp)
+                        .heightIn(min = 40.dp)
                 ) {
-                    Text("Cancel", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "Cancel",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 Button(
@@ -443,10 +519,10 @@ private fun ThemeUnlockDialog(
                         contentColor = c.onAccent
                     ),
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1.25f)
-                        .height(40.dp)
+                        .heightIn(min = 40.dp)
                 ) {
                     if (isLoading) {
                         CircularProgressIndicator(
@@ -455,7 +531,13 @@ private fun ThemeUnlockDialog(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(7.dp))
-                        Text("Loading...", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Loading...",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
@@ -463,7 +545,13 @@ private fun ThemeUnlockDialog(
                             modifier = Modifier.size(17.dp)
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("Watch Ad", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Watch Ad",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

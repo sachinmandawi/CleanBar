@@ -53,6 +53,8 @@ class UpdateNotificationLogicTest {
         assertFalse(UpdateNotificationHelper.shouldNotifyForVersion("v1.14.6", "1.14.5", "v1.14.6", enabled = true))
         assertFalse(UpdateNotificationHelper.shouldNotifyForVersion("v1.14.6", "1.14.5", "1.14.6", enabled = true))
         assertTrue(UpdateNotificationHelper.shouldNotifyForVersion("v1.15.0", "1.14.5", "v1.14.6", enabled = true))
+        assertTrue(UpdateChecker.isNewerVersion("1.14.7+build2", "1.14.6"))
+        assertFalse(UpdateChecker.isNewerVersion("1.14.7+build2", "1.14.7"))
     }
 
     @Test

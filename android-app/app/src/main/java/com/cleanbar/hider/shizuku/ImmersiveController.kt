@@ -3,6 +3,7 @@ package com.cleanbar.hider.shizuku
 import android.content.Context
 import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -208,8 +209,9 @@ object ImmersiveController {
         singleIconSlots: Set<String> = emptySet()
     ): String {
         val parts = mutableListOf(
-            "settings put global policy_control \"\" >/dev/null 2>&1 || true",
-            "settings delete global policy_control >/dev/null 2>&1 || true"
+            "_rc=0",
+            "settings put global policy_control \"\" >/dev/null 2>&1 || _rc=1",
+            "settings delete global policy_control >/dev/null 2>&1 || _rc=1"
         )
         // Fail-closed: unreadable lists (null map / absent namespace key)
         // are left untouched; policy + disable flags still reset below.
@@ -226,13 +228,14 @@ object ImmersiveController {
                 if (remaining.isEmpty()) {
                     parts.add("settings delete $ns icon_blacklist >/dev/null 2>&1 || true")
                 } else {
-                    parts.add("settings put $ns icon_blacklist \"${buildBlacklistString(remaining)}\"")
+                    parts.add("settings put $ns icon_blacklist \"${buildBlacklistString(remaining)}\" || _rc=1")
                 }
             }
         }
-        parts.add("cmd statusbar send-disable-flag none")
+        parts.add("cmd statusbar send-disable-flag none || _rc=1")
         parts.add("cmd statusbar send-disable-flag-2 none >/dev/null 2>&1 || true")
         parts.add("am broadcast -a com.android.systemui.demo -e command exit >/dev/null 2>&1 || true")
+        parts.add("exit \$_rc")
         return parts.joinToString("; ")
     }
 
@@ -374,37 +377,44 @@ object ImmersiveController {
         context: Context,
         resetFirst: Boolean = true,
         refreshPolicy: Boolean = false,
-        exitDemo: Boolean = true
+        exitDemo: Boolean = true,
+        shouldStillRun: () -> Boolean = { true }
     ): Result<String> {
         if (!ShizukuManager.hasPermission()) {
             AppLogger.w("ImmersiveController", "hideStatusBar called but Shizuku permission missing")
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
 
-        val hideClock = PreferencesHelper.isHideClockGroup(context)
-        val hideSystemIcons = PreferencesHelper.isHideSystemIcons(context)
-        val hideNotificationIcons = PreferencesHelper.isHideNotificationIcons(context)
-        val keepIconsInShade = PreferencesHelper.isKeepIconsInShade(context)
-        val modeDesc = buildString {
-            append(if (resetFirst) "reset->flags" else "flags")
-            if (refreshPolicy) append("+policyRefresh")
-            append(if (keepIconsInShade) "+shadeIcons" else "+blacklist")
-            val groups = listOfNotNull(
-                if (hideClock) "clock" else null,
-                if (hideSystemIcons) "sys" else null,
-                if (hideNotificationIcons) "notif" else null
-            )
-            append("[").append(groups.joinToString("+").ifEmpty { "none" }).append("]")
-        }
-        AppLogger.i("ImmersiveController", "Applying hide sequence ($modeDesc)")
-
         val namespaces = listOf("secure", "system", "global")
         return visibilityMutex.withLock {
-            val existing = readBlacklists()
+            if (!shouldStillRun()) {
+                return@withLock Result.failure(CancellationException("Hide superseded"))
+            }
+            val hideClock = PreferencesHelper.isHideClockGroup(context)
+            val hideSystemIcons = PreferencesHelper.isHideSystemIcons(context)
+            val hideNotificationIcons = PreferencesHelper.isHideNotificationIcons(context)
+            val keepIconsInShade = PreferencesHelper.isKeepIconsInShade(context)
+            val modeDesc = buildString {
+                append(if (resetFirst) "reset->flags" else "flags")
+                if (refreshPolicy) append("+policyRefresh")
+                append(if (keepIconsInShade) "+shadeIcons" else "+blacklist")
+                val groups = listOfNotNull(
+                    if (hideClock) "clock" else null,
+                    if (hideSystemIcons) "sys" else null,
+                    if (hideNotificationIcons) "notif" else null
+                )
+                append("[").append(groups.joinToString("+").ifEmpty { "none" }).append("]")
+            }
+            AppLogger.i("ImmersiveController", "Applying hide sequence ($modeDesc)")
+
             val previousOwned = namespaces.associateWith {
                 PreferencesHelper.getAppliedBlacklistSlots(context, it)
             }
             val singleSlots = PreferencesHelper.getSingleIconHidden(context)
+            val needsBlacklistRead = !keepIconsInShade ||
+                singleSlots.isNotEmpty() ||
+                previousOwned.values.any { it.isNotEmpty() }
+            val existing = if (needsBlacklistRead) readBlacklists() else null
             val cmd = buildHideCommand(
                 hideClock = hideClock,
                 keepIconsInShade = keepIconsInShade,
@@ -417,6 +427,9 @@ object ImmersiveController {
                 previousOwnedBlacklists = previousOwned,
                 singleIconSlots = singleSlots
             )
+            if (!shouldStillRun()) {
+                return@withLock Result.failure(CancellationException("Hide superseded"))
+            }
             val res = ShizukuManager.executeCommand(cmd)
             if (res.isSuccess) {
                 if (existing != null) {
@@ -433,8 +446,13 @@ object ImmersiveController {
                         )
                     }
                 }
-                AppLogger.i("ImmersiveController", "✓ Status bar hidden ($modeDesc)")
-                Result.success("Status bar hidden")
+                if (hideClock || hideSystemIcons || hideNotificationIcons) {
+                    AppLogger.i("ImmersiveController", "✓ Status bar hidden ($modeDesc)")
+                    Result.success("Status bar hidden")
+                } else {
+                    AppLogger.i("ImmersiveController", "Status bar disable flags cleared ($modeDesc)")
+                    Result.success("No icon groups selected")
+                }
             } else {
                 AppLogger.w("ImmersiveController", "Hide command returned error: ${res.exceptionOrNull()?.message}")
                 res
@@ -445,12 +463,17 @@ object ImmersiveController {
     /**
      * Applies hide flags without sending `none` first — zero blinking on Pixel/AOSP (#7).
      */
-    suspend fun applyQuietHide(context: Context, refreshPolicy: Boolean = false): Result<String> {
+    suspend fun applyQuietHide(
+        context: Context,
+        refreshPolicy: Boolean = false,
+        shouldStillRun: () -> Boolean = { true }
+    ): Result<String> {
         return hideStatusBar(
             context = context,
             resetFirst = false,
             refreshPolicy = refreshPolicy,
-            exitDemo = false
+            exitDemo = false,
+            shouldStillRun = shouldStillRun
         )
     }
 
@@ -681,6 +704,7 @@ object ImmersiveController {
         val policy = raw.substringAfter("===P===", "").substringBefore("===B===").trim()
         val blacklist = raw.substringAfter("===B===", "").substringBefore("===D===").trim()
         val disabled = raw.substringAfter("===D===", "").trim()
+        if (policy.isEmpty() || blacklist.isEmpty()) return null
         return Triple(policy, blacklist, disabled)
     }
 

@@ -4,9 +4,14 @@ import android.content.Context
 import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.PreferencesHelper
 import com.cleanbar.hider.util.ScheduleHelper
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 
 object SystemTweaksController {
+
+    private val batteryMutex = Mutex()
+    private val animMutex = Mutex()
 
     const val KEY_WINDOW_SCALE = "window_animation_scale"
     const val KEY_TRANSITION_SCALE = "transition_animation_scale"
@@ -43,7 +48,7 @@ object SystemTweaksController {
     internal fun buildBatterySpoofCommand(level: Int, charging: Boolean): String {
         val safeLevel = level.coerceIn(1, 100)
         return if (charging) {
-            "dumpsys battery set level $safeLevel; dumpsys battery set ac 1; dumpsys battery set status 2"
+            "dumpsys battery set level $safeLevel; dumpsys battery set usb 0; dumpsys battery set wireless 0; dumpsys battery set ac 1; dumpsys battery set status 2"
         } else {
             "dumpsys battery unplug; dumpsys battery set level $safeLevel; dumpsys battery set status 3"
         }
@@ -53,6 +58,9 @@ object SystemTweaksController {
 
     internal fun parseBatteryDump(output: String): BatterySpoofState? {
         if (output.isBlank()) return null
+        val hasStatus = STATUS_REGEX.containsMatchIn(output)
+        val hasPowered = output.contains("powered:", ignoreCase = true)
+        if (!hasStatus || !hasPowered) return null
         val levelMatch = LEVEL_REGEX.find(output) ?: return null
         val level = levelMatch.groupValues[1].toIntOrNull()?.coerceIn(0, 100) ?: return null
         val isSpoofed = output.contains("UPDATES STOPPED", ignoreCase = true)
@@ -72,11 +80,12 @@ object SystemTweaksController {
     }
 
     internal fun formatScaleArg(scale: Float): String {
-        val roundedInt = scale.toInt()
+        val safeScale = if (scale.isFinite()) scale.coerceIn(0f, 10f) else 1f
+        val roundedInt = safeScale.toInt()
         return when {
-            abs(scale) < 0.01f -> "0"
-            abs(scale - roundedInt.toFloat()) < 0.02f -> roundedInt.toString()
-            else -> scale.toString()
+            abs(safeScale) < 0.01f -> "0"
+            abs(safeScale - roundedInt.toFloat()) < 0.02f -> roundedInt.toString()
+            else -> safeScale.toString()
         }
     }
 
@@ -117,9 +126,10 @@ object SystemTweaksController {
         val tIdx = output.indexOf("===T===")
         val aIdx = output.indexOf("===A===")
         if (wIdx < 0 || tIdx <= wIdx || aIdx <= tIdx) return null
-        val wRaw = output.substringAfter("===W===", "").substringBefore("===T===", "")
-        val tRaw = output.substringAfter("===T===", "").substringBefore("===A===", "")
-        val aRaw = output.substringAfter("===A===", "")
+        val wRaw = output.substringAfter("===W===", "").substringBefore("===T===", "").trim()
+        val tRaw = output.substringAfter("===T===", "").substringBefore("===A===", "").trim()
+        val aRaw = output.substringAfter("===A===", "").trim()
+        if (wRaw.isEmpty() || tRaw.isEmpty() || aRaw.isEmpty()) return null
         return AnimationScalesState(
             window = parseScaleValue(wRaw),
             transition = parseScaleValue(tRaw),
@@ -135,18 +145,20 @@ object SystemTweaksController {
         if (!ShizukuManager.hasPermission()) {
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
-        val safeLevel = level.coerceIn(1, 100)
-        val cmd = buildBatterySpoofCommand(safeLevel, charging)
-        AppLogger.i("SystemTweaksController", "Applying battery spoof: $safeLevel% (charging=$charging)")
-        val res = ShizukuManager.executeCommand(cmd)
-        return if (res.isSuccess) {
-            PreferencesHelper.setBatterySpoofEnabled(context, true)
-            PreferencesHelper.setBatterySpoofLevel(context, safeLevel)
-            PreferencesHelper.setBatterySpoofCharging(context, charging)
-            Result.success("Battery set to $safeLevel%")
-        } else {
-            AppLogger.w("SystemTweaksController", "Battery spoof failed: ${res.exceptionOrNull()?.message}")
-            res
+        return batteryMutex.withLock {
+            val safeLevel = level.coerceIn(1, 100)
+            val cmd = buildBatterySpoofCommand(safeLevel, charging)
+            AppLogger.i("SystemTweaksController", "Applying battery spoof: $safeLevel% (charging=$charging)")
+            val res = ShizukuManager.executeCommand(cmd)
+            if (res.isSuccess) {
+                PreferencesHelper.setBatterySpoofEnabled(context, true)
+                PreferencesHelper.setBatterySpoofLevel(context, safeLevel)
+                PreferencesHelper.setBatterySpoofCharging(context, charging)
+                Result.success("Battery set to $safeLevel%")
+            } else {
+                AppLogger.w("SystemTweaksController", "Battery spoof failed: ${res.exceptionOrNull()?.message}")
+                res
+            }
         }
     }
 
@@ -154,16 +166,19 @@ object SystemTweaksController {
         if (!ShizukuManager.hasPermission()) {
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
-        AppLogger.i("SystemTweaksController", "Resetting battery service to real hardware state")
-        val res = ShizukuManager.executeCommand(buildBatteryResetCommand())
-        if (res.isSuccess) {
-            if (context != null) {
-                PreferencesHelper.clearBatterySpoofState(context)
+        return batteryMutex.withLock {
+            AppLogger.i("SystemTweaksController", "Resetting battery service to real hardware state")
+            val res = ShizukuManager.executeCommand(buildBatteryResetCommand())
+            if (res.isSuccess) {
+                if (context != null) {
+                    ScheduleHelper.cancelBatteryResetTimer(context)
+                    PreferencesHelper.clearBatterySpoofState(context)
+                }
+                return@withLock Result.success("Battery reset to real")
             }
-            return Result.success("Battery reset to real")
+            AppLogger.w("SystemTweaksController", "Battery reset warning: ${res.exceptionOrNull()?.message}")
+            res
         }
-        AppLogger.w("SystemTweaksController", "Battery reset warning: ${res.exceptionOrNull()?.message}")
-        return res
     }
 
     suspend fun readBatteryState(context: Context? = null): BatterySpoofState? {
@@ -172,9 +187,11 @@ object SystemTweaksController {
         val raw = res.getOrNull() ?: return null
         val parsed = parseBatteryDump(raw) ?: return null
         if (context != null) {
-            if (!parsed.isSpoofed && PreferencesHelper.isBatterySpoofEnabled(context)) {
-                ScheduleHelper.cancelBatteryResetTimer(context)
-                PreferencesHelper.clearBatterySpoofState(context)
+            batteryMutex.withLock {
+                if (!parsed.isSpoofed && PreferencesHelper.isBatterySpoofEnabled(context)) {
+                    ScheduleHelper.cancelBatteryResetTimer(context)
+                    PreferencesHelper.clearBatterySpoofState(context)
+                }
             }
         }
         return parsed
@@ -188,17 +205,22 @@ object SystemTweaksController {
         if (!ShizukuManager.hasPermission()) {
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
-        val cmd = buildSetAnimationScaleCommand(settingKey, scale)
-        AppLogger.i("SystemTweaksController", "Setting $settingKey=${formatScaleArg(scale)}")
-        val res = ShizukuManager.executeCommand(cmd)
-        return if (res.isSuccess) {
-            if (context != null) {
-                PreferencesHelper.setCachedAnimationScale(context, settingKey, scale)
+        val safeScale = if (scale.isFinite()) scale.coerceIn(0f, 10f) else {
+            return Result.failure(IllegalArgumentException("Invalid animation scale"))
+        }
+        return animMutex.withLock {
+            val cmd = buildSetAnimationScaleCommand(settingKey, safeScale)
+            AppLogger.i("SystemTweaksController", "Setting $settingKey=${formatScaleArg(safeScale)}")
+            val res = ShizukuManager.executeCommand(cmd)
+            if (res.isSuccess) {
+                if (context != null) {
+                    PreferencesHelper.setCachedAnimationScale(context, settingKey, safeScale)
+                }
+                Result.success("${formatScaleLabel(safeScale)} applied")
+            } else {
+                AppLogger.w("SystemTweaksController", "Animation scale error: ${res.exceptionOrNull()?.message}")
+                res
             }
-            Result.success("${formatScaleLabel(scale)} applied")
-        } else {
-            AppLogger.w("SystemTweaksController", "Animation scale error: ${res.exceptionOrNull()?.message}")
-            res
         }
     }
 
@@ -206,15 +228,17 @@ object SystemTweaksController {
         if (!ShizukuManager.hasPermission()) {
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
-        AppLogger.i("SystemTweaksController", "Resetting all animation scales to 1x")
-        val res = ShizukuManager.executeCommand(buildResetAnimationScalesCommand())
-        return if (res.isSuccess) {
-            if (context != null) {
-                PreferencesHelper.setCachedAnimationScales(context, 1f, 1f, 1f)
+        return animMutex.withLock {
+            AppLogger.i("SystemTweaksController", "Resetting all animation scales to 1x")
+            val res = ShizukuManager.executeCommand(buildResetAnimationScalesCommand())
+            if (res.isSuccess) {
+                if (context != null) {
+                    PreferencesHelper.setCachedAnimationScales(context, 1f, 1f, 1f)
+                }
+                Result.success("Animation scales reset to 1x")
+            } else {
+                res
             }
-            Result.success("Animation scales reset to 1x")
-        } else {
-            res
         }
     }
 
@@ -227,12 +251,14 @@ object SystemTweaksController {
         val raw = res.getOrNull() ?: return null
         val parsed = parseAnimationScalesDump(raw) ?: return null
         if (context != null) {
-            PreferencesHelper.setCachedAnimationScales(
-                context,
-                parsed.window,
-                parsed.transition,
-                parsed.animator
-            )
+            animMutex.withLock {
+                PreferencesHelper.setCachedAnimationScales(
+                    context,
+                    parsed.window,
+                    parsed.transition,
+                    parsed.animator
+                )
+            }
         }
         return parsed
     }

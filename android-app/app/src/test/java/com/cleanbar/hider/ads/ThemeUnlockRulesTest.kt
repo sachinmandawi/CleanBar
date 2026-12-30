@@ -50,4 +50,26 @@ class ThemeUnlockRulesTest {
         assertEquals(1, ThemeUnlockRules.unlockedCatalogCount(unlocked))
         assertEquals(44, ThemeCatalog.all.size)
     }
+
+    @Test
+    fun materialModeFallsBackToLightWhenUnsupported() {
+        val unlocked = ThemeUnlockRules.normalizeUnlocked(setOf(ThemeUnlockRules.MATERIAL_UNLOCK_ID))
+        val savedMaterial = ThemeSelection(mode = ThemeMode.MATERIAL, lightThemeId = "sakura", darkThemeId = "discord")
+        assertEquals(
+            ThemeMode.MATERIAL,
+            ThemeUnlockRules.resolveSafeSelection(savedMaterial, unlocked, supportsMaterial = true).mode
+        )
+        assertEquals(
+            ThemeMode.LIGHT,
+            ThemeUnlockRules.resolveSafeSelection(savedMaterial, unlocked, supportsMaterial = false).mode
+        )
+    }
+
+    @Test
+    fun isValidUnlockIdRejectsUnknownIds() {
+        assertTrue(ThemeUnlockRules.isValidUnlockId("sakura"))
+        assertTrue(ThemeUnlockRules.isValidUnlockId(ThemeUnlockRules.MATERIAL_UNLOCK_ID))
+        assertFalse(ThemeUnlockRules.isValidUnlockId("not_a_real_theme"))
+        assertFalse(ThemeUnlockRules.isValidUnlockId(""))
+    }
 }

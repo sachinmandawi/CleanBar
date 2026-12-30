@@ -109,6 +109,8 @@ class ImmersiveControllerTest {
         assertTrue(cmd2.contains("settings delete secure icon_blacklist"))
         assertTrue(cmd2.contains("settings delete system icon_blacklist"))
         assertTrue(cmd2.contains("settings delete global icon_blacklist"))
+        assertTrue(cmd2.contains("exit \$_rc"))
+        assertTrue(cmd2.contains("send-disable-flag none || _rc=1"))
     }
 
     @Test
@@ -610,6 +612,9 @@ class ImmersiveControllerTest {
             "===P===\nnull\n===B===\nnull\n===D===\n"
         )
         assertEquals(Triple("null", "null", ""), emptyDisabled)
+        // Truncated policy or blacklist sections must fail closed (return null)
+        assertNull(ImmersiveController.parseSystemStateOutput("===P===\n\n===B===\nnull\n===D===\n"))
+        assertNull(ImmersiveController.parseSystemStateOutput("===P===\nnull\n===B===\n\n===D===\n"))
         assertNull(ImmersiveController.parseSystemStateOutput(""))
         assertNull(ImmersiveController.parseSystemStateOutput("===P===\nnull\n===D===\n"))
         assertNull(ImmersiveController.parseSystemStateOutput("===B===\nnull\n===P===\nnull\n===D===\n"))

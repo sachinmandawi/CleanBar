@@ -22,22 +22,23 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.cleanbar.hider.shizuku.ShizukuManager
+import com.cleanbar.hider.shizuku.ShizukuPermissionRequestResult
 import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.UpdateChecker
 import com.cleanbar.hider.util.UpdateNotificationHelper
 import java.io.File
-import com.cleanbar.hider.ui.AboutScreen
 import com.cleanbar.hider.ui.AppRulesScreen
 import com.cleanbar.hider.ui.CleanBarMainShell
-import com.cleanbar.hider.ui.DonatePage
 import com.cleanbar.hider.ui.MainTab
 import com.cleanbar.hider.ui.PermissionsScreen
 import com.cleanbar.hider.ui.ThemesScreen
@@ -52,14 +53,16 @@ enum class AppScreen {
     MAIN,
     APP_RULES,
     PERMISSIONS,
-    THEMES,
-    DONATE
+    THEMES
 }
 
 class MainActivity : ComponentActivity() {
 
     private var isShizukuActive by mutableStateOf(false)
     private var hasShizukuPermission by mutableStateOf(false)
+    private var shizukuResultSeq by mutableIntStateOf(0)
+    private var shizukuLastGranted by mutableStateOf<Boolean?>(null)
+    private var shizukuActivityLeftSeq by mutableIntStateOf(0)
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
         runOnUiThread { checkShizukuStatus() }
@@ -87,10 +90,18 @@ class MainActivity : ComponentActivity() {
     // Defined as a field so it can be properly added AND removed from Shizuku
     private val requestPermissionResultListener =
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
-            if (requestCode == ShizukuManager.SHIZUKU_REQ_CODE) {
+            val granted = (grantResult == PackageManager.PERMISSION_GRANTED)
+            AppLogger.i(
+                "MainActivity",
+                "Shizuku permission callback: requestCode=$requestCode grantResult=$grantResult granted=$granted"
+            )
+            ShizukuManager.recordPermissionEvent("callback(code=$requestCode,granted=$granted)")
+            if (requestCode == ShizukuManager.SHIZUKU_REQ_CODE && !isFinishing && !isDestroyed) {
                 runOnUiThread {
-                    hasShizukuPermission = (grantResult == PackageManager.PERMISSION_GRANTED)
                     isShizukuActive = ShizukuManager.isShizukuAvailable()
+                    hasShizukuPermission = ShizukuManager.hasPermission()
+                    shizukuLastGranted = granted
+                    shizukuResultSeq++
                 }
             }
         }
@@ -121,7 +132,9 @@ class MainActivity : ComponentActivity() {
             Shizuku.addBinderDeadListener(binderDeadListener)
             // Register permission result listener at activity start (not only on request)
             Shizuku.addRequestPermissionResultListener(requestPermissionResultListener)
-        } catch (ignored: Throwable) {}
+        } catch (e: Throwable) {
+            AppLogger.w("MainActivity", "Failed to register Shizuku listeners", e)
+        }
 
         checkShizukuStatus()
 
@@ -138,7 +151,11 @@ class MainActivity : ComponentActivity() {
             val unlockManager = remember { com.cleanbar.hider.ads.ThemeUnlockManager(applicationContext) }
             val rawSelection by themePrefs.selection.collectAsState()
             val unlockedIds by unlockManager.unlockedIds.collectAsState()
-            val selection = com.cleanbar.hider.ads.ThemeUnlockRules.resolveSafeSelection(rawSelection, unlockedIds)
+            val selection = com.cleanbar.hider.ads.ThemeUnlockRules.resolveSafeSelection(
+                selection = rawSelection,
+                unlockedIds = unlockedIds,
+                supportsMaterial = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+            )
             val unlockedThemeCount = com.cleanbar.hider.ads.ThemeUnlockRules.unlockedCatalogCount(unlockedIds)
             val totalThemeCount = com.sachinmandawi.themes.ThemeCatalog.all.size
 
@@ -165,16 +182,18 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = backdrop
                 ) {
-                    var currentScreen by remember { mutableStateOf(AppScreen.MAIN) }
-                    var selectedTab by remember { mutableStateOf(MainTab.STATUS_BAR) }
+                    var currentScreenName by rememberSaveable { mutableStateOf(AppScreen.MAIN.name) }
+                    var selectedTabName by rememberSaveable { mutableStateOf(MainTab.STATUS_BAR.name) }
+                    val currentScreen = runCatching { AppScreen.valueOf(currentScreenName) }.getOrDefault(AppScreen.MAIN)
+                    val selectedTab = runCatching { MainTab.valueOf(selectedTabName) }.getOrDefault(MainTab.STATUS_BAR)
 
                     BackHandler(enabled = currentScreen != AppScreen.MAIN) {
-                        selectedTab = if (currentScreen == AppScreen.APP_RULES) {
-                            MainTab.STATUS_BAR
+                        selectedTabName = if (currentScreen == AppScreen.APP_RULES) {
+                            MainTab.STATUS_BAR.name
                         } else {
-                            MainTab.SETTINGS
+                            MainTab.SETTINGS.name
                         }
-                        currentScreen = AppScreen.MAIN
+                        currentScreenName = AppScreen.MAIN.name
                     }
 
                     AnimatedContent(
@@ -208,34 +227,27 @@ class MainActivity : ComponentActivity() {
                             AppScreen.MAIN -> {
                                 CleanBarMainShell(
                                     selectedTab = selectedTab,
-                                    onSelectTab = { selectedTab = it },
+                                    onSelectTab = { selectedTabName = it.name },
                                     isShizukuActive = isShizukuActive,
                                     hasShizukuPermission = hasShizukuPermission,
-                                    themeModeLabel = selection.mode.label,
-                                    activeThemeName = meta.displayName,
                                     onRefreshStatus = { checkShizukuStatus() },
-                                    onRequestPermission = {
-                                        ShizukuManager.requestPermission(requestPermissionResultListener)
-                                    },
+                                    onRequestPermission = { ShizukuManager.requestPermission() },
                                     onRequestNotificationPermission = { requestNotificationPermission() },
-                                    onOpenAppRules = { currentScreen = AppScreen.APP_RULES },
-                                    onOpenPermissions = { currentScreen = AppScreen.PERMISSIONS },
-                                    onOpenThemes = { currentScreen = AppScreen.THEMES },
-                                    onOpenDonate = { currentScreen = AppScreen.DONATE },
+                                    onOpenAppRules = { currentScreenName = AppScreen.APP_RULES.name },
+                                    onOpenPermissions = { currentScreenName = AppScreen.PERMISSIONS.name },
+                                    onOpenThemes = { currentScreenName = AppScreen.THEMES.name },
                                     unlockedThemeCount = unlockedThemeCount,
                                     totalThemeCount = totalThemeCount
                                 )
                             }
                             AppScreen.APP_RULES -> {
                                 AppRulesScreen(
-                                    onRequestPermission = {
-                                        ShizukuManager.requestPermission(requestPermissionResultListener)
-                                    },
+                                    onRequestPermission = { ShizukuManager.requestPermission() },
                                     onRefreshStatus = { checkShizukuStatus() },
                                     onRequestNotificationPermission = { requestNotificationPermission() },
                                     onBack = {
-                                        selectedTab = MainTab.STATUS_BAR
-                                        currentScreen = AppScreen.MAIN
+                                        selectedTabName = MainTab.STATUS_BAR.name
+                                        currentScreenName = AppScreen.MAIN.name
                                     }
                                 )
                             }
@@ -243,13 +255,14 @@ class MainActivity : ComponentActivity() {
                                 PermissionsScreen(
                                     isShizukuActive = isShizukuActive,
                                     hasShizukuPermission = hasShizukuPermission,
-                                    onRequestShizukuPermission = {
-                                        ShizukuManager.requestPermission(requestPermissionResultListener)
-                                    },
+                                    shizukuResultSeq = shizukuResultSeq,
+                                    shizukuLastGranted = shizukuLastGranted,
+                                    shizukuActivityLeftSeq = shizukuActivityLeftSeq,
+                                    onRequestShizukuPermission = { ShizukuManager.requestPermission() },
                                     onRefreshShizukuStatus = { checkShizukuStatus() },
                                     onBack = {
-                                        selectedTab = MainTab.SETTINGS
-                                        currentScreen = AppScreen.MAIN
+                                        selectedTabName = MainTab.SETTINGS.name
+                                        currentScreenName = AppScreen.MAIN.name
                                     }
                                 )
                             }
@@ -263,16 +276,8 @@ class MainActivity : ComponentActivity() {
                                     onSetThemeMode = themePrefs::setMode,
                                     onSelectTheme = themePrefs::selectTheme,
                                     onBack = {
-                                        selectedTab = MainTab.SETTINGS
-                                        currentScreen = AppScreen.MAIN
-                                    }
-                                )
-                            }
-                            AppScreen.DONATE -> {
-                                DonatePage(
-                                    onBack = {
-                                        selectedTab = MainTab.SETTINGS
-                                        currentScreen = AppScreen.MAIN
+                                        selectedTabName = MainTab.SETTINGS.name
+                                        currentScreenName = AppScreen.MAIN.name
                                     }
                                 )
                             }
@@ -321,6 +326,18 @@ class MainActivity : ComponentActivity() {
         hasShizukuPermission = ShizukuManager.hasPermission()
     }
 
+    override fun onPause() {
+        super.onPause()
+        shizukuActivityLeftSeq++
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) {
+            shizukuActivityLeftSeq++
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         checkShizukuStatus()
@@ -328,10 +345,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        com.cleanbar.hider.ads.AdsManager.cancelPendingRequests(this)
         try {
             Shizuku.removeBinderReceivedListener(binderReceivedListener)
             Shizuku.removeBinderDeadListener(binderDeadListener)
             Shizuku.removeRequestPermissionResultListener(requestPermissionResultListener)
-        } catch (ignored: Throwable) {}
+        } catch (e: Throwable) {
+            AppLogger.w("MainActivity", "Failed to remove Shizuku listeners", e)
+        }
     }
 }
