@@ -76,12 +76,14 @@ fun BatteryScreen(
     val resetEpoch by PreferencesHelper.resetEpoch.collectAsState()
 
     var toastMessage by remember { mutableStateOf<String?>(null) }
+    var toastJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     fun showToast(msg: String) {
+        toastJob?.cancel()
         toastMessage = msg
-        coroutineScope.launch {
+        toastJob = coroutineScope.launch {
             delay(2200)
-            if (toastMessage == msg) toastMessage = null
+            toastMessage = null
         }
     }
 
@@ -261,6 +263,9 @@ fun BatteryScreen(
                 checked = chargingOn,
                 onCheckedChange = { enable ->
                     doVibrate(context)
+                    if (spoofEnabled && !ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
+                        return@CleanBarSwitchRow
+                    }
                     chargingOn = enable
                     PreferencesHelper.setBatterySpoofCharging(context, enable)
                     if (spoofEnabled) {

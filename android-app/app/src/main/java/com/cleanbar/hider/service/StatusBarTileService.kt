@@ -58,7 +58,11 @@ class StatusBarTileService : TileService() {
 
         scope.launch {
             try {
-                val isCurrentlyHidden = ImmersiveController.isCurrentlyHidden(this@StatusBarTileService)
+                val isCurrentlyHidden = if (PreferencesHelper.isAppRulesActive(this@StatusBarTileService)) {
+                    PreferencesHelper.isTargetHidden(this@StatusBarTileService)
+                } else {
+                    ImmersiveController.isCurrentlyHidden(this@StatusBarTileService)
+                }
                 if (isCurrentlyHidden) {
                     val res = ImmersiveController.resetToDefault(this@StatusBarTileService)
                     val tile = qsTile
@@ -166,7 +170,11 @@ class StatusBarTileService : TileService() {
         stateUpdateJob?.cancel()
         stateUpdateJob = scope.launch {
             try {
-                val isHidden = ImmersiveController.isCurrentlyHidden(this@StatusBarTileService)
+                val isHidden = if (PreferencesHelper.isAppRulesActive(this@StatusBarTileService)) {
+                    PreferencesHelper.isTargetHidden(this@StatusBarTileService)
+                } else {
+                    ImmersiveController.isCurrentlyHidden(this@StatusBarTileService)
+                }
                 if (isProcessing.get()) return@launch
                 val current = qsTile ?: return@launch
                 current.state = if (isHidden) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE

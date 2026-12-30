@@ -20,7 +20,7 @@ CleanBar performs all status bar, icon, battery spoof, and animation controls lo
 
 ## Advertising (Google AdMob — Rewarded Ads Only)
 
-CleanBar does **not** display banner ads or automatic interstitial popups. It uses **optional rewarded video ads** provided by **Google AdMob** (Google LLC) that only play when you explicitly tap *Watch Ad* to permanently unlock an optional Light, Dark, or Material You theme. Core CleanBar features remain free without watching ads, and the default `Sakura` theme is unlocked out of the box.
+CleanBar does **not** display banner ads or automatic interstitial popups. It uses **optional rewarded video ads** provided by **Google AdMob** (Google LLC). After consent is obtained (where required), the app may preload an optional rewarded video in the background for fast playback, while the video itself only plays when you explicitly tap *Watch Ad* to permanently unlock an optional Light, Dark, or Material You theme. Core CleanBar features remain free without watching ads, and the default `Sakura` theme is unlocked out of the box.
 
 To load, serve, measure, and prevent fraud on ads, Google and its advertising partners may collect device identifiers (including Google Advertising ID), IP address (for coarse location/fraud prevention), device/OS details, and ad interaction metrics.
 

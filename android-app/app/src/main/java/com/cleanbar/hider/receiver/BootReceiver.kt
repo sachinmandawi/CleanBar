@@ -156,7 +156,7 @@ class BootReceiver : BroadcastReceiver() {
                                             AppLogger.w("BootReceiver", "KeepAliveService start failed after boot hide")
                                         }
                                     } else {
-                                        KeepAliveService.stopIfNotNeeded(appContext, markVisible = true)
+                                        KeepAliveService.stopIfNotNeeded(appContext, markVisible = true, allowStart = fgsAllowed)
                                     }
                                 } else {
                                     PreferencesHelper.setPendingTargetHidden(appContext, true)
@@ -176,7 +176,7 @@ class BootReceiver : BroadcastReceiver() {
                                 val res = ImmersiveController.resetToDefault(appContext)
                                 if (res.isSuccess) {
                                     PreferencesHelper.setPendingTargetHidden(appContext, null)
-                                    KeepAliveService.stopIfNotNeeded(appContext, markVisible = true)
+                                    KeepAliveService.stopIfNotNeeded(appContext, markVisible = true, allowStart = fgsAllowed)
                                 } else {
                                     PreferencesHelper.setPendingTargetHidden(appContext, false)
                                     if (fgsAllowed) {
@@ -213,6 +213,16 @@ class BootReceiver : BroadcastReceiver() {
                             true
                         }
                         if (completed == null) {
+                            if (shouldBeHidden || needsShowRestore) {
+                                PreferencesHelper.setPendingTargetHidden(appContext, shouldBeHidden)
+                                if (fgsAllowed) {
+                                    KeepAliveService.startWithRetry(
+                                        appContext,
+                                        skipInitialReapply = true,
+                                        syncAppRules = PreferencesHelper.isAppRulesActive(appContext)
+                                    )
+                                }
+                            }
                             AppLogger.w("BootReceiver", "Broadcast work timed out for $action")
                         }
                     } catch (e: Throwable) {

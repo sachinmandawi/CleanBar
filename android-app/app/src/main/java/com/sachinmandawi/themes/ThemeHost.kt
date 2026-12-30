@@ -103,10 +103,18 @@ class ThemePreferences(context: Context, prefsName: String = "app_theme_prefs") 
         _selection.value = read()
     }
 
-    private companion object {
-        const val KEY_MODE = "theme_mode"
-        const val KEY_LIGHT_ID = "light_theme_id"
-        const val KEY_DARK_ID = "dark_theme_id"
+    companion object {
+        private const val KEY_MODE = "theme_mode"
+        private const val KEY_LIGHT_ID = "light_theme_id"
+        private const val KEY_DARK_ID = "dark_theme_id"
+
+        @Volatile
+        private var defaultInstance: ThemePreferences? = null
+
+        fun getInstance(context: Context): ThemePreferences =
+            defaultInstance ?: synchronized(this) {
+                defaultInstance ?: ThemePreferences(context.applicationContext).also { defaultInstance = it }
+            }
     }
 }
 

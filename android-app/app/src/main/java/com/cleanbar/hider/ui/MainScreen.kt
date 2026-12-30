@@ -366,7 +366,7 @@ fun CleanBarMainShell(
                 ) {
                     Icon(
                         imageVector = if (allUnlocked) Icons.Rounded.CheckCircle else Icons.Default.Lock,
-                        contentDescription = "Unlock themes",
+                        contentDescription = null,
                         tint = c.accent,
                         modifier = Modifier.size(13.dp)
                     )

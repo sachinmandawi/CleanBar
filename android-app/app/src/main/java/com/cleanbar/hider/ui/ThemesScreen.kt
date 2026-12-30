@@ -165,7 +165,10 @@ fun ThemesScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
                     val backInteraction = remember { MutableInteractionSource() }
                     val isBackPressed by backInteraction.collectIsPressedAsState()
                     val backScale by animateFloatAsState(
@@ -204,9 +207,13 @@ fun ThemesScreen(
                         text = "Themes",
                         color = c.text,
                         fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+
+                Spacer(modifier = Modifier.width(12.dp))
 
                 Box(
                     modifier = Modifier
@@ -297,7 +304,7 @@ fun ThemesScreen(
                     isLoadingAd = true
                     var unlockedInSession = false
 
-                    cancelHandleRef.cancel = AdsManager.showRewardedUnlock(
+                    val handle = AdsManager.showRewardedUnlock(
                         activity = activity,
                         onLoadingChanged = { loading -> isLoadingAd = loading },
                         onRewardEarned = {
@@ -334,6 +341,9 @@ fun ThemesScreen(
                             dialogError = reason.ifBlank { "Ad unavailable right now. Try again later." }
                         }
                     )
+                    if (cancelHandleRef.inFlight) {
+                        cancelHandleRef.cancel = handle
+                    }
                 }
             )
         }
@@ -366,7 +376,8 @@ private fun ThemeUnlockDialog(
     ) {
         Column(
             modifier = Modifier
-                .padding(horizontal = 24.dp)
+                .safeDrawingPadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp)
                 .widthIn(max = 310.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
@@ -461,7 +472,7 @@ private fun ThemeUnlockDialog(
                     color = c.accent,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

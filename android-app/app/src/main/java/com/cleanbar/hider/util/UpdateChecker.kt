@@ -13,6 +13,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipFile
 
@@ -22,6 +23,9 @@ object UpdateChecker {
     private const val GITHUB_API_URL = "https://api.github.com/repos/sachinmandawi/CleanBar/releases/latest"
     const val RELEASES_FALLBACK_URL = "https://github.com/sachinmandawi/CleanBar/releases/latest"
     private val downloadMutex = Mutex()
+    private val disconnectExecutor = Executors.newCachedThreadPool { r ->
+        Thread(r, "cleanbar-http-abort").apply { isDaemon = true }
+    }
 
     data class UpdateResult(
         val hasUpdate: Boolean,
@@ -31,20 +35,39 @@ object UpdateChecker {
         val htmlUrl: String = RELEASES_FALLBACK_URL
     )
 
+    private fun disconnectAsync(conn: HttpURLConnection?) {
+        if (conn == null) return
+        disconnectExecutor.execute {
+            try {
+                conn.disconnect()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun isTrustedGitHubHttps(raw: String?): Boolean {
+        val trimmed = raw?.trim().orEmpty()
+        if (!trimmed.startsWith("https://", ignoreCase = true)) return false
+        return try {
+            val host = URL(trimmed).host.lowercase()
+            host == "github.com" ||
+                host.endsWith(".github.com") ||
+                host == "githubusercontent.com" ||
+                host.endsWith(".githubusercontent.com")
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun safeHttpsOrFallback(raw: String?, fallback: String): String {
         val trimmed = raw?.trim().orEmpty()
-        return if (trimmed.startsWith("https://", ignoreCase = true)) trimmed else fallback
+        return if (isTrustedGitHubHttps(trimmed)) trimmed else fallback
     }
 
     suspend fun checkForUpdates(currentVersion: String = CURRENT_VERSION): Result<UpdateResult> = withContext(Dispatchers.IO) {
         val connRef = AtomicReference<HttpURLConnection?>(null)
         val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
-            if (cause != null) {
-                try {
-                    connRef.get()?.disconnect()
-                } catch (_: Throwable) {
-                }
-            }
+            if (cause != null) disconnectAsync(connRef.get())
         }
         try {
             val url = URL(GITHUB_API_URL)
@@ -109,12 +132,7 @@ object UpdateChecker {
     private suspend fun fetchReleaseNotesByTag(tagName: String): Result<String> = withContext(Dispatchers.IO) {
         val connRef = AtomicReference<HttpURLConnection?>(null)
         val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
-            if (cause != null) {
-                try {
-                    connRef.get()?.disconnect()
-                } catch (_: Throwable) {
-                }
-            }
+            if (cause != null) disconnectAsync(connRef.get())
         }
         try {
             val url = URL("https://api.github.com/repos/sachinmandawi/CleanBar/releases/tags/$tagName")
@@ -189,21 +207,22 @@ object UpdateChecker {
         downloadMutex.withLock {
             val connRef = AtomicReference<HttpURLConnection?>(null)
             val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
-                if (cause != null) {
-                    try {
-                        connRef.get()?.disconnect()
-                    } catch (_: Throwable) {
-                    }
-                }
+                if (cause != null) disconnectAsync(connRef.get())
             }
-            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val outFile = File(dir, "cleanbar-update.apk")
-            val tempFile = File.createTempFile("cleanbar-update-", ".part", dir)
+            var tempFile: File? = null
             try {
+                val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+                // Clean up stale partial files left behind by process kills
+                dir.listFiles { f -> f.name.startsWith("cleanbar-update-") && f.name.endsWith(".part") }
+                    ?.forEach { it.delete() }
+                val outFile = File(dir, "cleanbar-update.apk")
+                val partFile = File.createTempFile("cleanbar-update-", ".part", dir)
+                tempFile = partFile
+
                 var currentUrl = downloadUrl.trim()
-                if (!currentUrl.startsWith("https://", ignoreCase = true)) {
-                    tempFile.delete()
-                    return@withLock Result.failure(IllegalArgumentException("Only HTTPS update downloads are allowed"))
+                if (!isTrustedGitHubHttps(currentUrl)) {
+                    partFile.delete()
+                    return@withLock Result.failure(IllegalArgumentException("Only trusted HTTPS GitHub downloads are allowed"))
                 }
                 var redirectCount = 0
                 while (redirectCount < 5) {
@@ -227,12 +246,12 @@ object UpdateChecker {
                         conn.disconnect()
                         connRef.set(null)
                         if (nextUrl.isNullOrBlank()) {
-                            tempFile.delete()
+                            partFile.delete()
                             return@withLock Result.failure(Exception("Invalid redirect URL"))
                         }
                         val resolved = URL(URL(currentUrl), nextUrl).toString()
                         if (!resolved.startsWith("https://", ignoreCase = true)) {
-                            tempFile.delete()
+                            partFile.delete()
                             return@withLock Result.failure(SecurityException("Refusing non-HTTPS redirect"))
                         }
                         currentUrl = resolved
@@ -243,12 +262,12 @@ object UpdateChecker {
                 }
 
                 val finalConn = connRef.get() ?: run {
-                    tempFile.delete()
+                    partFile.delete()
                     return@withLock Result.failure(Exception("Too many redirects"))
                 }
                 val responseCode = finalConn.responseCode
                 if (responseCode !in 200..299) {
-                    tempFile.delete()
+                    partFile.delete()
                     return@withLock Result.failure(Exception("Server returned HTTP $responseCode"))
                 }
 
@@ -257,7 +276,7 @@ object UpdateChecker {
                 var downloaded = 0L
                 var lastReportAt = 0L
                 finalConn.inputStream.use { input ->
-                    tempFile.outputStream().use { out ->
+                    partFile.outputStream().use { out ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
                             if (!isActive) throw CancellationException("Download cancelled")
@@ -278,14 +297,24 @@ object UpdateChecker {
                         }
                     }
                 }
-                if (!isValidDownloadedApk(tempFile, downloaded, total, encoding)) {
-                    tempFile.delete()
+                if (!isValidDownloadedApk(partFile, downloaded, total, encoding)) {
+                    partFile.delete()
                     return@withLock Result.failure(Exception("Downloaded update package is incomplete or corrupted"))
                 }
-                if (outFile.exists()) outFile.delete()
-                if (!tempFile.renameTo(outFile)) {
-                    tempFile.copyTo(outFile, overwrite = true)
-                    tempFile.delete()
+                // Verify downloaded archive matches CleanBar's package name before returning
+                val archivePkg = try {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getPackageArchiveInfo(partFile.absolutePath, 0)?.packageName
+                } catch (_: Throwable) {
+                    null
+                }
+                if (archivePkg != null && archivePkg != context.packageName) {
+                    partFile.delete()
+                    return@withLock Result.failure(SecurityException("Downloaded APK package mismatch"))
+                }
+                if (!partFile.renameTo(outFile)) {
+                    partFile.copyTo(outFile, overwrite = true)
+                    partFile.delete()
                 }
                 val finalTotal = if (total > 0L) total else downloaded
                 withContext(Dispatchers.Main) {
@@ -293,10 +322,10 @@ object UpdateChecker {
                 }
                 Result.success(outFile)
             } catch (e: CancellationException) {
-                tempFile.delete()
+                tempFile?.delete()
                 throw e
             } catch (e: Exception) {
-                tempFile.delete()
+                tempFile?.delete()
                 Result.failure(e)
             } finally {
                 cancelHandle?.dispose()
@@ -335,10 +364,12 @@ object UpdateChecker {
 
     internal fun isNewerVersion(latest: String, current: String): Boolean {
         if (latest.isEmpty()) return false
-        val lParts = latest.removePrefix("v").removePrefix("V")
-            .split(".").mapNotNull { it.substringBefore("-").substringBefore("+").toIntOrNull() }
-        val cParts = current.removePrefix("v").removePrefix("V")
-            .split(".").mapNotNull { it.substringBefore("-").substringBefore("+").toIntOrNull() }
+        fun parseParts(v: String): List<Int> =
+            v.removePrefix("v").removePrefix("V")
+                .substringBefore("-").substringBefore("+")
+                .split(".").mapNotNull { it.toIntOrNull() }
+        val lParts = parseParts(latest)
+        val cParts = parseParts(current)
 
         val maxLen = maxOf(lParts.size, cParts.size)
         for (i in 0 until maxLen) {

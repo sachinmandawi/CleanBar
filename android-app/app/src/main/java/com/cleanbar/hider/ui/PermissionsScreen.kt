@@ -121,6 +121,8 @@ fun PermissionsScreen(
         }
     }
 
+    val latestActivityLeftSeq by rememberUpdatedState(shizukuActivityLeftSeq)
+    val latestResultSeq by rememberUpdatedState(shizukuResultSeq)
     val initialResultSeq = remember { shizukuResultSeq }
     LaunchedEffect(shizukuResultSeq) {
         if (shizukuResultSeq <= initialResultSeq) return@LaunchedEffect
@@ -140,8 +142,8 @@ fun PermissionsScreen(
         delay(2200)
         if (pendingWatchId != watchId) return@LaunchedEffect
         pendingWatchId = 0
-        val leftScreen = shizukuActivityLeftSeq != leftSeqAtRequest
-        val gotResult = shizukuResultSeq != resultSeqAtRequest
+        val leftScreen = latestActivityLeftSeq != leftSeqAtRequest
+        val gotResult = latestResultSeq != resultSeqAtRequest
         if (!leftScreen && !gotResult && !ShizukuManager.hasPermission()) {
             popupFallbackReason = "Shizuku's Allow popup didn't appear. On Xiaomi/HyperOS, enable \"Display pop-up windows while running in the background\" for Shizuku, or authorize CleanBar inside Shizuku → Authorized applications."
         }
@@ -171,7 +173,10 @@ fun PermissionsScreen(
     val fallbackReason = popupFallbackReason
     if (fallbackReason != null) {
         Dialog(
-            onDismissRequest = { popupFallbackReason = null },
+            onDismissRequest = {
+                pendingWatchId = 0
+                popupFallbackReason = null
+            },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             Column(
@@ -219,7 +224,10 @@ fun PermissionsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
-                        onClick = { popupFallbackReason = null },
+                        onClick = {
+                            pendingWatchId = 0
+                            popupFallbackReason = null
+                        },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = c.surface2,
                             contentColor = c.text
@@ -236,6 +244,7 @@ fun PermissionsScreen(
 
                     Button(
                         onClick = {
+                            pendingWatchId = 0
                             popupFallbackReason = null
                             launchShizukuWithFeedback()
                         },
@@ -313,10 +322,11 @@ fun PermissionsScreen(
                                 showToast("Shizuku permission granted")
                             }
                             is ShizukuPermissionRequestResult.Requested -> {
-                                pendingWatchId++
                                 if (result.rationaleShown) {
+                                    pendingWatchId = 0
                                     popupFallbackReason = "CleanBar was previously denied. Allow it in the popup, or enable CleanBar in Shizuku → Authorized applications."
                                 } else {
+                                    pendingWatchId++
                                     showToast("Opening Shizuku permission popup...")
                                 }
                             }

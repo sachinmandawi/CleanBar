@@ -7,7 +7,6 @@ import com.sachinmandawi.themes.ThemeSelection
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 
 object ThemeUnlockRules {
     const val FREE_THEME_ID: String = ThemeCatalog.LIGHT_DEFAULT // "sakura"
@@ -78,15 +77,23 @@ class ThemeUnlockManager(context: Context) {
 
     fun unlock(id: String) {
         if (!ThemeUnlockRules.isValidUnlockId(id)) return
-        _unlockedIds.update { current ->
-            val updated = ThemeUnlockRules.normalizeUnlocked(current + id)
+        synchronized(this) {
+            val updated = ThemeUnlockRules.normalizeUnlocked(_unlockedIds.value + id)
             prefs.edit().putStringSet(KEY_UNLOCKED_IDS, updated).apply()
-            updated
+            _unlockedIds.value = updated
         }
     }
 
     companion object {
         const val PREFS_NAME = "cleanbar_theme_unlocks"
         const val KEY_UNLOCKED_IDS = "unlocked_ids"
+
+        @Volatile
+        private var instance: ThemeUnlockManager? = null
+
+        fun getInstance(context: Context): ThemeUnlockManager =
+            instance ?: synchronized(this) {
+                instance ?: ThemeUnlockManager(context.applicationContext).also { instance = it }
+            }
     }
 }

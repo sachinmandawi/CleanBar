@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,7 +59,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -91,9 +91,11 @@ import com.sachinmandawi.updater.UpdateDialogColors
 import com.sachinmandawi.updater.UpdateDialogState
 import com.sachinmandawi.updater.UpdateDownloadDialog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val GITHUB_REPO_URL = "https://github.com/sachinmandawi/CleanBar"
 private const val GITHUB_ISSUES_URL = "https://github.com/sachinmandawi/CleanBar/issues"
@@ -161,12 +163,14 @@ fun AboutScreen(
     var isLoadingLogs by remember { mutableStateOf(false) }
 
     var bottomToastMessage by remember { mutableStateOf<String?>(null) }
+    var toastJob by remember { mutableStateOf<Job?>(null) }
 
     fun triggerBottomToast(message: String) {
+        toastJob?.cancel()
         bottomToastMessage = message
-        coroutineScope.launch {
+        toastJob = coroutineScope.launch {
             delay(2500)
-            if (bottomToastMessage == message) bottomToastMessage = null
+            bottomToastMessage = null
         }
     }
 
@@ -351,6 +355,7 @@ fun AboutScreen(
                                             KeepAliveService.stop(context, markVisible = true)
                                         } else {
                                             PreferencesHelper.setPendingTargetHidden(context, false)
+                                            PreferencesHelper.setPendingClearSingleIcons(context, true)
                                             KeepAliveService.startWithRetry(
                                                 context, skipInitialReapply = true
                                             )
@@ -449,7 +454,7 @@ fun AboutScreen(
 
                         IconButton(
                             onClick = { showLogsDialog = false },
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
@@ -506,18 +511,21 @@ fun AboutScreen(
                             onClick = {
                                 doVibrate(context)
                                 AppLogger.clearLogs()
-                                AppLogger.wipePersistedCrash(context)
                                 coroutineScope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        AppLogger.wipePersistedCrash(context)
+                                    }
                                     logsReportText = AppLogger.getFormattedDiagnosticReport(context)
                                 }
                                 triggerBottomToast("Logs & crash report cleared")
                             },
+                            enabled = !isLoadingLogs,
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = c.coral),
                             border = BorderStroke(1.dp, c.coral.copy(alpha = 0.35f)),
                             shape = RoundedCornerShape(9.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(32.dp),
+                                .heightIn(min = 40.dp),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                         ) {
                             Icon(
@@ -554,7 +562,7 @@ fun AboutScreen(
                             shape = RoundedCornerShape(9.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(32.dp),
+                                .heightIn(min = 40.dp),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                         ) {
                             Icon(
@@ -591,7 +599,7 @@ fun AboutScreen(
                             shape = RoundedCornerShape(9.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(32.dp),
+                                .heightIn(min = 40.dp),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                         ) {
                             Icon(
@@ -847,31 +855,36 @@ fun AboutScreen(
                     if (isCheckingUpdate) return@CleanBarActionRow
                     isCheckingUpdate = true
                     coroutineScope.launch {
-                        val res = UpdateChecker.checkForUpdates(UpdateChecker.CURRENT_VERSION)
-                        isCheckingUpdate = false
-                        res.onSuccess { update ->
-                            val now = System.currentTimeMillis()
-                            PreferencesHelper.setLastUpdateCheckMs(context, now)
-                            if (updateNotifsEnabled) {
-                                PreferencesHelper.setLastUpdateNotifCheckMs(context, now)
-                            }
-                            if (update.hasUpdate) {
-                                if (updateNotifsEnabled) {
-                                    PreferencesHelper.setLastNotifiedUpdateVersion(context, update.latestVersion)
+                        try {
+                            UpdateNotificationHelper.runCoordinatedCheck {
+                                val res = UpdateChecker.checkForUpdates(UpdateChecker.CURRENT_VERSION)
+                                res.onSuccess { update ->
+                                    val now = System.currentTimeMillis()
+                                    PreferencesHelper.setLastUpdateCheckMs(context, now)
+                                    if (updateNotifsEnabled) {
+                                        PreferencesHelper.setLastUpdateNotifCheckMs(context, now)
+                                    }
+                                    if (update.hasUpdate) {
+                                        if (updateNotifsEnabled) {
+                                            PreferencesHelper.setLastNotifiedUpdateVersion(context, update.latestVersion)
+                                        }
+                                        updateDialogState = UpdateDialogState.Available(
+                                            UpdateCardInfo(
+                                                latestVersion = update.latestVersion,
+                                                downloadUrl = update.downloadUrl,
+                                                releaseNotes = update.releaseNotes,
+                                                htmlUrl = update.htmlUrl
+                                            )
+                                        )
+                                    } else {
+                                        triggerBottomToast("CleanBar is up to date")
+                                    }
+                                }.onFailure { err ->
+                                    triggerBottomToast("Update check failed: ${err.message ?: "Check internet"}")
                                 }
-                                updateDialogState = UpdateDialogState.Available(
-                                    UpdateCardInfo(
-                                        latestVersion = update.latestVersion,
-                                        downloadUrl = update.downloadUrl,
-                                        releaseNotes = update.releaseNotes,
-                                        htmlUrl = update.htmlUrl
-                                    )
-                                )
-                            } else {
-                                triggerBottomToast("CleanBar is up to date")
                             }
-                        }.onFailure { err ->
-                            triggerBottomToast("Update check failed: ${err.message ?: "Check internet"}")
+                        } finally {
+                            isCheckingUpdate = false
                         }
                     }
                 }
@@ -891,9 +904,10 @@ fun AboutScreen(
                     updateNotifsEnabled = enabled
                     PreferencesHelper.setUpdateNotificationsEnabled(context, enabled)
                     if (enabled) {
+                        val alreadyAllowed = UpdateNotificationHelper.canPostNotifications(context)
                         onRequestNotificationPermission()
                         UpdateNotificationHelper.schedulePeriodicCheck(context, force = true)
-                        if (!UpdateNotificationHelper.canPostNotifications(context)) {
+                        if (!alreadyAllowed && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                             triggerBottomToast("Allow notifications in Settings for update alerts")
                         }
                     } else {

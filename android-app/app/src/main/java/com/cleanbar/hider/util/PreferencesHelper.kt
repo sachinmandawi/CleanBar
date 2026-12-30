@@ -70,6 +70,7 @@ object PreferencesHelper {
     // outside its window (next schedule alarm / manual toggle supersedes).
     private const val KEY_PENDING_TARGET_HIDDEN = "key_pending_target_hidden"
     private const val KEY_PENDING_SET_AT_MS = "key_pending_target_hidden_set_at_ms"
+    private const val KEY_PENDING_CLEAR_SINGLE_ICONS = "key_pending_clear_single_icons"
     private const val PENDING_EXPIRY_MS = 48L * 60L * 60L * 1000L
 
     // Per-icon hide choices (slot names hidden individually, QuickStar-style).
@@ -591,11 +592,23 @@ object PreferencesHelper {
     fun setPendingTargetHidden(context: Context, hidden: Boolean?) {
         val editor = getPrefs(context).edit()
         if (hidden == null) {
-            editor.remove(KEY_PENDING_TARGET_HIDDEN).remove(KEY_PENDING_SET_AT_MS)
+            editor.remove(KEY_PENDING_TARGET_HIDDEN)
+                .remove(KEY_PENDING_SET_AT_MS)
+                .remove(KEY_PENDING_CLEAR_SINGLE_ICONS)
         } else {
             editor.putBoolean(KEY_PENDING_TARGET_HIDDEN, hidden)
                 .putLong(KEY_PENDING_SET_AT_MS, System.currentTimeMillis())
         }
+        editor.apply()
+    }
+
+    fun isPendingClearSingleIcons(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_PENDING_CLEAR_SINGLE_ICONS, false)
+
+    fun setPendingClearSingleIcons(context: Context, clear: Boolean) {
+        val editor = getPrefs(context).edit()
+        if (clear) editor.putBoolean(KEY_PENDING_CLEAR_SINGLE_ICONS, true)
+        else editor.remove(KEY_PENDING_CLEAR_SINGLE_ICONS)
         editor.apply()
     }
 
@@ -690,6 +703,7 @@ object PreferencesHelper {
         }
         if (!keepBlacklistTracking) {
             editor.remove(KEY_SINGLE_ICON_HIDDEN)
+                .remove(KEY_PENDING_CLEAR_SINGLE_ICONS)
                 .remove(KEY_APPLIED_BLACKLIST_SLOTS)
                 .remove(KEY_APPLIED_BLACKLIST_PREFIX + "secure")
                 .remove(KEY_APPLIED_BLACKLIST_PREFIX + "system")

@@ -238,10 +238,7 @@ object UpdateNotificationHelper {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         } else {
-            val safeBrowserUrl = if (
-                downloadUrl.startsWith("https://", ignoreCase = true) ||
-                downloadUrl.startsWith("http://", ignoreCase = true)
-            ) {
+            val safeBrowserUrl = if (downloadUrl.startsWith("https://", ignoreCase = true)) {
                 downloadUrl
             } else {
                 RELEASES_FALLBACK_URL
@@ -305,6 +302,7 @@ object UpdateNotificationHelper {
             .setColor(ACCENT_COLOR)
             .setContentTitle("Downloading $latestTag…")
             .setContentText("$pct%")
+            .setContentIntent(openMainActivityPendingIntent(context))
             .setProgress(100, pct, false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

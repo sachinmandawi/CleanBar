@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -64,8 +65,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -126,12 +127,14 @@ fun AppRulesScreen(
     var isTurningOffGlobal by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
+    var toastJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     fun showToast(msg: String) {
+        toastJob?.cancel()
         toastMessage = msg
-        coroutineScope.launch {
+        toastJob = coroutineScope.launch {
             delay(2000)
-            if (toastMessage == msg) toastMessage = null
+            toastMessage = null
         }
     }
 
@@ -376,9 +379,9 @@ fun AppRulesScreen(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(32.dp)
+                                .heightIn(min = 40.dp)
                         ) {
-                            Text("Cancel", fontSize = 11.5.sp, maxLines = 1)
+                            Text("Cancel", fontSize = 12.sp, maxLines = 1)
                         }
 
                         Button(
@@ -394,9 +397,9 @@ fun AppRulesScreen(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(32.dp)
+                                .heightIn(min = 40.dp)
                         ) {
-                            Text("Clear", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text("Clear", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
@@ -757,6 +760,7 @@ private fun AppRuleRow(
     val context = LocalContext.current
     val c = AppThemePalette
 
+    val appContext = context.applicationContext
     val iconBitmap by produceState<ImageBitmap?>(
         initialValue = appIconCache.get(app.packageName),
         key1 = app.packageName
@@ -764,7 +768,7 @@ private fun AppRuleRow(
         if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
             try {
-                val drawable = context.packageManager.getApplicationIcon(app.packageName)
+                val drawable = appContext.packageManager.getApplicationIcon(app.packageName)
                 val size = 96
                 val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bmp)
@@ -798,7 +802,8 @@ private fun AppRuleRow(
             .border(1.dp, borderColor, RoundedCornerShape(16.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
+                indication = null,
+                role = Role.Switch
             ) { onCheckedChange(!selected) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -810,9 +815,10 @@ private fun AppRuleRow(
                 .background(c.surface2),
             contentAlignment = Alignment.Center
         ) {
-            if (iconBitmap != null) {
+            val bmp = iconBitmap
+            if (bmp != null) {
                 Image(
-                    bitmap = iconBitmap,
+                    bitmap = bmp,
                     contentDescription = null,
                     modifier = Modifier.size(34.dp)
                 )
@@ -851,7 +857,7 @@ private fun AppRuleRow(
 
         Switch(
             checked = selected,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = thumbOnColor,
                 checkedTrackColor = activeColor,

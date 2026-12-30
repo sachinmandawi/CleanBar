@@ -15,6 +15,7 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -32,6 +33,8 @@ object ShizukuManager {
     const val SHIZUKU_REQ_CODE = 1001
     private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
     private const val MAX_OUTPUT_CHARS = 256 * 1024
+    private const val MAX_CONCURRENT_COMMANDS = 4
+    private val commandSlots = Semaphore(MAX_CONCURRENT_COMMANDS, true)
     private val SHIZUKU_PACKAGES = listOf(
         SHIZUKU_PACKAGE,
         "af.shizuku.plus.api",
@@ -355,6 +358,9 @@ object ShizukuManager {
             return@withContext Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
 
+        if (!commandSlots.tryAcquire()) {
+            return@withContext Result.failure(IllegalStateException("Too many concurrent Shizuku commands"))
+        }
         val procRef = AtomicReference<Process?>(null)
         val cancelled = AtomicBoolean(false)
         val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
@@ -362,12 +368,14 @@ object ShizukuManager {
                 cancelled.set(true)
                 val p = procRef.get()
                 if (p != null) {
-                    try {
-                        p.destroy()
-                    } catch (_: Throwable) {
+                    processIoPool.execute {
+                        try {
+                            p.destroy()
+                        } catch (_: Throwable) {
+                        }
+                        closeQuietly(p.inputStream)
+                        closeQuietly(p.errorStream)
                     }
-                    closeQuietly(p.inputStream)
-                    closeQuietly(p.errorStream)
                 }
             }
         }
@@ -390,6 +398,7 @@ object ShizukuManager {
                 } catch (_: Throwable) {
                 }
             }
+            commandSlots.release()
         }
     }
 }

@@ -64,6 +64,7 @@ object AdsManager {
     private var rewardedLoading = false
     private var isShowingAd = false
     private var consentUpdateInFlight = false
+    private var latestConsentActivityRef: WeakReference<Activity>? = null
     private val pendingCallbacks = mutableListOf<PendingRewardRequest>()
 
     private data class PendingRewardRequest(
@@ -111,7 +112,9 @@ object AdsManager {
      */
     fun initialize(activity: Activity) = runOnMain {
         val appContext = activity.applicationContext
-        val activityRef = WeakReference(activity)
+        if (isActivityUsable(activity)) {
+            latestConsentActivityRef = WeakReference(activity)
+        }
         val consentInformation = UserMessagingPlatform.getConsentInformation(appContext)
         updatePrivacyOptionsStatus(consentInformation)
         if (consentInformation.canRequestAds()) {
@@ -130,8 +133,8 @@ object AdsManager {
             {
                 runOnMain {
                     consentUpdateInFlight = false
-                    val act = activityRef.get()
-                    if (!isActivityUsable(act)) {
+                    val act = latestConsentActivityRef?.get()?.takeIf { isActivityUsable(it) }
+                    if (act == null) {
                         updatePrivacyOptionsStatus(consentInformation)
                         if (consentInformation.canRequestAds()) {
                             initializeMobileAds(appContext)
@@ -140,7 +143,8 @@ object AdsManager {
                         }
                         return@runOnMain
                     }
-                    UserMessagingPlatform.loadAndShowConsentFormIfRequired(act!!) { formError ->
+                    pausePendingTimeouts()
+                    UserMessagingPlatform.loadAndShowConsentFormIfRequired(act) { formError ->
                         runOnMain {
                             if (formError != null) {
                                 AppLogger.w(
@@ -150,6 +154,7 @@ object AdsManager {
                             }
                             updatePrivacyOptionsStatus(consentInformation)
                             if (consentInformation.canRequestAds()) {
+                                restartPendingTimeouts()
                                 initializeMobileAds(appContext)
                             } else {
                                 handleConsentWithdrawn()
@@ -270,38 +275,45 @@ object AdsManager {
         }
         if (rewardedLoading) return@runOnMain
         rewardedLoading = true
-        RewardedAd.load(
-            appContext,
-            rewardedAdUnitId,
-            AdRequest.Builder().build(),
-            object : RewardedAdLoadCallback() {
-                override fun onAdLoaded(ad: RewardedAd) {
-                    runOnMain {
-                        rewardedLoading = false
-                        val consentInfo = UserMessagingPlatform.getConsentInformation(appContext)
-                        if (!consentInfo.canRequestAds()) {
-                            handleConsentWithdrawn()
-                            return@runOnMain
+        try {
+            RewardedAd.load(
+                appContext,
+                rewardedAdUnitId,
+                AdRequest.Builder().build(),
+                object : RewardedAdLoadCallback() {
+                    override fun onAdLoaded(ad: RewardedAd) {
+                        runOnMain {
+                            rewardedLoading = false
+                            val consentInfo = UserMessagingPlatform.getConsentInformation(appContext)
+                            if (!consentInfo.canRequestAds()) {
+                                handleConsentWithdrawn()
+                                return@runOnMain
+                            }
+                            rewardedAd = ad
+                            rewardedLoadedAtMs = SystemClock.elapsedRealtime()
+                            dispatchPendingLoaded()
                         }
-                        rewardedAd = ad
-                        rewardedLoadedAtMs = SystemClock.elapsedRealtime()
-                        dispatchPendingLoaded()
                     }
-                }
 
-                override fun onAdFailedToLoad(error: LoadAdError) {
-                    runOnMain {
-                        rewardedLoading = false
-                        clearAdCache()
-                        AppLogger.w(
-                            "AdsManager",
-                            "Rewarded failed to load (${error.code}): ${error.message}"
-                        )
-                        dispatchPendingFailure(error.message.ifBlank { "Ad unavailable right now." })
+                    override fun onAdFailedToLoad(error: LoadAdError) {
+                        runOnMain {
+                            rewardedLoading = false
+                            clearAdCache()
+                            AppLogger.w(
+                                "AdsManager",
+                                "Rewarded failed to load (${error.code}): ${error.message}"
+                            )
+                            dispatchPendingFailure(error.message.ifBlank { "Ad unavailable right now." })
+                        }
                     }
                 }
-            }
-        )
+            )
+        } catch (t: Throwable) {
+            rewardedLoading = false
+            clearAdCache()
+            AppLogger.w("AdsManager", "RewardedAd.load() threw", t)
+            dispatchPendingFailure("Ad could not be loaded on this device.")
+        }
     }
 
     /**
@@ -326,6 +338,7 @@ object AdsManager {
                 onUnavailable("Please reopen the app and try again.")
                 return@runOnMain
             }
+            latestConsentActivityRef = WeakReference(activity)
             if (isShowingAd) {
                 onLoadingChanged(false)
                 onUnavailable("An ad is already open.")
@@ -379,16 +392,19 @@ object AdsManager {
                                 dispatchPendingLoaded()
                                 return@runOnMain
                             }
-                            val act = activityRef.get()
-                            if (!isActivityUsable(act)) {
+                            val act = latestConsentActivityRef?.get()?.takeIf { isActivityUsable(it) }
+                                ?: activityRef.get()?.takeIf { isActivityUsable(it) }
+                            if (act == null) {
                                 failPendingById(requestId, "Please reopen the app and try again.")
                                 return@runOnMain
                             }
-                            UserMessagingPlatform.loadAndShowConsentFormIfRequired(act!!) { formError ->
+                            pausePendingTimeouts()
+                            UserMessagingPlatform.loadAndShowConsentFormIfRequired(act) { formError ->
                                 runOnMain {
                                     updatePrivacyOptionsStatus(consentInfo)
                                     if (pendingCallbacks.none { it.id == requestId }) return@runOnMain
                                     if (consentInfo.canRequestAds()) {
+                                        restartPendingTimeouts()
                                         val readyAfterForm = getFreshRewardedAd()
                                         if (readyAfterForm != null) {
                                             dispatchPendingLoaded()
@@ -439,6 +455,24 @@ object AdsManager {
         req.timeoutRunnable = timeout
         pendingCallbacks.add(req)
         mainHandler.postDelayed(timeout, LOAD_TIMEOUT_MS)
+    }
+
+    private fun pausePendingTimeouts() {
+        pendingCallbacks.forEach { req ->
+            req.timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+            req.timeoutRunnable = null
+        }
+    }
+
+    private fun restartPendingTimeouts() {
+        pendingCallbacks.forEach { req ->
+            req.timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+            val timeout = Runnable {
+                failPendingById(req.id, "Ad took too long to load. Please try again.")
+            }
+            req.timeoutRunnable = timeout
+            mainHandler.postDelayed(timeout, LOAD_TIMEOUT_MS)
+        }
     }
 
     private fun removePendingById(requestId: Long): PendingRewardRequest? {

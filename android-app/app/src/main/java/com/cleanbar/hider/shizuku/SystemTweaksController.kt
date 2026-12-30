@@ -12,6 +12,8 @@ object SystemTweaksController {
 
     private val batteryMutex = Mutex()
     private val animMutex = Mutex()
+    private var batteryWriteEpoch = 0L
+    private var animWriteEpoch = 0L
 
     const val KEY_WINDOW_SCALE = "window_animation_scale"
     const val KEY_TRANSITION_SCALE = "transition_animation_scale"
@@ -151,6 +153,7 @@ object SystemTweaksController {
             AppLogger.i("SystemTweaksController", "Applying battery spoof: $safeLevel% (charging=$charging)")
             val res = ShizukuManager.executeCommand(cmd)
             if (res.isSuccess) {
+                batteryWriteEpoch++
                 PreferencesHelper.setBatterySpoofEnabled(context, true)
                 PreferencesHelper.setBatterySpoofLevel(context, safeLevel)
                 PreferencesHelper.setBatterySpoofCharging(context, charging)
@@ -170,6 +173,7 @@ object SystemTweaksController {
             AppLogger.i("SystemTweaksController", "Resetting battery service to real hardware state")
             val res = ShizukuManager.executeCommand(buildBatteryResetCommand())
             if (res.isSuccess) {
+                batteryWriteEpoch++
                 if (context != null) {
                     ScheduleHelper.cancelBatteryResetTimer(context)
                     PreferencesHelper.clearBatterySpoofState(context)
@@ -183,12 +187,13 @@ object SystemTweaksController {
 
     suspend fun readBatteryState(context: Context? = null): BatterySpoofState? {
         if (!ShizukuManager.hasPermission()) return null
+        val epochBefore = batteryMutex.withLock { batteryWriteEpoch }
         val res = ShizukuManager.executeCommand("dumpsys battery 2>/dev/null || true", timeoutSeconds = 4L)
         val raw = res.getOrNull() ?: return null
         val parsed = parseBatteryDump(raw) ?: return null
         if (context != null) {
             batteryMutex.withLock {
-                if (!parsed.isSpoofed && PreferencesHelper.isBatterySpoofEnabled(context)) {
+                if (batteryWriteEpoch == epochBefore && !parsed.isSpoofed && PreferencesHelper.isBatterySpoofEnabled(context)) {
                     ScheduleHelper.cancelBatteryResetTimer(context)
                     PreferencesHelper.clearBatterySpoofState(context)
                 }
@@ -213,6 +218,7 @@ object SystemTweaksController {
             AppLogger.i("SystemTweaksController", "Setting $settingKey=${formatScaleArg(safeScale)}")
             val res = ShizukuManager.executeCommand(cmd)
             if (res.isSuccess) {
+                animWriteEpoch++
                 if (context != null) {
                     PreferencesHelper.setCachedAnimationScale(context, settingKey, safeScale)
                 }
@@ -232,6 +238,7 @@ object SystemTweaksController {
             AppLogger.i("SystemTweaksController", "Resetting all animation scales to 1x")
             val res = ShizukuManager.executeCommand(buildResetAnimationScalesCommand())
             if (res.isSuccess) {
+                animWriteEpoch++
                 if (context != null) {
                     PreferencesHelper.setCachedAnimationScales(context, 1f, 1f, 1f)
                 }
@@ -244,6 +251,7 @@ object SystemTweaksController {
 
     suspend fun readAnimationScales(context: Context? = null): AnimationScalesState? {
         if (!ShizukuManager.hasPermission()) return null
+        val epochBefore = animMutex.withLock { animWriteEpoch }
         val script = "echo \"===W===\"; settings get global $KEY_WINDOW_SCALE 2>/dev/null; " +
             "echo \"===T===\"; settings get global $KEY_TRANSITION_SCALE 2>/dev/null; " +
             "echo \"===A===\"; settings get global $KEY_ANIMATOR_SCALE 2>/dev/null"
@@ -252,12 +260,14 @@ object SystemTweaksController {
         val parsed = parseAnimationScalesDump(raw) ?: return null
         if (context != null) {
             animMutex.withLock {
-                PreferencesHelper.setCachedAnimationScales(
-                    context,
-                    parsed.window,
-                    parsed.transition,
-                    parsed.animator
-                )
+                if (animWriteEpoch == epochBefore) {
+                    PreferencesHelper.setCachedAnimationScales(
+                        context,
+                        parsed.window,
+                        parsed.transition,
+                        parsed.animator
+                    )
+                }
             }
         }
         return parsed

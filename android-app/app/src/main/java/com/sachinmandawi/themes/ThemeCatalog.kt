@@ -256,7 +256,7 @@ object ThemeCatalog {
             primary = 0xFFD97706, secondary = 0xFFB45309, tertiary = 0xFF8B5CF6,
             success = 0xFF16A34A, warning = 0xFFD97706, danger = 0xFFDC2626, info = 0xFF3B82F6,
             codeBg = 0xFF1E1E1C, syntaxKeyword = 0xFFC678DD, syntaxString = 0xFF98C379, syntaxFunction = 0xFF61AFEF,
-            onPrimaryOverride = 0xFFFFFFFF, userBubbleOverride = 0xFFE8EAED, borderOverride = 0xFFE5E7EB
+            userBubbleOverride = 0xFFE8EAED, borderOverride = 0xFFE5E7EB
         ),
         seeded(
             id = "lavender", name = "Lavender", about = "Soft lilac with a violet accent",
@@ -556,7 +556,7 @@ object ThemeCatalog {
             primary = 0xFFD97706, secondary = 0xFFB45309, tertiary = 0xFF8B5CF6,
             success = 0xFF16A34A, warning = 0xFFD97706, danger = 0xFFDC2626, info = 0xFF3B82F6,
             codeBg = 0xFF1E1E1C, syntaxKeyword = 0xFFC678DD, syntaxString = 0xFF98C379, syntaxFunction = 0xFF61AFEF,
-            onPrimaryOverride = 0xFFFFFFFF, userBubbleOverride = 0xFF32312D, borderOverride = 0xFF34332F
+            userBubbleOverride = 0xFF32312D, borderOverride = 0xFF34332F
         ),
         seeded(
             id = "mocha", name = "Mocha", about = "Cozy pastel dark: lavender, pink and sky on deep cocoa-blue",

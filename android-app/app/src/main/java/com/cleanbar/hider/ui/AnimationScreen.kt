@@ -76,12 +76,14 @@ fun AnimationScreen(
     val resetEpoch by PreferencesHelper.resetEpoch.collectAsState()
 
     var toastMessage by remember { mutableStateOf<String?>(null) }
+    var toastJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     fun showToast(msg: String) {
+        toastJob?.cancel()
         toastMessage = msg
-        coroutineScope.launch {
+        toastJob = coroutineScope.launch {
             delay(2000)
-            if (toastMessage == msg) toastMessage = null
+            toastMessage = null
         }
     }
 
@@ -97,6 +99,25 @@ fun AnimationScreen(
             windowScale = PreferencesHelper.getCachedAnimationScale(context, SystemTweaksController.KEY_WINDOW_SCALE)
             transitionScale = PreferencesHelper.getCachedAnimationScale(context, SystemTweaksController.KEY_TRANSITION_SCALE)
             animatorScale = PreferencesHelper.getCachedAnimationScale(context, SystemTweaksController.KEY_ANIMATOR_SCALE)
+        }
+    }
+
+    suspend fun rollbackScaleForKey(key: String, myKeyGen: Int) {
+        val state = SystemTweaksController.readAnimationScales(context)
+        if (keyGenerations[key] != myKeyGen) return
+        val restored = when (key) {
+            SystemTweaksController.KEY_WINDOW_SCALE -> state?.window
+                ?: PreferencesHelper.getCachedAnimationScale(context, key)
+            SystemTweaksController.KEY_TRANSITION_SCALE -> state?.transition
+                ?: PreferencesHelper.getCachedAnimationScale(context, key)
+            SystemTweaksController.KEY_ANIMATOR_SCALE -> state?.animator
+                ?: PreferencesHelper.getCachedAnimationScale(context, key)
+            else -> null
+        }
+        when (key) {
+            SystemTweaksController.KEY_WINDOW_SCALE -> windowScale = restored
+            SystemTweaksController.KEY_TRANSITION_SCALE -> transitionScale = restored
+            SystemTweaksController.KEY_ANIMATOR_SCALE -> animatorScale = restored
         }
     }
 
@@ -120,9 +141,7 @@ fun AnimationScreen(
                 if (res.isSuccess) {
                     showToast("$label: ${SystemTweaksController.formatScaleLabel(value)}")
                 } else {
-                    if (keyGenerations[key] == myKeyGen) {
-                        syncScales()
-                    }
+                    rollbackScaleForKey(key, myKeyGen)
                     showToast(res.exceptionOrNull()?.message ?: "Failed to update scale")
                 }
             }

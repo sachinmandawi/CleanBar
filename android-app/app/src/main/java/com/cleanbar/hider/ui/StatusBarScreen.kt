@@ -84,8 +84,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -174,7 +174,6 @@ fun StatusBarScreen(
     var singleExpanded by remember { mutableStateOf(PreferencesHelper.isSingleIconExpanded(context)) }
     val singleSupported = remember { PreferencesHelper.isSingleIconHideSupported() }
     val singleIconMutex = remember { Mutex() }
-    val externalRefreshMutex = remember { Mutex() }
     val resetEpoch by PreferencesHelper.resetEpoch.collectAsState()
     // Slots hidden by other apps/settings (e.g. QuickStar): auto-synced from
     // the real blacklist so the UI reflects the actual hidden state.
@@ -182,9 +181,13 @@ fun StatusBarScreen(
     var externalDialogItem by remember { mutableStateOf<SingleIconItem?>(null) }
 
     fun refreshExternalHidden() {
-        if (!singleSupported || !ShizukuManager.hasPermission()) return
+        if (!singleSupported) return
+        if (!ShizukuManager.hasPermission()) {
+            externalHidden = emptySet()
+            return
+        }
         coroutineScope.launch {
-            externalRefreshMutex.withLock {
+            singleIconMutex.withLock {
                 ImmersiveController.currentBlacklistSlots()?.let { externalHidden = it - singleHidden }
             }
         }
@@ -230,12 +233,16 @@ fun StatusBarScreen(
 
     var editingTimeTarget by remember { mutableStateOf<String?>(null) } // "hide" | "show" | null
     var toastMessage by remember { mutableStateOf<String?>(null) }
+    var toastJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var pendingGroupReapply by remember { mutableStateOf(false) }
+    var visibilityGen by remember { mutableIntStateOf(0) }
 
     fun showToast(msg: String) {
+        toastJob?.cancel()
         toastMessage = msg
-        coroutineScope.launch {
+        toastJob = coroutineScope.launch {
             delay(2400)
-            if (toastMessage == msg) toastMessage = null
+            toastMessage = null
         }
     }
 
@@ -338,11 +345,15 @@ fun StatusBarScreen(
      * switch, or a quiet re-apply after an icon-group toggle changes.
      */
     fun applyVisibility(wantHidden: Boolean, announce: Boolean = true, successToast: String? = null) {
-        if (isProcessing) return
+        if (isProcessing) {
+            if (wantHidden) pendingGroupReapply = true
+            return
+        }
         if (!ensureShizukuReady(context, onRefreshStatus, onRequestPermission, ::showToast)) {
             return
         }
         isProcessing = true
+        visibilityGen++
         coroutineScope.launch {
             try {
                 val prevHidden = PreferencesHelper.isTargetHidden(context)
@@ -409,6 +420,10 @@ fun StatusBarScreen(
                 updateQsTile()
             } finally {
                 isProcessing = false
+                if (pendingGroupReapply) {
+                    pendingGroupReapply = false
+                    applyVisibility(wantHidden = true, announce = false)
+                }
             }
         }
     }
@@ -479,13 +494,16 @@ fun StatusBarScreen(
                 reloadFromPrefs()
                 refreshExternalHidden()
                 coroutineScope.launch {
+                    val genBefore = visibilityGen
                     if (!isProcessing) {
                         val liveHidden = if (PreferencesHelper.isAppRulesActive(context)) {
                             PreferencesHelper.isTargetHidden(context)
                         } else {
                             ImmersiveController.isCurrentlyHidden(context)
                         }
-                        if (!isProcessing && isHidden != liveHidden) isHidden = liveHidden
+                        if (!isProcessing && visibilityGen == genBefore && isHidden != liveHidden) {
+                            isHidden = liveHidden
+                        }
                     }
                 }
             }
@@ -527,6 +545,7 @@ fun StatusBarScreen(
                     showToast("Hide and Show times must differ")
                 } else {
                     persistSchedule(true)
+                    if (schedEnabled) enforceScheduleOnEnable()
                 }
                 editingTimeTarget = null
             }
@@ -1130,7 +1149,8 @@ private fun NestedIconGroupRow(
             .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
+                indication = null,
+                role = Role.Switch
             ) { onCheckedChange(!checked) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1181,7 +1201,7 @@ private fun NestedIconGroupRow(
 
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
             modifier = Modifier.scale(0.84f),
             colors = SwitchDefaults.colors(
                 checkedThumbColor = thumbOnColor,

@@ -232,7 +232,7 @@ private fun ModeCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp, horizontal = 6.dp),
+                .padding(vertical = 12.dp, horizontal = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -334,7 +334,7 @@ fun ThemePreviewCard(
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth(if (locked) 0.58f else 0.66f)
+                    .fillMaxWidth(if (locked) 0.54f else 0.66f)
                     .clip(RoundedCornerShape(8.dp))
                     .background(spec.cardColor)
                     .padding(7.dp),
@@ -397,7 +397,8 @@ fun ThemePreviewCard(
                         text = "Ad",
                         color = Color.White,
                         fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
             } else if (spec.isDefault || spec.hasArt) {

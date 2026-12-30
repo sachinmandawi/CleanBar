@@ -143,7 +143,7 @@ class ScheduleReceiver : BroadcastReceiver() {
                                         AppLogger.w("ScheduleReceiver", "KeepAliveService start failed after scheduled hide")
                                     }
                                 } else {
-                                    KeepAliveService.stopIfNotNeeded(appContext, markVisible = true)
+                                    KeepAliveService.stopIfNotNeeded(appContext, markVisible = true, allowStart = fgsAllowed)
                                 }
                             } else {
                                 PreferencesHelper.setPendingTargetHidden(appContext, true)
@@ -172,7 +172,7 @@ class ScheduleReceiver : BroadcastReceiver() {
                             val res = ImmersiveController.resetToDefault(appContext)
                             if (res.isSuccess) {
                                 PreferencesHelper.setPendingTargetHidden(appContext, null)
-                                KeepAliveService.stopIfNotNeeded(appContext, markVisible = true)
+                                KeepAliveService.stopIfNotNeeded(appContext, markVisible = true, allowStart = fgsAllowed)
                             } else {
                                 PreferencesHelper.setPendingTargetHidden(appContext, false)
                                 if (fgsAllowed) {
@@ -210,6 +210,13 @@ class ScheduleReceiver : BroadcastReceiver() {
                 }
                 if (completed == null) {
                     PreferencesHelper.setPendingTargetHidden(appContext, shouldHide)
+                    if (fgsAllowed) {
+                        KeepAliveService.startWithRetry(
+                            appContext,
+                            skipInitialReapply = true,
+                            syncAppRules = PreferencesHelper.isAppRulesActive(appContext)
+                        )
+                    }
                     AppLogger.w("ScheduleReceiver", "Scheduled action timed out for $action; kept pending=$shouldHide")
                 }
             } catch (e: Throwable) {

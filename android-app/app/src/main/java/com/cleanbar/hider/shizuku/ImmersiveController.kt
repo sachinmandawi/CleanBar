@@ -151,7 +151,7 @@ object ImmersiveController {
         previousOwnedBlacklists: Map<String, Set<String>> = emptyMap(),
         singleIconSlots: Set<String> = emptySet()
     ): String {
-        val parts = mutableListOf<String>()
+        val parts = mutableListOf("_rc=0")
 
         if (exitDemo) {
             parts.add("am broadcast -a com.android.systemui.demo -e command exit >/dev/null 2>&1 || true")
@@ -162,7 +162,7 @@ object ImmersiveController {
         }
 
         val disableArg = buildDisableFlagArg(hideClock, hideSystemIcons, hideNotificationIcons)
-        parts.add("cmd statusbar send-disable-flag $disableArg")
+        parts.add("cmd statusbar send-disable-flag $disableArg || _rc=1")
 
         // Immersive policy hides the WHOLE bar, so it only applies when every
         // group is hidden. Partial hides rely on the granular flags alone
@@ -172,7 +172,7 @@ object ImmersiveController {
             if (refreshPolicy) {
                 parts.add("settings put global policy_control \"\" >/dev/null 2>&1 || true")
             }
-            parts.add("settings put global policy_control immersive.status=*")
+            parts.add("settings put global policy_control immersive.status=* || _rc=1")
         } else {
             parts.add("settings put global policy_control \"\" >/dev/null 2>&1 || true")
         }
@@ -182,9 +182,6 @@ object ImmersiveController {
         // absent) omit that namespace entirely instead of deleting or
         // overwriting a possibly user-owned list (QuickStar) blind.
         if (existingBlacklists != null) {
-            // Merge-remove per namespace: preserve user/QuickStar slots,
-            // drop only slots CleanBar applied on a previous hide in that
-            // namespace, then add this hide's slots.
             val ownedNow = ownedBlacklistSlotsForHide(hideClock, keepIconsInShade)
             for (ns in listOf("secure", "system", "global")) {
                 val raw = existingBlacklists[ns] ?: continue
@@ -195,11 +192,12 @@ object ImmersiveController {
                 if (target.isEmpty()) {
                     parts.add("settings delete $ns icon_blacklist >/dev/null 2>&1 || true")
                 } else {
-                    parts.add("settings put $ns icon_blacklist \"${buildBlacklistString(target)}\"")
+                    parts.add("settings put $ns icon_blacklist \"${buildBlacklistString(target)}\" || _rc=1")
                 }
             }
         }
 
+        parts.add("exit \$_rc")
         return parts.joinToString("; ")
     }
 
@@ -210,20 +208,17 @@ object ImmersiveController {
     ): String {
         val parts = mutableListOf(
             "_rc=0",
-            "settings put global policy_control \"\" >/dev/null 2>&1 || _rc=1",
-            "settings delete global policy_control >/dev/null 2>&1 || _rc=1"
+            "settings put global policy_control \"\" >/dev/null 2>&1 || true",
+            "settings delete global policy_control || _rc=1"
         )
         // Fail-closed: unreadable lists (null map / absent namespace key)
         // are left untouched; policy + disable flags still reset below.
         if (existingBlacklists != null) {
-            // Remove only CleanBar-owned slots per namespace; user entries stay.
             for (ns in listOf("secure", "system", "global")) {
                 val raw = existingBlacklists[ns] ?: continue
                 val owned = resolveOwnedBlacklistSlotsForNamespace(
                     ownedSlotsByNamespace[ns] ?: emptySet(), raw
                 )
-                // Global restore removes CleanBar group slots but keeps the
-                // user's per-icon choices applied.
                 val remaining = remainingBlacklistSlots(raw, owned) + singleIconSlots
                 if (remaining.isEmpty()) {
                     parts.add("settings delete $ns icon_blacklist >/dev/null 2>&1 || true")
@@ -259,10 +254,11 @@ object ImmersiveController {
             if (target.isEmpty()) {
                 parts.add("settings delete $ns icon_blacklist >/dev/null 2>&1 || true")
             } else {
-                parts.add("settings put $ns icon_blacklist \"${buildBlacklistString(target)}\"")
+                parts.add("settings put $ns icon_blacklist \"${buildBlacklistString(target)}\" || _rc=1")
             }
         }
-        return parts.joinToString("; ")
+        if (parts.isEmpty()) return ""
+        return (listOf("_rc=0") + parts + listOf("exit \$_rc")).joinToString("; ")
     }
 
     /**
@@ -288,10 +284,11 @@ object ImmersiveController {
             if (target.isEmpty()) {
                 parts.add("settings delete $ns icon_blacklist >/dev/null 2>&1 || true")
             } else {
-                parts.add("settings put $ns icon_blacklist \"${buildBlacklistString(target)}\"")
+                parts.add("settings put $ns icon_blacklist \"${buildBlacklistString(target)}\" || _rc=1")
             }
         }
-        return parts.joinToString("; ")
+        if (parts.isEmpty()) return ""
+        return (listOf("_rc=0") + parts + listOf("exit \$_rc")).joinToString("; ")
     }
 
     internal fun parseDisabledMask(dumpsysOutput: String): Int {

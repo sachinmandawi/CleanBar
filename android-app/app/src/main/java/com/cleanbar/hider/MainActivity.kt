@@ -32,7 +32,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.cleanbar.hider.shizuku.ShizukuManager
-import com.cleanbar.hider.shizuku.ShizukuPermissionRequestResult
 import com.cleanbar.hider.util.AppLogger
 import com.cleanbar.hider.util.UpdateChecker
 import com.cleanbar.hider.util.UpdateNotificationHelper
@@ -147,8 +146,8 @@ class MainActivity : ComponentActivity() {
         UpdateNotificationHelper.schedulePeriodicCheck(applicationContext)
 
         setContent {
-            val themePrefs = remember { ThemePreferences(applicationContext) }
-            val unlockManager = remember { com.cleanbar.hider.ads.ThemeUnlockManager(applicationContext) }
+            val themePrefs = remember { ThemePreferences.getInstance(applicationContext) }
+            val unlockManager = remember { com.cleanbar.hider.ads.ThemeUnlockManager.getInstance(applicationContext) }
             val rawSelection by themePrefs.selection.collectAsState()
             val unlockedIds by unlockManager.unlockedIds.collectAsState()
             val selection = com.cleanbar.hider.ads.ThemeUnlockRules.resolveSafeSelection(

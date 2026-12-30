@@ -69,7 +69,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cleanbar.hider.shizuku.ShizukuManager
-import com.cleanbar.hider.shizuku.ShizukuPermissionRequestResult
 import com.sachinmandawi.themes.AppThemeMeta
 import com.sachinmandawi.themes.AppThemePalette
 import com.sachinmandawi.themes.themeScreenWallpaper
@@ -577,6 +576,7 @@ fun CleanBarBottomToast(
     ) {
         Box(
             modifier = Modifier
+                .padding(horizontal = 16.dp)
                 .clip(RoundedCornerShape(24.dp))
                 .background(c.surface2)
                 .border(1.dp, c.line, RoundedCornerShape(24.dp))
