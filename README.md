@@ -189,3 +189,5 @@ CleanBar is free and open source. If it helped you, consider supporting my work 
   <br />
   <a href="https://buymeacoffee.com/smandavi202"><img src="https://img.shields.io/badge/Buy_Me_A_Coffee-Support_My_Work-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Support on Buy Me a Coffee" /></a>
 </div>
+<p align="center"><b>UPI (India):</b> <code>darkcaptain@ybl</code> &nbsp;•&nbsp; <b>Binance Pay ID (Global):</b> <code>1138545342</code></p>
+
