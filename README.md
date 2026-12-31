@@ -67,7 +67,7 @@ CleanBar is organized into **4 focused tabs** — `Status Bar`, `Battery %`, `An
 - 🚫 **Zero Auto-Ads:** No banner ads and no automatic interstitial popups. All core CleanBar features remain 100% free.
 - 🔐 **Dedicated Permissions Subpage:** Live `x/3` counter badge with clean toggles for **Shizuku Permission**, **Battery Optimization**, and **Exact Alarms**.
 - 📋 **Diagnostic Logs & 1-Tap Reset:** Monospace log viewer with copy, share, and clear, plus **Restore All Defaults** to safely revert every flag and setting before uninstalling.
-- 🔒 **Privacy & Consent:** Live **[Privacy Policy](https://sachinmandawi.com/cleanbar-privacy/)** ([`PRIVACY_POLICY.md`](PRIVACY_POLICY.md)), `app-ads.txt`, and Google UMP consent (**Settings → Ad Privacy Choices** where required).
+- 🔒 **Privacy & Consent:** Live **[Privacy Policy](https://sachinmandawi.github.io/cleanbar-privacy/)** ([`PRIVACY_POLICY.md`](PRIVACY_POLICY.md)), `app-ads.txt`, and Google UMP consent (**Settings → Ad Privacy Choices** where required).
 - 🚀 **In-App Updater & 12h Update Alerts:** Current version pill on **Check for Updates**, smooth download spinner even when animations are off (`0x`), plus optional silent **12-hour direct update notifications** (`Update Now` / `Later` → `Downloading` → `Install`, no release notes clutter).
 - ↔️ **Swipe Tab Navigation:** Smooth left/right `HorizontalPager` swipe across all 4 tabs with polished Back navigation.
 - 🖌️ **Adaptive & Themed Launcher Icon:** Crisp `108×108` `#3 Face + Icons` adaptive vector icon with Android 13+ `<monochrome>` themed-icon support.
@@ -120,7 +120,7 @@ settings delete secure icon_blacklist
 - **Themes Gallery & Home Pill:** Added top-right **`Themes X/44`** pill on Home, locked mode/theme badges, live unlocked counter, opt-in unlock preview dialog with inline error feedback, and Android 12+ gating for Material You.
 - **Shizuku Permission Popup Fix:** Added typed permission request diagnostics and a **2.2s no-popup / denied fallback dialog** guiding Xiaomi/HyperOS users to authorize CleanBar inside Shizuku.
 - **2-Pass A-to-Z Audit Fixes:** Fixed `AdsManager` retry deadlock, timeout pausing during UMP consent form, `MainActivity` recreation reward sync, Auto-Backup allowlist (`cleanbar_theme_unlocks.xml` & `app_theme_prefs.xml`), `ImmersiveController` shell exit codes, `KeepAliveService` FGS/race fixes, `BootReceiver`/`ScheduleReceiver` ANR timeouts, `UpdateChecker` off-main cancel & version parsing, offline Restore All Defaults handling, async `LruCache` app icons, and TalkBack switch accessibility.
-- **Streamlined UI:** Removed seasonal header overlays, JSON **Backup & Restore**, and the Settings **Donate** card. Updated **[Privacy Policy](https://sachinmandawi.com/cleanbar-privacy/)** and Google UMP consent (**Settings → Ad Privacy Choices**).
+- **Streamlined UI:** Removed seasonal header overlays, JSON **Backup & Restore**, and the Settings **Donate** card. Updated **[Privacy Policy](https://sachinmandawi.github.io/cleanbar-privacy/)** and Google UMP consent (**Settings → Ad Privacy Choices**).
 
 ### Recent Releases (`v1.14.1 – v1.14.7`)
 - **v1.14.7:** Hardened update notification checks (`POST_NOTIFICATIONS` + channel importance), separate 12h/24h timestamps, `goAsync()` guards, strict HTTPS `.apk` validation, and `Shizuku.isPreV11()` safety wrapper.
@@ -176,7 +176,7 @@ Developed with ❤️ by <b>Sachin Mandawi</b>
 ## 👤 Author
 
 **Sachin Mandawi** — *Software & Android Developer*
-- 🌐 **Official Website & Portfolio:** [https://sachinmandawi.com](https://sachinmandawi.com)
+- 🌐 **Official Website & Portfolio:** [https://sachinmandawi.github.io](https://sachinmandawi.github.io)
 - 💻 **GitHub:** [@sachinmandawi](https://github.com/sachinmandawi)
 - 📷 **Instagram:** [@sachinmandawi](https://www.instagram.com/sachinmandawi)
 - 📌 **Pinterest:** [in.pinterest.com/sachinmandawi](https://in.pinterest.com/sachinmandawi/)

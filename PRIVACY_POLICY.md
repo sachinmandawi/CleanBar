@@ -3,7 +3,7 @@
 - **App / Package:** CleanBar (`com.cleanbar.hider`)
 - **Developer:** Sachin Mandawi
 - **Effective Date:** December 30, 2026
-- **Live URL:** https://sachinmandawi.com/cleanbar-privacy/
+- **Live URL:** https://sachinmandawi.github.io/cleanbar-privacy/
 - **Contact:** sachinmandawi@gmail.com
 
 ## Overview

@@ -28,10 +28,10 @@ Age Rating / Content Rating:
 Everyone / All Ages (No violence, no mature content, no user-generated content)
 
 Privacy Policy URL:
-https://sachinmandawi.com/cleanbar-privacy/
+https://sachinmandawi.github.io/cleanbar-privacy/
 
 Official Website:
-https://sachinmandawi.com
+https://sachinmandawi.github.io
 
 Support / Developer Email:
 sachinmandawi@gmail.com
@@ -88,7 +88,7 @@ To test status bar hiding, battery display spoofing, and animation controls:
 1. Install and start Shizuku via Wireless Debugging (standard Android ADB API).
 2. Open CleanBar and grant Shizuku permission when prompted (if HyperOS suppresses the popup, enable "Display pop-up windows while running in the background" for Shizuku or authorize CleanBar inside Shizuku -> Authorized applications).
 Note: On Xiaomi HyperOS devices, Global Hide Status Bar, Battery Spoof, and Animation Scales work fully; Android's individual icon blacklist may be restricted by the ROM, which the app gracefully indicates in-UI.
-Privacy Policy: https://sachinmandawi.com/cleanbar-privacy/
+Privacy Policy: https://sachinmandawi.github.io/cleanbar-privacy/
 Ads: Strictly optional rewarded video ads only — no banners and no automatic interstitials. Users may tap a locked theme in the Themes gallery and choose "Watch Ad" to unlock it permanently.
 
 ----------------------------------------------------------------
@@ -106,6 +106,6 @@ AFTER GETAPPS APPROVES CLEANBAR — LINK IN ADMOB
 1. Copy your live Xiaomi GetApps listing URL.
 2. Open AdMob -> Apps -> CleanBar -> App settings -> App store details.
 3. Link the Xiaomi GetApps store listing (package: com.cleanbar.hider).
-4. AdMob already sees https://sachinmandawi.com/app-ads.txt (HTTP 200).
+4. AdMob already sees https://sachinmandawi.github.io/app-ads.txt (HTTP 200).
 5. Publish a GDPR form in AdMob -> Privacy & messaging -> European regulations
-   using Privacy Policy URL: https://sachinmandawi.com/cleanbar-privacy/
+   using Privacy Policy URL: https://sachinmandawi.github.io/cleanbar-privacy/
