@@ -81,7 +81,7 @@ CleanBar is organized into **4 focused tabs** — `Status Bar`, `Battery %`, `An
 2. Start Shizuku using **Wireless Debugging** (Android 11+) or via ADB on a PC.
 
 ### 2. Install CleanBar
-1. Download the latest **`CleanBar-v1.15.0.apk`** (~3.3 MB with AdMob rewarded SDK) from **[GitHub Releases](https://github.com/sachinmandawi/CleanBar/releases/latest)**.
+1. Download the latest **`CleanBar-v1.15.1.apk`** (~3.3 MB with AdMob rewarded SDK) from **[GitHub Releases](https://github.com/sachinmandawi/CleanBar/releases/latest)**.
 2. Install the APK on your Android device (`Android 8.0+` / API 26+).
 
 ### 3. Grant Permissions & Toggle
