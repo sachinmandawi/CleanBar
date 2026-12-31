@@ -99,7 +99,7 @@ import kotlinx.coroutines.withContext
 
 private const val GITHUB_REPO_URL = "https://github.com/sachinmandawi/CleanBar"
 private const val GITHUB_ISSUES_URL = "https://github.com/sachinmandawi/CleanBar/issues"
-private const val PRIVACY_POLICY_URL = "https://sachinmandawi.com/cleanbar-privacy/"
+private const val PRIVACY_POLICY_URL = "https://sachinmandawi.github.io/cleanbar-privacy/"
 private const val NETCORDON_REPO_URL = "https://github.com/sachinmandawi/NetCordon"
 private const val NOTISPOOL_REPO_URL = "https://github.com/sachinmandawi/Notispool"
 
