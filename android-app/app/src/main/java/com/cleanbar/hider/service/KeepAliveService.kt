@@ -160,6 +160,16 @@ class KeepAliveService : Service() {
             hasPendingTransition: Boolean
         ): Boolean = !cleanupFailed && !shouldKeepAlive && !hasPendingTransition
 
+        internal fun shouldRevealOnLockScreen(
+            featureEnabled: Boolean,
+            canActNow: Boolean
+        ): Boolean = featureEnabled && canActNow
+
+        internal fun shouldSkipReapplyForLockScreen(
+            featureEnabled: Boolean,
+            isKeyguardLocked: Boolean
+        ): Boolean = featureEnabled && isKeyguardLocked
+
         /**
          * Stops KeepAliveService only when no active App Rules require it.
          * Always sets targetHidden=false when [markVisible] is true.
@@ -199,6 +209,7 @@ class KeepAliveService : Service() {
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(Dispatchers.Main + serviceJob)
     private var reapplyJob: Job? = null
+    private var lockScreenJob: Job? = null
     private var shadeWatcherJob: Job? = null
     private var periodicJob: Job? = null
     private var appRuleJob: Job? = null
@@ -206,6 +217,7 @@ class KeepAliveService : Service() {
     private var isBinderListenerRegistered = false
 
     @Volatile private var wasShadeOpen = false
+    @Volatile private var revealedForLockScreen = false
     @Volatile private var lastConfigReapplyAt = 0L
     @Volatile private var lastOemClockRefreshAt = 0L
     @Volatile private var lastStartId = 0
@@ -227,7 +239,11 @@ class KeepAliveService : Service() {
                 launch(Dispatchers.IO) {
                     reconcilePendingTargetHidden(reason = "shizuku_reconnect")
                 }
-            } else if (canActNow()) {
+            } else if (canActNow() && !shouldSkipReapplyForLockScreen(
+                    PreferencesHelper.isShowOnLockScreenEnabled(this@KeepAliveService),
+                    isCurrentlyLocked()
+                )
+            ) {
                 triggerUnlockReapply(reason = "shizuku_reconnect")
             }
         }
@@ -239,25 +255,69 @@ class KeepAliveService : Service() {
             when (action) {
                 Intent.ACTION_USER_PRESENT -> {
                     AppLogger.i("KeepAliveService", "Broadcast: ACTION_USER_PRESENT")
-                    startShadeWatcher()
-                    startAppRuleWatcher(immediate = true)
-                    if (!shouldDeferUnlockToAppRules()) {
-                        triggerUnlockReapply(reason = "user_present")
+                    lockScreenJob?.cancel()
+                    val wasRevealed = revealedForLockScreen
+                    revealedForLockScreen = false
+                    if (wasRevealed) {
+                        serviceScope.launch(Dispatchers.IO) {
+                            ruleStateMutex.withLock {
+                                ruleOverride = RULE_NONE
+                                lastFgPackage = null
+                            }
+                            withContext(Dispatchers.Main) {
+                                startShadeWatcher()
+                                startAppRuleWatcher(immediate = true)
+                                if (!shouldDeferUnlockToAppRules()) {
+                                    triggerUnlockReapply(reason = "user_present_lockscreen_exit")
+                                }
+                            }
+                        }
+                    } else {
+                        startShadeWatcher()
+                        startAppRuleWatcher(immediate = true)
+                        if (!shouldDeferUnlockToAppRules()) {
+                            triggerUnlockReapply(reason = "user_present")
+                        }
                     }
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     AppLogger.i("KeepAliveService", "Broadcast: ACTION_SCREEN_ON")
-                    val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                    if (km?.isKeyguardLocked == false) {
-                        startShadeWatcher()
-                        startAppRuleWatcher(immediate = true)
-                        if (!shouldDeferUnlockToAppRules()) {
-                            if (PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)) {
-                                triggerUnlockReapply(reason = "screen_on_unlocked")
-                            } else {
-                                triggerQuietCheck(reason = "screen_on_unlocked")
+                    val locked = isCurrentlyLocked()
+                    if (!locked) {
+                        lockScreenJob?.cancel()
+                        val wasRevealed = revealedForLockScreen
+                        revealedForLockScreen = false
+                        if (wasRevealed) {
+                            serviceScope.launch(Dispatchers.IO) {
+                                ruleStateMutex.withLock {
+                                    ruleOverride = RULE_NONE
+                                    lastFgPackage = null
+                                }
+                                withContext(Dispatchers.Main) {
+                                    startShadeWatcher()
+                                    startAppRuleWatcher(immediate = true)
+                                    if (!shouldDeferUnlockToAppRules()) {
+                                        triggerUnlockReapply(reason = "screen_on_lockscreen_exit")
+                                    }
+                                }
+                            }
+                        } else {
+                            startShadeWatcher()
+                            startAppRuleWatcher(immediate = true)
+                            if (!shouldDeferUnlockToAppRules()) {
+                                if (PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)) {
+                                    triggerUnlockReapply(reason = "screen_on_unlocked")
+                                } else {
+                                    triggerQuietCheck(reason = "screen_on_unlocked")
+                                }
                             }
                         }
+                    } else if (shouldRevealOnLockScreen(
+                            PreferencesHelper.isShowOnLockScreenEnabled(this@KeepAliveService),
+                            canActNow()
+                        ) && !revealedForLockScreen && lockScreenJob?.isActive != true
+                    ) {
+                        triggerLockScreenReveal(reason = "screen_on_locked")
                     }
                 }
                 Intent.ACTION_SCREEN_OFF -> {
@@ -265,6 +325,13 @@ class KeepAliveService : Service() {
                     shadeWatcherJob?.cancel()
                     appRuleJob?.cancel()
                     reapplyJob?.cancel()
+                    if (shouldRevealOnLockScreen(
+                            PreferencesHelper.isShowOnLockScreenEnabled(this@KeepAliveService),
+                            canActNow()
+                        )
+                    ) {
+                        triggerLockScreenReveal(reason = "screen_off")
+                    }
                 }
                 Intent.ACTION_CLOSE_SYSTEM_DIALOGS -> {
                     // Fires on every Home/Recents swipe on HyperOS/MIUI — only reapply quietly if flags actually dropped!
@@ -347,7 +414,11 @@ class KeepAliveService : Service() {
                 reconcilePendingTargetHidden(reason = "service_start")
             }
         } else if (!skipInitial && canActNow()) {
-            triggerQuietCheck(reason = "service_start")
+            if (shouldBlockForLockScreen()) {
+                triggerLockScreenReveal(reason = "service_start_locked")
+            } else {
+                triggerQuietCheck(reason = "service_start")
+            }
         }
         return START_STICKY
     }
@@ -369,6 +440,8 @@ class KeepAliveService : Service() {
             isHandlingNotiAction.set(true)
         }
         reapplyJob?.cancel()
+        lockScreenJob?.cancel()
+        revealedForLockScreen = false
         shadeWatcherJob?.cancel()
         periodicJob?.cancel()
         appRuleJob?.cancel()
@@ -552,12 +625,56 @@ class KeepAliveService : Service() {
         lastStartSucceeded = false
         AppLogger.i("KeepAliveService", "Service destroyed")
         reapplyJob?.cancel()
+        lockScreenJob?.cancel()
         shadeWatcherJob?.cancel()
         periodicJob?.cancel()
         appRuleJob?.cancel()
         unregisterShizukuListener()
         unregisterScreenReceiver()
         serviceScope.cancel()
+    }
+
+    private fun isCurrentlyLocked(): Boolean {
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        return km?.isKeyguardLocked == true
+    }
+
+    private fun isInteractiveNow(): Boolean {
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return pm?.isInteractive == true
+    }
+
+    private fun shouldBlockForLockScreen(): Boolean = shouldSkipReapplyForLockScreen(
+        featureEnabled = PreferencesHelper.isShowOnLockScreenEnabled(this),
+        isKeyguardLocked = isCurrentlyLocked()
+    )
+
+    private fun triggerLockScreenReveal(reason: String) {
+        if (!shouldRevealOnLockScreen(
+                PreferencesHelper.isShowOnLockScreenEnabled(this),
+                canActNow()
+            )
+        ) return
+        reapplyJob?.cancel()
+        lockScreenJob?.cancel()
+        lockScreenJob = serviceScope.launch(Dispatchers.IO) {
+            try {
+                AppLogger.i("KeepAliveService", "Lock screen reveal ($reason)")
+                val res = ImmersiveController.revealForLockScreen(
+                    shouldStillRun = {
+                        PreferencesHelper.isShowOnLockScreenEnabled(this@KeepAliveService) &&
+                            canActNow() &&
+                            (!isInteractiveNow() || isCurrentlyLocked())
+                    }
+                )
+                if (res.isSuccess) {
+                    revealedForLockScreen = true
+                }
+            } catch (_: CancellationException) {
+            } catch (e: Throwable) {
+                AppLogger.w("KeepAliveService", "Lock screen reveal error ($reason)", e)
+            }
+        }
     }
 
     private fun shouldDeferUnlockToAppRules(): Boolean =
@@ -598,7 +715,13 @@ class KeepAliveService : Service() {
             val pendingAtStart = PreferencesHelper.getPendingTargetHidden(this) ?: return
             if (!ShizukuManager.hasPermission()) return
             val clearSingle = !pendingAtStart && PreferencesHelper.isPendingClearSingleIcons(this)
-            val res = if (pendingAtStart) {
+            val deferLockHide = pendingAtStart && shouldBlockForLockScreen()
+            val res = if (deferLockHide) {
+                AppLogger.i("KeepAliveService", "Pending hide ($reason) deferred until unlock (Show on Lock Screen)")
+                ImmersiveController.revealForLockScreen(
+                    shouldStillRun = { shouldBlockForLockScreen() }
+                )
+            } else if (pendingAtStart) {
                 ImmersiveController.hideStatusBar(
                     context = this,
                     resetFirst = true,
@@ -634,6 +757,9 @@ class KeepAliveService : Service() {
             }
             PreferencesHelper.setPendingTargetHidden(this, null)
             PreferencesHelper.setTargetHidden(this, effectiveHidden)
+            if (deferLockHide) {
+                revealedForLockScreen = true
+            }
             ruleStateMutex.withLock {
                 ruleOverride = RULE_NONE
                 lastFgPackage = null
@@ -840,13 +966,13 @@ class KeepAliveService : Service() {
      * - OEM Clock Guard OFF (Pixel/HyperOS/Samsung): checks state first; quiet reapply only if dropped.
      */
     private fun triggerUnlockReapply(reason: String) {
-        if (!canActNow()) return
+        if (!canActNow() || shouldBlockForLockScreen()) return
         reapplyJob?.cancel()
         reapplyJob = serviceScope.launch(Dispatchers.IO) {
             try {
                 val oemGuard = PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)
                 delay(250)
-                if (!canActNow() || wasShadeOpen) return@launch
+                if (!canActNow() || wasShadeOpen || shouldBlockForLockScreen()) return@launch
 
                 if (oemGuard) {
                     AppLogger.i("KeepAliveService", "OEM Clock Guard single unlock reapply ($reason)")
@@ -855,7 +981,7 @@ class KeepAliveService : Service() {
                         resetFirst = true,
                         refreshPolicy = false,
                         exitDemo = false,
-                        shouldStillRun = { canActNow() && !wasShadeOpen }
+                        shouldStillRun = { canActNow() && !wasShadeOpen && !shouldBlockForLockScreen() }
                     )
                     lastOemClockRefreshAt = SystemClock.elapsedRealtime()
                 } else if (ImmersiveController.isSystemStateDropped(this@KeepAliveService)) {
@@ -863,14 +989,14 @@ class KeepAliveService : Service() {
                     ImmersiveController.applyQuietHide(
                         context = this@KeepAliveService,
                         refreshPolicy = false,
-                        shouldStillRun = { canActNow() && !wasShadeOpen }
+                        shouldStillRun = { canActNow() && !wasShadeOpen && !shouldBlockForLockScreen() }
                     )
                 } else {
                     return@launch
                 }
 
                 delay(800)
-                if (!canActNow() || wasShadeOpen) return@launch
+                if (!canActNow() || wasShadeOpen || shouldBlockForLockScreen()) return@launch
                 if (ImmersiveController.isSystemStateDropped(this@KeepAliveService)) {
                     AppLogger.i("KeepAliveService", "State still dropped after unlock, sending atomic reset")
                     ImmersiveController.hideStatusBar(
@@ -878,7 +1004,7 @@ class KeepAliveService : Service() {
                         resetFirst = true,
                         refreshPolicy = true,
                         exitDemo = false,
-                        shouldStillRun = { canActNow() && !wasShadeOpen }
+                        shouldStillRun = { canActNow() && !wasShadeOpen && !shouldBlockForLockScreen() }
                     )
                 }
             } catch (_: CancellationException) {
@@ -889,18 +1015,19 @@ class KeepAliveService : Service() {
     }
 
     private fun triggerQuietReapply(refreshPolicy: Boolean, reason: String) {
-        if (!canActNow() || wasShadeOpen) return
+        if (!canActNow() || wasShadeOpen || shouldBlockForLockScreen()) return
         reapplyJob?.cancel()
         reapplyJob = serviceScope.launch(Dispatchers.IO) {
             try {
-                if (!canActNow() || wasShadeOpen) return@launch
+                if (!canActNow() || wasShadeOpen || shouldBlockForLockScreen()) return@launch
                 AppLogger.i("KeepAliveService", "Quiet reapply ($reason)")
                 val oemGuard = PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)
                 ImmersiveController.hideStatusBar(
                     context = this@KeepAliveService,
                     resetFirst = oemGuard,
                     refreshPolicy = refreshPolicy,
-                    exitDemo = false
+                    exitDemo = false,
+                    shouldStillRun = { canActNow() && !wasShadeOpen && !shouldBlockForLockScreen() }
                 )
                 if (oemGuard) {
                     lastOemClockRefreshAt = SystemClock.elapsedRealtime()
@@ -913,17 +1040,17 @@ class KeepAliveService : Service() {
     }
 
     private fun triggerQuietCheck(reason: String) {
-        if (!canActNow() || wasShadeOpen) return
+        if (!canActNow() || wasShadeOpen || shouldBlockForLockScreen()) return
         reapplyJob?.cancel()
         reapplyJob = serviceScope.launch(Dispatchers.IO) {
             try {
-                if (!canActNow() || wasShadeOpen) return@launch
+                if (!canActNow() || wasShadeOpen || shouldBlockForLockScreen()) return@launch
                 if (ImmersiveController.isSystemStateDropped(this@KeepAliveService)) {
                     AppLogger.i("KeepAliveService", "Detected dropped flags ($reason), reapplying")
                     ImmersiveController.applyQuietHide(
                         context = this@KeepAliveService,
                         refreshPolicy = true,
-                        shouldStillRun = { canActNow() && !wasShadeOpen }
+                        shouldStillRun = { canActNow() && !wasShadeOpen && !shouldBlockForLockScreen() }
                     )
                 }
             } catch (_: CancellationException) {

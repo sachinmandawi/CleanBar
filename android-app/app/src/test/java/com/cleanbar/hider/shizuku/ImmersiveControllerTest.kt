@@ -1,5 +1,6 @@
 package com.cleanbar.hider.shizuku
 
+import com.cleanbar.hider.service.KeepAliveService
 import com.cleanbar.hider.util.PreferencesHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -672,5 +673,25 @@ class ImmersiveControllerTest {
                 singleIconSlots = setOf("battery", "wifi")
             )
         )
+    }
+
+    @Test
+    fun buildLockScreenRevealCommand_clearsPolicyAndDisableFlagsWithoutTouchingBlacklist() {
+        val cmd = ImmersiveController.buildLockScreenRevealCommand()
+        assertTrue(cmd.contains("settings delete global policy_control"))
+        assertTrue(cmd.contains("cmd statusbar send-disable-flag none"))
+        assertFalse(cmd.contains("icon_blacklist"))
+        assertTrue(cmd.contains("exit \$_rc"))
+    }
+
+    @Test
+    fun lockScreenHelpers_gateRevealAndReapplyCorrectly() {
+        assertTrue(KeepAliveService.shouldRevealOnLockScreen(featureEnabled = true, canActNow = true))
+        assertFalse(KeepAliveService.shouldRevealOnLockScreen(featureEnabled = false, canActNow = true))
+        assertFalse(KeepAliveService.shouldRevealOnLockScreen(featureEnabled = true, canActNow = false))
+
+        assertTrue(KeepAliveService.shouldSkipReapplyForLockScreen(featureEnabled = true, isKeyguardLocked = true))
+        assertFalse(KeepAliveService.shouldSkipReapplyForLockScreen(featureEnabled = true, isKeyguardLocked = false))
+        assertFalse(KeepAliveService.shouldSkipReapplyForLockScreen(featureEnabled = false, isKeyguardLocked = true))
     }
 }

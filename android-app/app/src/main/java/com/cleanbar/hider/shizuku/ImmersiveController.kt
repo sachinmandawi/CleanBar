@@ -352,6 +352,18 @@ object ImmersiveController {
             "settings put global policy_control immersive.status=*"
     }
 
+    /**
+     * Clears immersive policy and disable flags for lock screen (keyguard)
+     * visibility without touching icon_blacklist or user QuickStar entries (#14).
+     */
+    internal fun buildLockScreenRevealCommand(): String {
+        return "_rc=0; " +
+            "settings put global policy_control \"\" >/dev/null 2>&1 || true; " +
+            "settings delete global policy_control || _rc=1; " +
+            "cmd statusbar send-disable-flag none || _rc=1; " +
+            "exit \$_rc"
+    }
+
     internal fun parseIsShadeOpen(probeOutput: String): Boolean {
         val focusMatch = CURRENT_FOCUS_REGEX.find(probeOutput)
         if (focusMatch != null) {
@@ -483,6 +495,30 @@ object ImmersiveController {
         }
         return visibilityMutex.withLock {
             ShizukuManager.executeCommand("cmd statusbar send-disable-flag none")
+        }
+    }
+
+    /**
+     * Temporarily clears policy_control and disable flags while the lock screen
+     * (keyguard) is active (#14), leaving icon_blacklist untouched.
+     */
+    suspend fun revealForLockScreen(
+        shouldStillRun: () -> Boolean = { true }
+    ): Result<String> {
+        if (!ShizukuManager.hasPermission()) {
+            return Result.failure(IllegalStateException("Shizuku permission not granted"))
+        }
+        return visibilityMutex.withLock {
+            if (!shouldStillRun()) {
+                return@withLock Result.failure(CancellationException("Lock screen reveal superseded"))
+            }
+            val res = ShizukuManager.executeCommand(buildLockScreenRevealCommand())
+            if (res.isSuccess) {
+                AppLogger.i("ImmersiveController", "Status bar revealed for lock screen")
+            } else {
+                AppLogger.w("ImmersiveController", "Lock screen reveal failed: ${res.exceptionOrNull()?.message}")
+            }
+            res
         }
     }
 
