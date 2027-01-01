@@ -24,6 +24,7 @@ object PreferencesHelper {
     private const val KEY_PERSISTENT_MODE = "key_persistent_mode"
     private const val KEY_TARGET_HIDDEN = "key_target_hidden"
     private const val KEY_REVEAL_IN_SHADE = "key_reveal_in_shade"
+    private const val KEY_SHOW_ON_LOCKSCREEN = "key_show_on_lockscreen"
 
     // Per-group icon hiding (all default true = original full hide)
     private const val KEY_HIDE_CLOCK_GROUP = "key_hide_clock_group"
@@ -186,6 +187,18 @@ object PreferencesHelper {
 
     fun setRevealInShadeEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_REVEAL_IN_SHADE, enabled).apply()
+    }
+
+    /**
+     * Temporarily restores the status bar while the device is locked (keyguard)
+     * and re-hides it on unlock (#14). Leaves icon_blacklist untouched.
+     */
+    fun isShowOnLockScreenEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_SHOW_ON_LOCKSCREEN, false)
+    }
+
+    fun setShowOnLockScreenEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_SHOW_ON_LOCKSCREEN, enabled).apply()
     }
 
     /**
@@ -671,6 +684,7 @@ object PreferencesHelper {
             .remove(KEY_TARGET_HIDDEN)
             .remove(KEY_PERSISTENT_MODE)
             .remove(KEY_REVEAL_IN_SHADE)
+            .remove(KEY_SHOW_ON_LOCKSCREEN)
             .remove(KEY_HIDE_CLOCK_GROUP)
             .remove(KEY_HIDE_SYSTEM_ICONS)
             .remove(KEY_HIDE_NOTIFICATION_ICONS)

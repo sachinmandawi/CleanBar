@@ -1,5 +1,7 @@
 package com.cleanbar.hider.service
 
+import android.app.KeyguardManager
+import android.content.Context
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -103,10 +105,18 @@ class StatusBarTileService : TileService() {
                         }
                         return@launch
                     }
-                    val res = ImmersiveController.hideStatusBar(
-                        context = this@StatusBarTileService,
-                        resetFirst = PreferencesHelper.isOemClockGuardEnabled(this@StatusBarTileService)
-                    )
+                    val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                    val deferLockHide = PreferencesHelper.isShowOnLockScreenEnabled(this@StatusBarTileService) &&
+                        km?.isKeyguardLocked == true
+                    val res = if (deferLockHide) {
+                        AppLogger.i("StatusBarTileService", "Tile hide deferred until unlock (Show on Lock Screen)")
+                        Result.success("Deferred until unlock")
+                    } else {
+                        ImmersiveController.hideStatusBar(
+                            context = this@StatusBarTileService,
+                            resetFirst = PreferencesHelper.isOemClockGuardEnabled(this@StatusBarTileService)
+                        )
+                    }
                     val tile = qsTile
                     if (res.isSuccess) {
                         PreferencesHelper.setTargetHidden(this@StatusBarTileService, true)

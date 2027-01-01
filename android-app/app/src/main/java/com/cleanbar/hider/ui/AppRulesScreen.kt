@@ -104,7 +104,8 @@ fun AppRulesScreen(
     onRefreshStatus: () -> Unit = {},
     onRequestNotificationPermission: () -> Unit = {},
     onBack: () -> Unit,
-    onRulesChanged: (Boolean) -> Unit = {}
+    onRulesChanged: (Boolean) -> Unit = {},
+    backEnabled: Boolean = true
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -302,7 +303,7 @@ fun AppRulesScreen(
         "Status bar hides everywhere except selected apps."
     }
 
-    BackHandler(enabled = true) {
+    BackHandler(enabled = backEnabled) {
         if (showClearDialog) {
             showClearDialog = false
         } else {

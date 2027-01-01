@@ -1,6 +1,7 @@
 package com.cleanbar.hider.receiver
 
 import android.app.AlarmManager
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -127,7 +128,20 @@ class ScheduleReceiver : BroadcastReceiver() {
                 val completed = withTimeoutOrNull(BROADCAST_TIMEOUT_MS) {
                     if (shouldHide) {
                         if (ShizukuManager.hasPermission()) {
-                            val res = ImmersiveController.hideStatusBar(appContext, resetFirst = true, refreshPolicy = true)
+                            val km = appContext.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                            val deferLockHide = PreferencesHelper.isShowOnLockScreenEnabled(appContext) &&
+                                km?.isKeyguardLocked == true
+                            val res = if (deferLockHide) {
+                                AppLogger.i("ScheduleReceiver", "Scheduled hide deferred until unlock (Show on Lock Screen)")
+                                ImmersiveController.revealForLockScreen(
+                                    shouldStillRun = {
+                                        PreferencesHelper.isShowOnLockScreenEnabled(appContext) &&
+                                            km?.isKeyguardLocked == true
+                                    }
+                                )
+                            } else {
+                                ImmersiveController.hideStatusBar(appContext, resetFirst = true, refreshPolicy = true)
+                            }
                             if (res.isSuccess) {
                                 val anyGroup = PreferencesHelper.hasAnyHiddenGroup(appContext)
                                 PreferencesHelper.setTargetHidden(appContext, anyGroup)

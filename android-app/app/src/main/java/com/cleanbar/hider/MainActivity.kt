@@ -247,7 +247,8 @@ class MainActivity : ComponentActivity() {
                                     onBack = {
                                         selectedTabName = MainTab.STATUS_BAR.name
                                         currentScreenName = AppScreen.MAIN.name
-                                    }
+                                    },
+                                    backEnabled = currentScreen == AppScreen.APP_RULES
                                 )
                             }
                             AppScreen.PERMISSIONS -> {
@@ -262,7 +263,8 @@ class MainActivity : ComponentActivity() {
                                     onBack = {
                                         selectedTabName = MainTab.SETTINGS.name
                                         currentScreenName = AppScreen.MAIN.name
-                                    }
+                                    },
+                                    backEnabled = currentScreen == AppScreen.PERMISSIONS
                                 )
                             }
                             AppScreen.THEMES -> {
@@ -277,7 +279,8 @@ class MainActivity : ComponentActivity() {
                                     onBack = {
                                         selectedTabName = MainTab.SETTINGS.name
                                         currentScreenName = AppScreen.MAIN.name
-                                    }
+                                    },
+                                    backEnabled = currentScreen == AppScreen.THEMES
                                 )
                             }
                         }

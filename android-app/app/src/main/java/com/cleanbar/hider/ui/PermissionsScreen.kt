@@ -85,7 +85,8 @@ fun PermissionsScreen(
     shizukuActivityLeftSeq: Int = 0,
     onRequestShizukuPermission: () -> ShizukuPermissionRequestResult,
     onRefreshShizukuStatus: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    backEnabled: Boolean = true
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -281,7 +282,8 @@ fun PermissionsScreen(
     CleanBarSubpageScaffold(
         title = "Permissions",
         onBack = onBack,
-        toastMessage = toastMessage
+        toastMessage = toastMessage,
+        backEnabled = backEnabled
     ) {
         CleanBarGroupCard {
             val shizukuColor = if (hasShizukuPermission) c.mint else c.amber

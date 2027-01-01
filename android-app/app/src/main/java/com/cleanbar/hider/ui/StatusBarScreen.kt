@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Headset
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Nfc
 import androidx.compose.material.icons.filled.Notifications
@@ -164,6 +165,7 @@ fun StatusBarScreen(
     var isHidden by remember { mutableStateOf(PreferencesHelper.isTargetHidden(context)) }
     var isProcessing by remember { mutableStateOf(false) }
     var revealInShade by remember { mutableStateOf(PreferencesHelper.isRevealInShadeEnabled(context)) }
+    var showOnLockScreen by remember { mutableStateOf(PreferencesHelper.isShowOnLockScreenEnabled(context)) }
     var isPersistentMode by remember { mutableStateOf(PreferencesHelper.isPersistentModeEnabled(context)) }
 
     var hideClockGroup by remember { mutableStateOf(PreferencesHelper.isHideClockGroup(context)) }
@@ -206,6 +208,7 @@ fun StatusBarScreen(
 
     fun reloadFromPrefs() {
         revealInShade = PreferencesHelper.isRevealInShadeEnabled(context)
+        showOnLockScreen = PreferencesHelper.isShowOnLockScreenEnabled(context)
         isPersistentMode = PreferencesHelper.isPersistentModeEnabled(context)
         hideClockGroup = PreferencesHelper.isHideClockGroup(context)
         hideSystemIcons = PreferencesHelper.isHideSystemIcons(context)
@@ -835,6 +838,39 @@ fun StatusBarScreen(
                         }
                     }
                     showToast(if (enabled) "Clock reveal enabled" else "Clock reveal disabled")
+                }
+            )
+
+            CleanBarGroupDivider(startPadding = 14.dp)
+
+            CleanBarSwitchRow(
+                icon = Icons.Default.Lock,
+                iconBg = if (showOnLockScreen) iconTintBg(c.accent, c.isDark) else c.surface2,
+                iconTint = if (showOnLockScreen) c.accent else c.muted,
+                title = "Show on Lock Screen",
+                checked = showOnLockScreen,
+                onCheckedChange = { enabled ->
+                    doVibrate(context)
+                    showOnLockScreen = enabled
+                    PreferencesHelper.setShowOnLockScreenEnabled(context, enabled)
+                    if (enabled) {
+                        if (!isPersistentMode && !PreferencesHelper.isAppRulesActive(context)) {
+                            isPersistentMode = true
+                            PreferencesHelper.setPersistentModeEnabled(context, true)
+                            onRequestNotificationPermission()
+                        }
+                        if (PreferencesHelper.shouldKeepAlive(context)) {
+                            KeepAliveService.startWithRetry(
+                                context,
+                                skipInitialReapply = true,
+                                syncAppRules = PreferencesHelper.isAppRulesActive(context)
+                            )
+                        }
+                    }
+                    showToast(
+                        if (enabled) "Status bar shown on lock screen"
+                        else "Lock screen reveal disabled"
+                    )
                 }
             )
         }

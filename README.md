@@ -81,7 +81,7 @@ CleanBar is organized into **4 focused tabs** — `Status Bar`, `Battery %`, `An
 2. Start Shizuku using **Wireless Debugging** (Android 11+) or via ADB on a PC.
 
 ### 2. Install CleanBar
-1. Download the latest **`CleanBar-v1.15.1.apk`** (~3.3 MB with AdMob rewarded SDK) from **[GitHub Releases](https://github.com/sachinmandawi/CleanBar/releases/latest)**.
+1. Download the latest **`CleanBar-v1.15.2.apk`** (~3.3 MB with AdMob rewarded SDK) from **[GitHub Releases](https://github.com/sachinmandawi/CleanBar/releases/latest)**.
 2. Install the APK on your Android device (`Android 8.0+` / API 26+).
 
 ### 3. Grant Permissions & Toggle
@@ -114,13 +114,15 @@ settings delete secure icon_blacklist
 
 ---
 
-## 🆕 What's New in v1.15.0
+## 🆕 What's New in v1.15.2
 
-- **Opt-In Rewarded Theme Unlocks:** Replaced banner/interstitial ads with voluntary Google AdMob **Rewarded Video** ads (`1 short ad = 1 theme unlocked permanently`; only **Sakura** starts unlocked, and all core features stay 100% free). Zero banners, zero auto-popups.
-- **Themes Gallery & Home Pill:** Added top-right **`Themes X/44`** pill on Home, locked mode/theme badges, live unlocked counter, opt-in unlock preview dialog with inline error feedback, and Android 12+ gating for Material You.
-- **Shizuku Permission Popup Fix:** Added typed permission request diagnostics and a **2.2s no-popup / denied fallback dialog** guiding Xiaomi/HyperOS users to authorize CleanBar inside Shizuku.
-- **2-Pass A-to-Z Audit Fixes:** Fixed `AdsManager` retry deadlock, timeout pausing during UMP consent form, `MainActivity` recreation reward sync, Auto-Backup allowlist (`cleanbar_theme_unlocks.xml` & `app_theme_prefs.xml`), `ImmersiveController` shell exit codes, `KeepAliveService` FGS/race fixes, `BootReceiver`/`ScheduleReceiver` ANR timeouts, `UpdateChecker` off-main cancel & version parsing, offline Restore All Defaults handling, async `LruCache` app icons, and TalkBack switch accessibility.
-- **Streamlined UI:** Removed seasonal header overlays, JSON **Backup & Restore**, and the Settings **Donate** card. Updated **[Privacy Policy](https://sachinmandawi.github.io/cleanbar-privacy/)** and Google UMP consent (**Settings → Ad Privacy Choices**).
+- **Show on Lock Screen (`#14`):** New toggle below *Show Clock on Pull* (`Status Bar` tab) that temporarily clears `policy_control` and disable flags while the lock screen (keyguard) is active — leaving `icon_blacklist` / QuickStar entries untouched — and cleanly re-hides on unlock (works with Global Hide, App Rules, Daily Schedule, Boot reapply, and QS Tile).
+- **Restore Race Fix:** Guarded `isSystemStateDropped()` and background watcher reapplies (`close_system_dialogs`, shade close, periodic, unlock) with `activeRestores` + `restoreGeneration` counters in `ImmersiveController` so a factory restore can never be overwritten by a racing hide.
+- **Navigation Polish:** Gated `AppRulesScreen`, `PermissionsScreen`, and `ThemesScreen` `BackHandler` by screen visibility so rapid double-back during exit transitions works cleanly.
+
+### Recent Releases (`v1.15.0 – v1.15.1`)
+- **v1.15.1:** Updated privacy policy & website links to `sachinmandawi.github.io`.
+- **v1.15.0:** Opt-in Google AdMob **Rewarded Video** theme unlocks (`1 short ad = 1 theme unlocked permanently`), `Themes X/44` pill, Shizuku 2.2s fallback dialog, 2-pass A-to-Z audit fixes, and streamlined UI.
 
 ### Recent Releases (`v1.14.1 – v1.14.7`)
 - **v1.14.7:** Hardened update notification checks (`POST_NOTIFICATIONS` + channel importance), separate 12h/24h timestamps, `goAsync()` guards, strict HTTPS `.apk` validation, and `Shizuku.isPreV11()` safety wrapper.
