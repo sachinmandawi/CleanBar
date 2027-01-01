@@ -119,6 +119,7 @@ settings delete secure icon_blacklist
 - **Show on Lock Screen (`#14`):** New toggle below *Show Clock on Pull* (`Status Bar` tab) that temporarily clears `policy_control` and disable flags while the lock screen (keyguard) is active — leaving `icon_blacklist` / QuickStar entries untouched — and cleanly re-hides on unlock (works with Global Hide, App Rules, Daily Schedule, Boot reapply, and QS Tile).
 - **Restore Race Fix:** Guarded `isSystemStateDropped()` and background watcher reapplies (`close_system_dialogs`, shade close, periodic, unlock) with `activeRestores` + `restoreGeneration` counters in `ImmersiveController` so a factory restore can never be overwritten by a racing hide.
 - **Navigation Polish:** Gated `AppRulesScreen`, `PermissionsScreen`, and `ThemesScreen` `BackHandler` by screen visibility so rapid double-back during exit transitions works cleanly.
+- **More Apps:** Added **CallFreeze** (`Freeze calls, keep mobile data alive`) alongside NetCordon and Notispool in **Settings → More apps**.
 
 ### Recent Releases (`v1.15.0 – v1.15.1`)
 - **v1.15.1:** Updated privacy policy & website links to `sachinmandawi.github.io`.
@@ -158,6 +159,7 @@ settings delete secure icon_blacklist
 
 ## 📱 More Apps by Sachin Mandawi
 
+- **[CallFreeze](https://github.com/sachinmandawi/CallFreeze)** — Freeze calls, keep mobile data alive.
 - **[NetCordon](https://github.com/sachinmandawi/NetCordon)** — Rootless firewall via Shizuku.
 - **[Notispool](https://github.com/sachinmandawi/Notispool)** — Notification history & recovery.
 

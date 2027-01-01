@@ -102,6 +102,7 @@ private const val GITHUB_ISSUES_URL = "https://github.com/sachinmandawi/CleanBar
 private const val PRIVACY_POLICY_URL = "https://sachinmandawi.github.io/cleanbar-privacy/"
 private const val NETCORDON_REPO_URL = "https://github.com/sachinmandawi/NetCordon"
 private const val NOTISPOOL_REPO_URL = "https://github.com/sachinmandawi/Notispool"
+private const val CALLFREEZE_REPO_URL = "https://github.com/sachinmandawi/CallFreeze"
 
 @Composable
 fun AboutScreen(
@@ -757,9 +758,32 @@ fun AboutScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // More apps (NetCordon & Notispool)
+        // More apps (CallFreeze, NetCordon & Notispool)
         CleanBarSectionTitle("More apps")
         CleanBarGroupCard {
+            CleanBarActionRow(
+                drawableId = R.drawable.ic_callfreeze_promo,
+                useRawDrawable = true,
+                rawDrawableSize = 36.dp,
+                iconBg = Color.Transparent,
+                title = "CallFreeze",
+                subtitle = "Freeze calls, keep mobile data alive",
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        tint = c.muted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                onClick = {
+                    doVibrate(context)
+                    openExternalUrl(context, CALLFREEZE_REPO_URL)
+                }
+            )
+
+            CleanBarGroupDivider()
+
             CleanBarActionRow(
                 drawableId = R.drawable.ic_netcordon_promo,
                 useRawDrawable = true,
