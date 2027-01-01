@@ -6,6 +6,8 @@ import com.cleanbar.hider.util.PreferencesHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 object ImmersiveController {
 
@@ -13,6 +15,16 @@ object ImmersiveController {
     // policy refresh) so overlapping watchers/reconcile cannot interleave
     // a hide after a later restore. Probes stay outside the lock.
     private val visibilityMutex = Mutex()
+    private val activeRestores = AtomicInteger(0)
+    private val restoreGeneration = AtomicLong(0L)
+
+    internal fun currentRestoreGeneration(): Long = restoreGeneration.get()
+
+    internal fun shouldAbortHideForRestore(
+        activeRestoreCount: Int,
+        expectedGen: Long,
+        currentGen: Long
+    ): Boolean = activeRestoreCount > 0 || currentGen != expectedGen
 
     private const val ALL_ICON_SLOTS_WITH_CLOCK =
         "battery,clock,time,wifi,mobile,phone_signal,data_connection,vpn,airplane,hotspot,alarm_clock,volume,headset,wireless_headset,bluetooth_handsfree_battery,bluetooth,location,gps,zen,cast,nfc,micphone,call_record,privacy_mode,sync_failing,sync_active,camera,mute,managed_profile"
@@ -387,6 +399,7 @@ object ImmersiveController {
         resetFirst: Boolean = true,
         refreshPolicy: Boolean = false,
         exitDemo: Boolean = true,
+        expectedRestoreGen: Long? = null,
         shouldStillRun: () -> Boolean = { true }
     ): Result<String> {
         if (!ShizukuManager.hasPermission()) {
@@ -396,7 +409,9 @@ object ImmersiveController {
 
         val namespaces = listOf("secure", "system", "global")
         return visibilityMutex.withLock {
-            if (!shouldStillRun()) {
+            if (!shouldStillRun() || (expectedRestoreGen != null &&
+                    shouldAbortHideForRestore(activeRestores.get(), expectedRestoreGen, restoreGeneration.get()))
+            ) {
                 return@withLock Result.failure(CancellationException("Hide superseded"))
             }
             val hideClock = PreferencesHelper.isHideClockGroup(context)
@@ -436,7 +451,9 @@ object ImmersiveController {
                 previousOwnedBlacklists = previousOwned,
                 singleIconSlots = singleSlots
             )
-            if (!shouldStillRun()) {
+            if (!shouldStillRun() || (expectedRestoreGen != null &&
+                    shouldAbortHideForRestore(activeRestores.get(), expectedRestoreGen, restoreGeneration.get()))
+            ) {
                 return@withLock Result.failure(CancellationException("Hide superseded"))
             }
             val res = ShizukuManager.executeCommand(cmd)
@@ -475,6 +492,7 @@ object ImmersiveController {
     suspend fun applyQuietHide(
         context: Context,
         refreshPolicy: Boolean = false,
+        expectedRestoreGen: Long? = null,
         shouldStillRun: () -> Boolean = { true }
     ): Result<String> {
         return hideStatusBar(
@@ -482,6 +500,7 @@ object ImmersiveController {
             resetFirst = false,
             refreshPolicy = refreshPolicy,
             exitDemo = false,
+            expectedRestoreGen = expectedRestoreGen,
             shouldStillRun = shouldStillRun
         )
     }
@@ -526,12 +545,19 @@ object ImmersiveController {
      * Re-triggers WindowManager's immersive status bar layout without touching mDisabled1
      * (fixes MagicOS 9 / OneUI 6 shade collapse #9 without flashing disable flags).
      */
-    suspend fun refreshPolicyOnly(): Result<String> {
+    suspend fun refreshPolicyOnly(expectedRestoreGen: Long? = null): Result<String> {
         if (!ShizukuManager.hasPermission()) {
             return Result.failure(IllegalStateException("Shizuku permission not granted"))
         }
         AppLogger.d("ImmersiveController", "Refreshing immersive policy only (no disable-flag reset)")
-        return visibilityMutex.withLock { ShizukuManager.executeCommand(buildPolicyRefreshOnlyCommand()) }
+        return visibilityMutex.withLock {
+            if (expectedRestoreGen != null &&
+                shouldAbortHideForRestore(activeRestores.get(), expectedRestoreGen, restoreGeneration.get())
+            ) {
+                return@withLock Result.failure(CancellationException("Policy refresh superseded by restore"))
+            }
+            ShizukuManager.executeCommand(buildPolicyRefreshOnlyCommand())
+        }
     }
 
     /**
@@ -548,49 +574,55 @@ object ImmersiveController {
         }
 
         AppLogger.i("ImmersiveController", "Executing 100% factory restore sequence...")
-        return visibilityMutex.withLock {
-            val existing = if (context != null) readBlacklists() else null
-            val trackedOwned = context?.let { ctx ->
-                listOf("secure", "system", "global").associateWith {
-                    PreferencesHelper.getAppliedBlacklistSlots(ctx, it)
-                }
-            } ?: emptyMap()
-            val singleSlots = if (context != null && preserveSingleIconSlots) {
-                PreferencesHelper.getSingleIconHidden(context)
-            } else {
-                emptySet()
-            }
-            val res = ShizukuManager.executeCommand(
-                buildResetCommand(
-                    existingBlacklists = existing,
-                    ownedSlotsByNamespace = trackedOwned,
-                    singleIconSlots = singleSlots
-                )
-            )
-            if (res.isSuccess) {
-                if (context != null && existing != null) {
-                    // Tracked ownership is cleared only for namespaces actually
-                    // merged above — and re-seeded with the single-icon slots
-                    // this restore deliberately kept applied, so a later
-                    // unhide toggle can still remove exactly those.
-                    for (ns in existing.keys) {
-                        val raw = existing[ns] ?: continue
-                        PreferencesHelper.setAppliedBlacklistSlots(
-                            context, ns,
-                            newlyOwnedBlacklistSlotsForNamespace(
-                                existingRaw = raw,
-                                previousOwnedForNamespace = trackedOwned[ns] ?: emptySet(),
-                                ownedNow = singleSlots
-                            )
-                        )
+        activeRestores.incrementAndGet()
+        restoreGeneration.incrementAndGet()
+        return try {
+            visibilityMutex.withLock {
+                val existing = if (context != null) readBlacklists() else null
+                val trackedOwned = context?.let { ctx ->
+                    listOf("secure", "system", "global").associateWith {
+                        PreferencesHelper.getAppliedBlacklistSlots(ctx, it)
                     }
+                } ?: emptyMap()
+                val singleSlots = if (context != null && preserveSingleIconSlots) {
+                    PreferencesHelper.getSingleIconHidden(context)
+                } else {
+                    emptySet()
                 }
-                AppLogger.i("ImmersiveController", "✓ Factory restore completed")
-                Result.success("Status bar restored to default")
-            } else {
-                AppLogger.w("ImmersiveController", "Factory restore warning: ${res.exceptionOrNull()?.message}")
-                res
+                val res = ShizukuManager.executeCommand(
+                    buildResetCommand(
+                        existingBlacklists = existing,
+                        ownedSlotsByNamespace = trackedOwned,
+                        singleIconSlots = singleSlots
+                    )
+                )
+                if (res.isSuccess) {
+                    if (context != null && existing != null) {
+                        // Tracked ownership is cleared only for namespaces actually
+                        // merged above — and re-seeded with the single-icon slots
+                        // this restore deliberately kept applied, so a later
+                        // unhide toggle can still remove exactly those.
+                        for (ns in existing.keys) {
+                            val raw = existing[ns] ?: continue
+                            PreferencesHelper.setAppliedBlacklistSlots(
+                                context, ns,
+                                newlyOwnedBlacklistSlotsForNamespace(
+                                    existingRaw = raw,
+                                    previousOwnedForNamespace = trackedOwned[ns] ?: emptySet(),
+                                    ownedNow = singleSlots
+                                )
+                            )
+                        }
+                    }
+                    AppLogger.i("ImmersiveController", "✓ Factory restore completed")
+                    Result.success("Status bar restored to default")
+                } else {
+                    AppLogger.w("ImmersiveController", "Factory restore warning: ${res.exceptionOrNull()?.message}")
+                    res
+                }
             }
+        } finally {
+            activeRestores.decrementAndGet()
         }
     }
 
@@ -779,7 +811,7 @@ object ImmersiveController {
      * Used by KeepAliveService periodic watcher to avoid blinking when everything is intact (#7).
      */
     suspend fun isSystemStateDropped(context: Context): Boolean {
-        if (!ShizukuManager.hasPermission()) return false
+        if (!ShizukuManager.hasPermission() || activeRestores.get() > 0) return false
         val state = readSystemState() ?: return false
         val expectedMask = buildDisableFlagMask(
             hideClock = PreferencesHelper.isHideClockGroup(context),

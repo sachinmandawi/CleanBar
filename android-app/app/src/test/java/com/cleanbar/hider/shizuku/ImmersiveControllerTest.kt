@@ -694,4 +694,11 @@ class ImmersiveControllerTest {
         assertFalse(KeepAliveService.shouldSkipReapplyForLockScreen(featureEnabled = true, isKeyguardLocked = false))
         assertFalse(KeepAliveService.shouldSkipReapplyForLockScreen(featureEnabled = false, isKeyguardLocked = true))
     }
+
+    @Test
+    fun shouldAbortHideForRestore_abortsWhenRestoreActiveOrGenerationChanged() {
+        assertFalse(ImmersiveController.shouldAbortHideForRestore(activeRestoreCount = 0, expectedGen = 5L, currentGen = 5L))
+        assertTrue(ImmersiveController.shouldAbortHideForRestore(activeRestoreCount = 1, expectedGen = 5L, currentGen = 5L))
+        assertTrue(ImmersiveController.shouldAbortHideForRestore(activeRestoreCount = 0, expectedGen = 5L, currentGen = 6L))
+    }
 }

@@ -12,8 +12,8 @@ android {
         applicationId = "com.cleanbar.hider"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "1.15.2-test"
+        versionCode = 33
+        versionName = "1.15.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

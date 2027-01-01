@@ -973,6 +973,7 @@ class KeepAliveService : Service() {
                 val oemGuard = PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)
                 delay(250)
                 if (!canActNow() || wasShadeOpen || shouldBlockForLockScreen()) return@launch
+                val restoreGen = ImmersiveController.currentRestoreGeneration()
 
                 if (oemGuard) {
                     AppLogger.i("KeepAliveService", "OEM Clock Guard single unlock reapply ($reason)")
@@ -981,6 +982,7 @@ class KeepAliveService : Service() {
                         resetFirst = true,
                         refreshPolicy = false,
                         exitDemo = false,
+                        expectedRestoreGen = restoreGen,
                         shouldStillRun = { canActNow() && !wasShadeOpen && !shouldBlockForLockScreen() }
                     )
                     lastOemClockRefreshAt = SystemClock.elapsedRealtime()
@@ -989,6 +991,7 @@ class KeepAliveService : Service() {
                     ImmersiveController.applyQuietHide(
                         context = this@KeepAliveService,
                         refreshPolicy = false,
+                        expectedRestoreGen = restoreGen,
                         shouldStillRun = { canActNow() && !wasShadeOpen && !shouldBlockForLockScreen() }
                     )
                 } else {
@@ -997,6 +1000,7 @@ class KeepAliveService : Service() {
 
                 delay(800)
                 if (!canActNow() || wasShadeOpen || shouldBlockForLockScreen()) return@launch
+                val retryGen = ImmersiveController.currentRestoreGeneration()
                 if (ImmersiveController.isSystemStateDropped(this@KeepAliveService)) {
                     AppLogger.i("KeepAliveService", "State still dropped after unlock, sending atomic reset")
                     ImmersiveController.hideStatusBar(
@@ -1004,6 +1008,7 @@ class KeepAliveService : Service() {
                         resetFirst = true,
                         refreshPolicy = true,
                         exitDemo = false,
+                        expectedRestoreGen = retryGen,
                         shouldStillRun = { canActNow() && !wasShadeOpen && !shouldBlockForLockScreen() }
                     )
                 }
@@ -1020,6 +1025,7 @@ class KeepAliveService : Service() {
         reapplyJob = serviceScope.launch(Dispatchers.IO) {
             try {
                 if (!canActNow() || wasShadeOpen || shouldBlockForLockScreen()) return@launch
+                val restoreGen = ImmersiveController.currentRestoreGeneration()
                 AppLogger.i("KeepAliveService", "Quiet reapply ($reason)")
                 val oemGuard = PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)
                 ImmersiveController.hideStatusBar(
@@ -1027,6 +1033,7 @@ class KeepAliveService : Service() {
                     resetFirst = oemGuard,
                     refreshPolicy = refreshPolicy,
                     exitDemo = false,
+                    expectedRestoreGen = restoreGen,
                     shouldStillRun = { canActNow() && !wasShadeOpen && !shouldBlockForLockScreen() }
                 )
                 if (oemGuard) {
@@ -1045,11 +1052,13 @@ class KeepAliveService : Service() {
         reapplyJob = serviceScope.launch(Dispatchers.IO) {
             try {
                 if (!canActNow() || wasShadeOpen || shouldBlockForLockScreen()) return@launch
+                val restoreGen = ImmersiveController.currentRestoreGeneration()
                 if (ImmersiveController.isSystemStateDropped(this@KeepAliveService)) {
                     AppLogger.i("KeepAliveService", "Detected dropped flags ($reason), reapplying")
                     ImmersiveController.applyQuietHide(
                         context = this@KeepAliveService,
                         refreshPolicy = true,
+                        expectedRestoreGen = restoreGen,
                         shouldStillRun = { canActNow() && !wasShadeOpen && !shouldBlockForLockScreen() }
                     )
                 }
@@ -1107,6 +1116,7 @@ class KeepAliveService : Service() {
                             )
                         } else if (watchClose) {
                             val oemGuard = PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)
+                            val restoreGen = ImmersiveController.currentRestoreGeneration()
                             if (oemGuard) {
                                 AppLogger.i("KeepAliveService", "Shade closed -> OEM Clock Guard reapply")
                                 ImmersiveController.hideStatusBar(
@@ -1114,6 +1124,7 @@ class KeepAliveService : Service() {
                                     resetFirst = true,
                                     refreshPolicy = false,
                                     exitDemo = false,
+                                    expectedRestoreGen = restoreGen,
                                     shouldStillRun = { canActNow() && !wasShadeOpen }
                                 )
                                 lastOemClockRefreshAt = SystemClock.elapsedRealtime()
@@ -1122,6 +1133,7 @@ class KeepAliveService : Service() {
                                 ImmersiveController.applyQuietHide(
                                     context = this@KeepAliveService,
                                     refreshPolicy = false,
+                                    expectedRestoreGen = restoreGen,
                                     shouldStillRun = { canActNow() && !wasShadeOpen }
                                 )
                             } else {
@@ -1130,7 +1142,7 @@ class KeepAliveService : Service() {
                                     PreferencesHelper.isHideNotificationIcons(this@KeepAliveService)
                                 if (fullHide) {
                                     // MagicOS 9 / OneUI 6 (#9): refresh policy_control only without resetting mDisabled1
-                                    ImmersiveController.refreshPolicyOnly()
+                                    ImmersiveController.refreshPolicyOnly(expectedRestoreGen = restoreGen)
                                 }
                             }
                         }
@@ -1171,6 +1183,7 @@ class KeepAliveService : Service() {
                 try {
                     val oemGuard = PreferencesHelper.isOemClockGuardEnabled(this@KeepAliveService)
                     val now = SystemClock.elapsedRealtime()
+                    val restoreGen = ImmersiveController.currentRestoreGeneration()
                     if (oemGuard && now - lastOemClockRefreshAt >= OEM_CLOCK_GUARD_INTERVAL_MS) {
                         AppLogger.d("KeepAliveService", "Periodic OEM Clock Guard atomic refresh")
                         ImmersiveController.hideStatusBar(
@@ -1178,6 +1191,7 @@ class KeepAliveService : Service() {
                             resetFirst = true,
                             refreshPolicy = false,
                             exitDemo = false,
+                            expectedRestoreGen = restoreGen,
                             shouldStillRun = { canActNow() && !wasShadeOpen }
                         )
                         lastOemClockRefreshAt = now
@@ -1186,6 +1200,7 @@ class KeepAliveService : Service() {
                         ImmersiveController.applyQuietHide(
                             context = this@KeepAliveService,
                             refreshPolicy = true,
+                            expectedRestoreGen = restoreGen,
                             shouldStillRun = { canActNow() && !wasShadeOpen }
                         )
                     }
@@ -1351,6 +1366,7 @@ class KeepAliveService : Service() {
             AppRuleDecision.SHOW -> {
                 if (curOverride != RULE_SHOWN) {
                     AppLogger.i("KeepAliveService", "App rule SHOW ($mode): $pkg")
+                    reapplyJob?.cancel()
                     val needsRestore = curOverride == RULE_HIDDEN ||
                         ImmersiveController.isCurrentlyHidden(this)
                     if (needsRestore) {
@@ -1368,6 +1384,7 @@ class KeepAliveService : Service() {
                 when (curOverride) {
                     RULE_HIDDEN -> {
                         if (!targetHidden) {
+                            reapplyJob?.cancel()
                             val res = ImmersiveController.resetToDefault(this)
                             if (res.isSuccess) ruleStateMutex.withLock { ruleOverride = RULE_NONE }
                             else {
